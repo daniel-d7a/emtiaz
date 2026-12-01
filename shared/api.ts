@@ -93,6 +93,7 @@ export type SessionUser = Pick<User, 'id' | 'name' | 'email' | 'role'> &
     Pick<
       User,
       | 'subjectCategoryId'
+      | 'emailVerified'
       | 'phoneNumber'
       | 'gradeId'
       | 'landingSlug'
@@ -1315,5 +1316,99 @@ export interface ResetUserPasswordResultDto {
 }
 
 export * from './audit-events';
+
+export type TeacherFollowupStatus = 'NONE' | 'CONTACTED' | 'RESOLVED';
+
+export type TeacherRiskFlag =
+  | 'INACTIVE_7D'
+  | 'INACTIVE_14D'
+  | 'INACTIVE_30D'
+  | 'NO_STUDENTS'
+  | 'ONBOARDING_INCOMPLETE';
+
+export interface AdminAnalyticsQueryParams {
+  days?: number;
+  from?: string;
+  to?: string;
+}
+
+export interface AdminAnalyticsOverviewDto {
+  days: number;
+  from?: string;
+  to?: string;
+  dau: number;
+  wau: number;
+  mau: number;
+  activeTeachers: number;
+  activeStudents: number;
+  activeParents: number;
+  newSignups: number;
+  newTeachers: number;
+  activatedTeachers: number;
+  activationRate: number;
+  avgStudentsPerTeacher: number;
+  parentAdoptionRate: number;
+  referralCount: number;
+  referralRate: number;
+  churnedTeachers: number;
+  timeToFirstStudentDays: number | null;
+  atRiskGroups: number;
+}
+
+export interface AdminAnalyticsFunnelDto {
+  days: number;
+  from?: string;
+  to?: string;
+  signedUp: number;
+  onboarded: number;
+  createdCourse: number;
+  createdGroup: number;
+  gotFirstStudent: number;
+}
+
+export interface AdminAnalyticsActivityPointDto {
+  date: string;
+  activeTeachers: number;
+  activeStudents: number;
+  activeParents: number;
+  newSignups: number;
+  eventsCount: number;
+}
+
+export interface AdminTeacherUsageRowDto {
+  id: string;
+  name: string;
+  phoneNumber: string | null;
+  email: string;
+  createdAt: string;
+  lastActiveAt: string | null;
+  coursesCount: number;
+  groupsCount: number;
+  studentsCount: number;
+  parentsCount: number;
+  onboardingCompleted: boolean;
+  riskFlags: TeacherRiskFlag[];
+  followupStatus: TeacherFollowupStatus;
+  followupNote: string | null;
+  followupUpdatedAt: string | null;
+}
+
+export interface UpdateTeacherFollowupDto {
+  status: TeacherFollowupStatus;
+  note?: string | null;
+}
+
+export interface CompleteProfileDto {
+  role: 'TEACHER' | 'STUDENT' | 'PARENT';
+  country: Country;
+  phoneNumber: string;
+  gradeId?: string;
+  courseFocus?: CourseType;
+  subject?: string;
+  gradeIds?: string[];
+  customGrades?: string[];
+  monitoringCode?: string;
+}
+
 
 

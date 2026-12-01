@@ -11,6 +11,7 @@ import {
   seedWorld,
   testPool,
 } from '../../db/test-helpers';
+import { config } from '../../config/env';
 
 jest.setTimeout(120000);
 
@@ -1320,6 +1321,7 @@ describe('Phase 4: teacher endpoints', () => {
       process.env.R2_ACCESS_KEY_ID = 'test-key';
       process.env.R2_SECRET_ACCESS_KEY = 'test-secret';
       process.env.R2_BUCKET_NAME = 'test-bucket';
+      config.reload();
     });
     afterAll(() => {
       for (const [k, v] of Object.entries({
@@ -1331,6 +1333,7 @@ describe('Phase 4: teacher endpoints', () => {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }
+      config.reload();
     });
 
     it('issues presigned upload and saves attachment metadata', async () => {
@@ -1471,6 +1474,7 @@ describe('Phase 4: teacher endpoints', () => {
     it('returns 503 instead of a fake URL when storage is unconfigured', async () => {
       const env = { ...process.env };
       delete process.env.R2_ENDPOINT;
+      config.reload();
       try {
         const res = await t.post('/api/storage/presigned-upload').send({
           courseId: world.courseId,
@@ -1480,6 +1484,7 @@ describe('Phase 4: teacher endpoints', () => {
         expect(res.status).toBe(503);
       } finally {
         Object.assign(process.env, env);
+        config.reload();
       }
     });
 

@@ -6,6 +6,13 @@ import type {
   Country,
   Currency,
   Plan,
+  AdminAnalyticsOverviewDto,
+  AdminAnalyticsFunnelDto,
+  AdminAnalyticsActivityPointDto,
+  AdminAnalyticsQueryParams,
+  AdminTeacherUsageRowDto,
+  UpdateTeacherFollowupDto,
+  CompleteProfileDto,
   PublicPlan,
   PublicPlansResponse,
   TeacherEntitlementsResponse,
@@ -85,6 +92,13 @@ export type {
   Country,
   Currency,
   Plan,
+  AdminAnalyticsOverviewDto,
+  AdminAnalyticsFunnelDto,
+  AdminAnalyticsActivityPointDto,
+  AdminAnalyticsQueryParams,
+  AdminTeacherUsageRowDto,
+  UpdateTeacherFollowupDto,
+  CompleteProfileDto,
   PublicPlan,
   PublicPlansResponse,
   TeacherEntitlementsResponse,
@@ -242,6 +256,8 @@ export const authApi = {
   logout: () => api('/api/auth/sign-out', { body: {} }),
   changePassword: (currentPassword: string, newPassword: string) =>
     api('/api/me/change-password', { body: { currentPassword, newPassword } }),
+  completeProfile: (body: CompleteProfileDto) =>
+    api('/api/me/complete-profile', { body }),
 };
 
 export const publicApi = {
@@ -313,6 +329,54 @@ export const parentApi = {
 export const adminApi = {
   resetUserPassword: (userId: string, dto?: ResetUserPasswordDto) =>
     api<ResetUserPasswordResultDto>(`/api/admin/users/${userId}/reset-password`, { method: 'POST', body: dto }),
+  getAnalyticsOverview: (params: number | AdminAnalyticsQueryParams = 30) => {
+    const p = typeof params === 'number' ? { days: params } : params;
+    const qs = new URLSearchParams();
+    if (p.days !== undefined) qs.set('days', String(p.days));
+    if (p.from) qs.set('from', p.from);
+    if (p.to) qs.set('to', p.to);
+    const q = qs.toString();
+    return api<AdminAnalyticsOverviewDto>(`/api/admin/analytics/overview${q ? `?${q}` : ''}`);
+  },
+  getAnalyticsFunnels: (params: number | AdminAnalyticsQueryParams = 30) => {
+    const p = typeof params === 'number' ? { days: params } : params;
+    const qs = new URLSearchParams();
+    if (p.days !== undefined) qs.set('days', String(p.days));
+    if (p.from) qs.set('from', p.from);
+    if (p.to) qs.set('to', p.to);
+    const q = qs.toString();
+    return api<AdminAnalyticsFunnelDto>(`/api/admin/analytics/funnels${q ? `?${q}` : ''}`);
+  },
+  getAnalyticsActivity: (params: number | AdminAnalyticsQueryParams = 30) => {
+    const p = typeof params === 'number' ? { days: params } : params;
+    const qs = new URLSearchParams();
+    if (p.days !== undefined) qs.set('days', String(p.days));
+    if (p.from) qs.set('from', p.from);
+    if (p.to) qs.set('to', p.to);
+    const q = qs.toString();
+    return api<AdminAnalyticsActivityPointDto[]>(`/api/admin/analytics/activity${q ? `?${q}` : ''}`);
+  },
+  getAnalyticsTeachers: (params?: {
+    filter?: string;
+    search?: string;
+    days?: number;
+    from?: string;
+    to?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.filter) qs.set('filter', params.filter);
+    if (params?.search) qs.set('search', params.search);
+    if (params?.days !== undefined) qs.set('days', String(params.days));
+    if (params?.from) qs.set('from', params.from);
+    if (params?.to) qs.set('to', params.to);
+    const q = qs.toString();
+    return api<AdminTeacherUsageRowDto[]>(`/api/admin/analytics/teachers${q ? `?${q}` : ''}`);
+  },
+  updateTeacherFollowup: (teacherId: string, body: UpdateTeacherFollowupDto) =>
+    api<{ teacherId: string; status: string; note: string | null; updatedAt: string }>(
+      `/api/admin/analytics/teachers/${teacherId}/followup`,
+      { method: 'PATCH', body },
+    ),
 };
 
 export function normalizePhone(input: string, country?: Country): string {

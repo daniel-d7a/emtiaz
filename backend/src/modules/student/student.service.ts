@@ -34,6 +34,7 @@ import { joinGroupByCode } from '../../lib/group-join';
 import { StorageService } from '../storage/storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AdminService } from '../admin/admin.service';
+import { UsageService } from '../analytics/usage.service';
 import {
   serializeCourse,
   serializeGroup,
@@ -62,6 +63,7 @@ export class StudentService {
     private readonly notifications: NotificationsService,
     @Inject(forwardRef(() => AdminService))
     private readonly admin: AdminService,
+    private readonly usage: UsageService,
   ) {}
 
   private async signedBanner(key: string | null): Promise<string | null> {
@@ -295,6 +297,13 @@ export class StudentService {
         courseId: course.id,
         joinCode,
       });
+      await this.usage.track({
+        userId: studentId,
+        role: 'STUDENT',
+        event: 'student.enrolled',
+        entityId: group.id,
+        metadata: { courseId: course.id },
+      });
     }
     return { group: serializeGroup(group), course: serializeCourse(course) };
   }
@@ -501,6 +510,13 @@ export class StudentService {
       .insert(lessonCompletions)
       .values({ lessonId, studentId })
       .onConflictDoNothing();
+    await this.usage.track({
+      userId: studentId,
+      role: 'STUDENT',
+      event: 'lesson.completed',
+      entityId: lessonId,
+      metadata: groupId ? { groupId } : undefined,
+    });
     return { ok: true };
   }
 
@@ -803,6 +819,13 @@ export class StudentService {
       groupId,
       isLate,
     });
+    await this.usage.track({
+      userId: studentId,
+      role: 'STUDENT',
+      event: 'homework.submitted',
+      entityId: inserted.id,
+      metadata: { homeworkId, groupId, isLate },
+    });
 
     return serializeHomeworkSubmission(inserted, { maxScore: hw.maxScore });
   }
@@ -940,6 +963,13 @@ export class StudentService {
       score,
       maxScore,
       pending,
+    });
+    await this.usage.track({
+      userId: studentId,
+      role: 'STUDENT',
+      event: 'quiz.submitted',
+      entityId: attempt.id,
+      metadata: { quizId, groupId, pending },
     });
 
     return { score, maxScore, pending, result };

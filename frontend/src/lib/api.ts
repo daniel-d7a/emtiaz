@@ -3,6 +3,13 @@ import type {
   Country,
   Currency,
   Plan,
+  AdminAnalyticsOverviewDto,
+  AdminAnalyticsFunnelDto,
+  AdminAnalyticsActivityPointDto,
+  AdminAnalyticsQueryParams,
+  AdminTeacherUsageRowDto,
+  UpdateTeacherFollowupDto,
+  CompleteProfileDto,
   PublicPlan,
   PublicPlansResponse,
   TeacherEntitlementsResponse,
@@ -85,6 +92,13 @@ export type {
   Country,
   Currency,
   Plan,
+  AdminAnalyticsOverviewDto,
+  AdminAnalyticsFunnelDto,
+  AdminAnalyticsActivityPointDto,
+  AdminAnalyticsQueryParams,
+  AdminTeacherUsageRowDto,
+  UpdateTeacherFollowupDto,
+  CompleteProfileDto,
   PublicPlan,
   PublicPlansResponse,
   TeacherEntitlementsResponse,
@@ -218,6 +232,29 @@ export const authApi = {
   logout: () => api('/api/auth/sign-out', { body: {} }),
   changePassword: (currentPassword: string, newPassword: string) =>
     api('/api/me/change-password', { body: { currentPassword, newPassword } }),
+  sendVerificationEmail: (email: string, callbackURL?: string) =>
+    api('/api/auth/send-verification-email', {
+      body: { email, callbackURL: callbackURL ?? `${window.location.origin}/verify-email` },
+    }),
+  requestPasswordReset: (email: string, redirectTo?: string) =>
+    api('/api/auth/request-password-reset', {
+      body: { email, redirectTo: redirectTo ?? `${window.location.origin}/reset-password` },
+    }),
+  resetPassword: (newPassword: string, token: string) =>
+    api('/api/auth/reset-password', { body: { newPassword, token } }),
+  signInWithGoogle: async (callbackURL?: string) => {
+    const res = await api<{ url?: string; redirect?: boolean }>('/api/auth/sign-in/social', {
+      body: {
+        provider: 'google',
+        callbackURL: callbackURL ?? `${window.location.origin}/complete-profile`,
+      },
+    });
+    if (res?.url) {
+      window.location.href = res.url;
+    }
+  },
+  completeProfile: (body: CompleteProfileDto) =>
+    api('/api/me/complete-profile', { body }),
 };
 
 export const publicApi = {
@@ -301,6 +338,54 @@ export const adminApi = {
     api<any>(`/api/admin/teachers/${teacherId}/gift`, { method: 'POST', body }),
   resetUserPassword: (userId: string, body?: ResetUserPasswordDto) =>
     api<ResetUserPasswordResultDto>(`/api/admin/users/${userId}/reset-password`, { method: 'POST', body }),
+  getAnalyticsOverview: (params: number | AdminAnalyticsQueryParams = 30) => {
+    const p = typeof params === 'number' ? { days: params } : params;
+    const qs = new URLSearchParams();
+    if (p.days !== undefined) qs.set('days', String(p.days));
+    if (p.from) qs.set('from', p.from);
+    if (p.to) qs.set('to', p.to);
+    const q = qs.toString();
+    return api<AdminAnalyticsOverviewDto>(`/api/admin/analytics/overview${q ? `?${q}` : ''}`);
+  },
+  getAnalyticsFunnels: (params: number | AdminAnalyticsQueryParams = 30) => {
+    const p = typeof params === 'number' ? { days: params } : params;
+    const qs = new URLSearchParams();
+    if (p.days !== undefined) qs.set('days', String(p.days));
+    if (p.from) qs.set('from', p.from);
+    if (p.to) qs.set('to', p.to);
+    const q = qs.toString();
+    return api<AdminAnalyticsFunnelDto>(`/api/admin/analytics/funnels${q ? `?${q}` : ''}`);
+  },
+  getAnalyticsActivity: (params: number | AdminAnalyticsQueryParams = 30) => {
+    const p = typeof params === 'number' ? { days: params } : params;
+    const qs = new URLSearchParams();
+    if (p.days !== undefined) qs.set('days', String(p.days));
+    if (p.from) qs.set('from', p.from);
+    if (p.to) qs.set('to', p.to);
+    const q = qs.toString();
+    return api<AdminAnalyticsActivityPointDto[]>(`/api/admin/analytics/activity${q ? `?${q}` : ''}`);
+  },
+  getAnalyticsTeachers: (params?: {
+    filter?: string;
+    search?: string;
+    days?: number;
+    from?: string;
+    to?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.filter) qs.set('filter', params.filter);
+    if (params?.search) qs.set('search', params.search);
+    if (params?.days !== undefined) qs.set('days', String(params.days));
+    if (params?.from) qs.set('from', params.from);
+    if (params?.to) qs.set('to', params.to);
+    const q = qs.toString();
+    return api<AdminTeacherUsageRowDto[]>(`/api/admin/analytics/teachers${q ? `?${q}` : ''}`);
+  },
+  updateTeacherFollowup: (teacherId: string, body: UpdateTeacherFollowupDto) =>
+    api<{ teacherId: string; status: string; note: string | null; updatedAt: string }>(
+      `/api/admin/analytics/teachers/${teacherId}/followup`,
+      { method: 'PATCH', body },
+    ),
 };
 
 export * from '../../../shared/audit-events';

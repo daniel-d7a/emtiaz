@@ -16,11 +16,15 @@ import {
   users,
 } from '../../db/schema';
 import { StudentService } from '../student/student.service';
+import { UsageService } from '../analytics/usage.service';
 import type { ParentChildHomeworkDto } from '../../../shared/api';
 
 @Injectable()
 export class ParentService {
-  constructor(private readonly students: StudentService) {}
+  constructor(
+    private readonly students: StudentService,
+    private readonly usage: UsageService,
+  ) {}
 
   /**
    * Resolves an active student by monitoring code.
@@ -53,6 +57,12 @@ export class ParentService {
         target: [parentStudents.parentId, parentStudents.studentId],
         set: { deletedAt: null },
       });
+    await this.usage.track({
+      userId: parentId,
+      role: 'PARENT',
+      event: 'parent.linked',
+      entityId: student.id,
+    });
     return student;
   }
 

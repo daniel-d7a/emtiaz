@@ -851,3 +851,31 @@ export const notifications = pgTable('notifications', {
   status: text('status').notNull().default('SENT_MOCK'), // SENT_MOCK → SENT once a real provider is wired
   createdAt: timestamp('created_at').notNull().defaultNow(),
 }, (t) => [index('notification_created_idx').on(t.createdAt)]);
+
+export const usageEvents = pgTable(
+  'usage_events',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    role: text('role'),
+    event: text('event').notNull(),
+    entityId: text('entity_id'),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('usage_events_created_idx').on(t.createdAt),
+    index('usage_events_user_created_idx').on(t.userId, t.createdAt),
+    index('usage_events_event_created_idx').on(t.event, t.createdAt),
+  ],
+);
+
+export const teacherFollowups = pgTable('teacher_followups', {
+  teacherId: text('teacher_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  status: text('status').notNull().default('NONE'), // NONE | CONTACTED | RESOLVED
+  note: text('note'),
+  updatedBy: text('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

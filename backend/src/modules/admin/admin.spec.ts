@@ -1,6 +1,9 @@
 import 'dotenv/config';
+import request from 'supertest';
 import {
   STUDENT1,
+  STUDENT2,
+  TEACHER,
   closeApp,
   getApp,
   login,
@@ -10,6 +13,7 @@ import {
   getUserByEmail,
 } from '../../db/test-helpers';
 import { AdminService } from './admin.service';
+import { config } from '../../config/env';
 
 jest.setTimeout(120000);
 
@@ -386,18 +390,26 @@ describe('Phase 5: admin endpoints', () => {
   it('tails the last 500 error lines with polling-friendly output', async () => {
     const fs = await import('fs/promises');
     const file = '/tmp/emtiaz-error-tail-test.log';
+    const prevErrorLogFile = process.env.ERROR_LOG_FILE;
     process.env.ERROR_LOG_FILE = file;
-    await fs.writeFile(
-      file,
-      Array.from({ length: 600 }, (_, i) => `error line ${i + 1}`).join('\n'),
-    );
-    const res = await admin.get('/api/admin/errors/tail');
-    expect(res.status).toBe(200);
-    expect(res.body.file).toBe(file);
-    expect(res.body.lines).toHaveLength(500);
-    expect(res.body.lines[0]).toBe('error line 101');
-    expect(res.body.lines.at(-1)).toBe('error line 600');
-    await fs.unlink(file);
+    config.reload();
+    try {
+      await fs.writeFile(
+        file,
+        Array.from({ length: 600 }, (_, i) => `error line ${i + 1}`).join('\n'),
+      );
+      const res = await admin.get('/api/admin/errors/tail');
+      expect(res.status).toBe(200);
+      expect(res.body.file).toBe(file);
+      expect(res.body.lines).toHaveLength(500);
+      expect(res.body.lines[0]).toBe('error line 101');
+      expect(res.body.lines.at(-1)).toBe('error line 600');
+      await fs.unlink(file);
+    } finally {
+      if (prevErrorLogFile === undefined) delete process.env.ERROR_LOG_FILE;
+      else process.env.ERROR_LOG_FILE = prevErrorLogFile;
+      config.reload();
+    }
   });
 
   it('soft-deletes users: row stays, sessions go, memberships preserved, listings hide it', async () => {
@@ -802,7 +814,7 @@ describe('Phase 5: admin endpoints', () => {
       .send({
         emailEnabled: false,
         adminEnabled: false,
-        supportEmail: 'help@emtiaz.om',
+        supportEmail: 'help@emtyazapp.com',
         supportWhatsapp: '+96895550000',
         primaryColor: '#123456',
         secondaryColor: '#654321',
@@ -811,7 +823,7 @@ describe('Phase 5: admin endpoints', () => {
     expect(off.status).toBe(200);
     expect(off.body.emailEnabled).toBe(false);
     expect(off.body.adminEnabled).toBe(false);
-    expect(off.body.supportEmail).toBe('help@emtiaz.om');
+    expect(off.body.supportEmail).toBe('help@emtyazapp.com');
     expect(off.body.primaryColor).toBe('#123456');
 
     const persisted = await admin.get('/api/admin/notification-settings');
@@ -1160,7 +1172,7 @@ describe('Phase 5: admin endpoints', () => {
       expect(autoResetRes.body.success).toBe(true);
       expect(autoResetRes.body.userId).toBe(world.s1.id);
       expect(autoResetRes.body.userName).toBe(STUDENT1.name);
-      expect(autoResetRes.body.temporaryPassword).toMatch(/^Emtiaz#[a-zA-Z0-9!@#$%&*]{10}$/);
+      expect(autoResetRes.body.temporaryPassword).toMatch(/^Emtyaz#[a-zA-Z0-9!@#$%&*]{10}$/);
 
       // Verify active sessions for student1 are revoked post admin reset
       const { rows: sessionRows } = await testPool.query(
@@ -1229,6 +1241,184 @@ describe('Phase 5: admin endpoints', () => {
       // Verify student can log in with custom password
       const loginCustom = await login(server, STUDENT1.email, customPassword);
       expect(loginCustom.status).toBe(200);
+    });
+  });
+
+  describe('Admin analytics', () => {
+    it('allows admin access to overview, funnels, activity, teachers, CSV export with UTF-8 BOM, and followup update', async () => {
+      const overviewRes = await admin.get('/api/admin/analytics/overview?days=30');
+      expect(overviewRes.status).toBe(200);
+      expect(overviewRes.body).toEqual(
+        expect.objectContaining({
+          days: 30,
+          dau: expect.any(Number),
+          wau: expect.any(Number),
+          mau: expect.any(Number),
+          referralCount: expect.any(Number),
+          referralRate: expect.any(Number),
+          atRiskGroups: expect.any(Number),
+        }),
+      );
+      expect(
+        overviewRes.body.timeToFirstStudentDays === null ||
+          typeof overviewRes.body.timeToFirstStudentDays === 'number',
+      ).toBe(true);
+      expect(typeof overviewRes.body.from).toBe('string');
+      expect(typeof overviewRes.body.to).toBe('string');
+
+      const funnelsRes = await admin.get('/api/admin/analytics/funnels?days=30');
+      expect(funnelsRes.status).toBe(200);
+      expect(funnelsRes.body).toEqual(
+        expect.objectContaining({
+          days: 30,
+          signedUp: expect.any(Number),
+          onboarded: expect.any(Number),
+          createdCourse: expect.any(Number),
+          createdGroup: expect.any(Number),
+          gotFirstStudent: expect.any(Number),
+        }),
+      );
+
+      const activityRes = await admin.get('/api/admin/analytics/activity?days=7');
+      expect(activityRes.status).toBe(200);
+      expect(Array.isArray(activityRes.body)).toBe(true);
+      expect(activityRes.body.length).toBeGreaterThanOrEqual(7);
+
+      const teachersRes = await admin.get('/api/admin/analytics/teachers');
+      expect(teachersRes.status).toBe(200);
+      expect(Array.isArray(teachersRes.body)).toBe(true);
+      expect(teachersRes.body.some((t: any) => t.id === world.teacher.id)).toBe(true);
+
+      const csvRes = await admin.get('/api/admin/analytics/teachers?export=csv');
+      expect(csvRes.status).toBe(200);
+      expect(csvRes.headers['content-type']).toContain('text/csv');
+      expect(csvRes.text.startsWith('\uFEFF')).toBe(true);
+      expect(csvRes.text).toContain('id,name,phoneNumber,email');
+
+      const followupRes = await admin
+        .patch(`/api/admin/analytics/teachers/${world.teacher.id}/followup`)
+        .send({ status: 'CONTACTED', note: 'Called teacher' });
+      expect(followupRes.status).toBe(200);
+      expect(followupRes.body.teacherId).toBe(world.teacher.id);
+      expect(followupRes.body.status).toBe('CONTACTED');
+      expect(followupRes.body.note).toBe('Called teacher');
+    });
+
+    it('denies unauthenticated callers (401) and non-admin roles (403)', async () => {
+      const unauthOverview = await request(server).get('/api/admin/analytics/overview');
+      expect([401, 403]).toContain(unauthOverview.status);
+      const unauthCsv = await request(server).get('/api/admin/analytics/teachers?export=csv');
+      expect([401, 403]).toContain(unauthCsv.status);
+      const unauthFollowup = await request(server)
+        .patch(`/api/admin/analytics/teachers/${world.teacher.id}/followup`)
+        .send({ status: 'CONTACTED' });
+      expect([401, 403]).toContain(unauthFollowup.status);
+
+      const teacherSession = (await login(server, TEACHER.email, TEACHER.password)).session;
+      const studentSession = (await login(server, STUDENT2.email, STUDENT2.password)).session;
+
+      const parentRes = await admin.post('/api/admin/parents').send({
+        name: 'Analytics Guard Parent',
+        email: 'analytics-guard-parent@test.om',
+        phoneNumber: '+96891112233',
+        country: 'OM',
+        password: 'ParentPass#2026',
+      });
+      expect(parentRes.status).toBe(201);
+      const parentSession = (
+        await login(server, 'analytics-guard-parent@test.om', 'ParentPass#2026')
+      ).session;
+
+      for (const sess of [teacherSession, studentSession, parentSession]) {
+        expect((await sess.get('/api/admin/analytics/overview')).status).toBe(403);
+        expect((await sess.get('/api/admin/analytics/funnels')).status).toBe(403);
+        expect((await sess.get('/api/admin/analytics/activity')).status).toBe(403);
+        expect((await sess.get('/api/admin/analytics/teachers')).status).toBe(403);
+        expect(
+          (
+            await sess
+              .patch(`/api/admin/analytics/teachers/${world.teacher.id}/followup`)
+              .send({ status: 'RESOLVED' })
+          ).status,
+        ).toBe(403);
+      }
+    });
+
+    it('excludes soft-deleted students and parents from analytics counts', async () => {
+      const parentEmail = 'analytics-softdel-parent@test.om';
+      const createdParent = await admin.post('/api/admin/parents').send({
+        name: 'SoftDel Analytics Parent',
+        email: parentEmail,
+        phoneNumber: '+96891112244',
+        country: 'OM',
+        password: 'ParentPass#2026',
+      });
+      expect(createdParent.status).toBe(201);
+      const parentId = createdParent.body.id as string;
+
+      const linkRes = await admin
+        .post('/api/admin/parent-links')
+        .send({ parentId, studentId: world.s2.id });
+      expect([200, 201]).toContain(linkRes.status);
+
+      const beforeTeachers = await admin.get('/api/admin/analytics/teachers');
+      const beforeRow = beforeTeachers.body.find((t: any) => t.id === world.teacher.id);
+      expect(beforeRow).toBeDefined();
+      const beforeStudentsCount = beforeRow.studentsCount;
+      const beforeParentsCount = beforeRow.parentsCount;
+      expect(beforeStudentsCount).toBeGreaterThanOrEqual(2);
+      expect(beforeParentsCount).toBeGreaterThanOrEqual(1);
+
+      // Soft-delete the parent and verify parentsCount drops
+      expect((await admin.delete(`/api/admin/users/${parentId}`)).status).toBe(200);
+      const afterParentDel = await admin.get('/api/admin/analytics/teachers');
+      const afterParentRow = afterParentDel.body.find((t: any) => t.id === world.teacher.id);
+      expect(afterParentRow.parentsCount).toBe(beforeParentsCount - 1);
+
+      // Soft-delete student2 and verify studentsCount drops
+      expect((await admin.delete(`/api/admin/users/${world.s2.id}`)).status).toBe(200);
+      const afterStudentDel = await admin.get('/api/admin/analytics/teachers');
+      const afterStudentRow = afterStudentDel.body.find((t: any) => t.id === world.teacher.id);
+      expect(afterStudentRow.studentsCount).toBe(beforeStudentsCount - 1);
+
+      // Restore student2 and parent so world remains clean
+      expect((await admin.post(`/api/admin/users/${world.s2.id}/restore`)).status).toBe(201);
+      expect((await admin.post(`/api/admin/users/${parentId}/restore`)).status).toBe(201);
+    });
+
+    it('supports explicit from/to ISO date-range filtering', async () => {
+      const futureOverview = await admin.get(
+        '/api/admin/analytics/overview?from=2099-01-01&to=2099-01-05',
+      );
+      expect(futureOverview.status).toBe(200);
+      expect(futureOverview.body.newSignups).toBe(0);
+      expect(futureOverview.body.newTeachers).toBe(0);
+      expect(futureOverview.body.days).toBe(5);
+
+      const futureFunnels = await admin.get(
+        '/api/admin/analytics/funnels?from=2099-01-01&to=2099-01-05',
+      );
+      expect(futureFunnels.status).toBe(200);
+      expect(futureFunnels.body.signedUp).toBe(0);
+
+      const futureActivity = await admin.get(
+        '/api/admin/analytics/activity?from=2099-01-01&to=2099-01-05',
+      );
+      expect(futureActivity.status).toBe(200);
+      expect(futureActivity.body).toHaveLength(5);
+      expect(futureActivity.body[0].date).toBe('2099-01-01');
+      expect(futureActivity.body[4].date).toBe('2099-01-05');
+
+      const futureTeachers = await admin.get(
+        '/api/admin/analytics/teachers?from=2099-01-01&to=2099-01-05',
+      );
+      expect(futureTeachers.status).toBe(200);
+      expect(futureTeachers.body).toHaveLength(0);
+
+      const badRange = await admin.get(
+        '/api/admin/analytics/overview?from=2026-05-10&to=2026-05-01',
+      );
+      expect(badRange.status).toBe(400);
     });
   });
 });
