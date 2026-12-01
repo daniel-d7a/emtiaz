@@ -1,6 +1,7 @@
 /// <reference types="vitest" />
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { sentryVitePlugin } from "@sentry/vite-plugin";
 import { cpSync, existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, relative, resolve } from "path";
 import { defineConfig, type Plugin } from "vite";
@@ -57,8 +58,28 @@ function landingPlugin(): Plugin {
   };
 }
 
+const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN;
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), landingPlugin()],
+  build: {
+    sourcemap: "hidden",
+  },
+  plugins: [
+    react(),
+    tailwindcss(),
+    landingPlugin(),
+    ...(sentryAuthToken
+      ? [
+          sentryVitePlugin({
+            org: process.env.SENTRY_ORG ?? "eyads-company",
+            project: process.env.SENTRY_PROJECT ?? "emtyaz-frontend",
+            authToken: sentryAuthToken,
+            telemetry: false,
+            sourcemaps: { delete: true },
+          }),
+        ]
+      : []),
+  ],
   server: {
     port: 5173,
     proxy: {

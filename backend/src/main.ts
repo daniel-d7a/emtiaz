@@ -1,3 +1,4 @@
+import './instrument';
 import { NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import type { INestApplication } from '@nestjs/common';
@@ -12,16 +13,17 @@ import { LoginLockout, RedisLoginLockout, loginLockoutMiddleware } from './auth/
 import { authAuditMiddleware } from './auth/auth-audit';
 import { Redis } from 'ioredis';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { config } from './config/env';
 
 export async function createApp(): Promise<INestApplication> {
   const app = await NestFactory.create(
     AppModule,
     new ExpressAdapter(),
-    { logger: process.env.NEST_LOG === '1' ? ['error', 'warn'] : false },
+    { logger: config.env.NEST_LOG ? ['error', 'warn'] : false },
   );
   app.getHttpAdapter().getInstance().set('trust proxy', 1); // correct client IPs behind Caddy/nginx
   app.use(pinoHttp({ logger, genReqId: requestId }));
-  const docsEnabled = process.env.NODE_ENV !== 'production' || process.env.ENABLE_API_DOCS === '1';
+  const docsEnabled = config.docsEnabled;
   app.use(
     docsEnabled
       ? helmet({
@@ -32,13 +34,13 @@ export async function createApp(): Promise<INestApplication> {
       : helmet(),
   );
   app.enableCors({
-    origin: process.env.FRONTEND_URL ?? 'http://localhost:5173',
+    origin: config.frontendUrl,
     credentials: true,
   });
   app.use(json({ limit: '2mb' }), urlencoded({ extended: true }));
   app.enableShutdownHooks();
-  const redis = process.env.REDIS_URL
-    ? new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1 })
+  const redis = config.env.REDIS_URL
+    ? new Redis(config.env.REDIS_URL, { maxRetriesPerRequest: 1 })
     : undefined;
   redis?.on('error', (err) => logger.warn({ err }, 'login lockout Redis error'));
   const lockout = redis ? new RedisLoginLockout(redis) : new LoginLockout();
@@ -47,7 +49,7 @@ export async function createApp(): Promise<INestApplication> {
   app.use('/api/auth', toNodeHandler(auth.handler));
   if (docsEnabled) {
     const config = new DocumentBuilder()
-      .setTitle('Emtiaz LMS API')
+      .setTitle('Emtyaz LMS API')
       .setDescription('Contract for the web and mobile clients')
       .setVersion('1.0')
       .addBearerAuth()
@@ -60,8 +62,8 @@ export async function createApp(): Promise<INestApplication> {
 
 async function bootstrap() {
   const app = await createApp();
-  await app.listen(3000);
-  logger.info('Emtiaz LMS API running on http://localhost:3000');
+  await app.listen(config.port);
+  logger.info(`Emtyaz LMS API running on http://localhost:${config.port}`);
 }
 
 if (require.main === module) {
