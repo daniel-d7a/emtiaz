@@ -4,13 +4,14 @@ import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
+  BarChart3,
   BookOpen, Globe, GraduationCap, HeartHandshake, Home, LayoutDashboard, LogOut,
   ScrollText, Settings, UserRound, Users,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { api, authApi } from '../lib/api';
 import { useLang, type Key } from '../lib/i18n';
-import { sessionQuery, useAdminPermissions } from '../lib/session';
+import { isSyntheticEmail, sessionQuery, useAdminPermissions } from '../lib/session';
 import type { AdminPermission, SessionUser } from '../../../shared/api';
 import { NotificationBell } from './NotificationBell';
 import { ReportProblemButton } from './ReportProblemButton';
@@ -24,6 +25,7 @@ type NavTarget =
   | '/teacher/dashboard'
   | '/parent/children'
   | '/admin/dashboard'
+  | '/admin/analytics'
   | '/admin/teachers'
   | '/admin/students'
   | '/admin/parents'
@@ -58,6 +60,7 @@ const ROLE_NAV: Record<SessionUser['role'], NavItem[]> = {
   PARENT: [{ to: '/parent/children', label: 'myChildren', icon: Users }],
   ADMIN: [
     { to: '/admin/dashboard', label: 'overview', icon: LayoutDashboard, permissions: ['overview'] },
+    { to: '/admin/analytics', label: 'analytics', icon: BarChart3, permissions: ['overview'] },
     { to: '/admin/teachers', label: 'teachers', icon: GraduationCap, permissions: ['teachers'] },
     { to: '/admin/students', label: 'students', icon: Users, permissions: ['students'] },
     { to: '/admin/parents', label: 'parents', icon: HeartHandshake, permissions: ['parents'] },
@@ -120,6 +123,12 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
   const qc = useQueryClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [menuOpen, setMenuOpen] = useState(false);
+  const [verifySent, setVerifySent] = useState(false);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const showVerifyBanner =
+    Boolean(user.email) &&
+    !isSyntheticEmail(user.email) &&
+    user.emailVerified === false;
   const can = useAdminPermissions();
   const items = navFor(user.role).filter(
     (item) => !item.permissions || can(...item.permissions),
@@ -252,6 +261,40 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
         </header>
 
         <main id="main" className="min-w-0 flex-1 overflow-x-clip pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0">
+          {showVerifyBanner && (
+            <div className="border-b border-secondary/30 bg-secondary-light px-4 py-2.5 text-sm text-ink">
+              <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
+                <span>
+                  {t('verifyEmailBanner').replace('{email}', user.email)}
+                </span>
+                {verifySent ? (
+                  <span className="font-semibold text-primary-dark">
+                    {t('verificationEmailSent')}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={verifyBusy}
+                    onClick={async () => {
+                      setVerifyBusy(true);
+                      try {
+                        await authApi.sendVerificationEmail(user.email);
+                        setVerifySent(true);
+                        toast.success(t('verificationEmailSent'));
+                      } catch (e) {
+                        toast.error((e as Error).message || t('errorOccurred'));
+                      } finally {
+                        setVerifyBusy(false);
+                      }
+                    }}
+                    className="font-bold underline hover:no-underline disabled:opacity-50"
+                  >
+                    {t('resendVerificationEmail')}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           {children}
           <div className="mx-auto flex max-w-5xl flex-col items-center gap-2 px-4 py-6 lg:hidden">
             <ReportProblemButton user={user} />

@@ -6,6 +6,7 @@ import { WHATSAPP_SENDER } from './whatsapp-sender';
 import { EMAIL_SENDER } from './email-sender';
 import { MockEmailSender } from './mock-email.sender';
 import { WebhookEmailSender, emailWebhookConfigured } from './webhook-email.sender';
+import { ResendEmailSender, resendConfigured } from './resend-email.sender';
 import { NotificationSettingsService } from './notification-settings.service';
 import { InboxController } from './inbox.controller';
 import { MonthlySummaryService } from './monthly-summary.service';
@@ -22,7 +23,11 @@ import { StudentModule } from '../student/student.module';
     },
     {
       provide: EMAIL_SENDER,
-      useClass: emailWebhookConfigured() ? WebhookEmailSender : MockEmailSender,
+      useClass: resendConfigured()
+        ? ResendEmailSender
+        : emailWebhookConfigured()
+          ? WebhookEmailSender
+          : MockEmailSender,
     },
     NotificationSettingsService,
     NotificationsService,

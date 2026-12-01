@@ -1,5 +1,6 @@
 import { NotificationsService } from './notifications.service';
 import { whatsappCloudConfigured } from './whatsapp-cloud.sender';
+import { config } from '../../config/env';
 import { WhatsAppSender } from './whatsapp-sender';
 import { EmailSender } from './email-sender';
 import { logger } from '../../lib/logger';
@@ -82,14 +83,17 @@ describe('whatsappCloudConfigured', () => {
       if (saved[k] === undefined) delete process.env[k];
       else process.env[k] = saved[k];
     }
+    config.reload();
   });
 
   it('is false without credentials and true with both', () => {
     delete process.env.WHATSAPP_CLOUD_TOKEN;
     delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+    config.reload();
     expect(whatsappCloudConfigured()).toBe(false);
     process.env.WHATSAPP_CLOUD_TOKEN = 'token';
     process.env.WHATSAPP_PHONE_NUMBER_ID = '123';
+    config.reload();
     expect(whatsappCloudConfigured()).toBe(true);
   });
 });
