@@ -9,7 +9,14 @@
     "run_worker_first": [
       "/api/*",
       "/sitemap.xml",
-      "/robots.txt"
+      "/robots.txt",
+      "/",
+      "/teachers",
+      "/privacy",
+      "/terms",
+      "/guides/*",
+      "/t/*",
+      "/courses"
     ]
   }
 }

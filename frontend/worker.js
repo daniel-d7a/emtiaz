@@ -1,3 +1,5 @@
+import { maybeRewriteSeoResponse, resolveStaticAssetRewrite } from './worker-seo.js';
+
 const DEFAULT_API_ORIGIN = 'https://api.emtyazapp.com';
 
 function resolveApiOrigin(env) {
@@ -6,9 +8,20 @@ function resolveApiOrigin(env) {
   return withProtocol.replace(/\/$/, '');
 }
 
+async function fetchAssetForRequest(request, env, url) {
+  const staticPath = request.method === 'GET' ? resolveStaticAssetRewrite(url.pathname) : null;
+  if (staticPath) {
+    const assetUrl = new URL(staticPath, url.origin);
+    const rewrittenAsset = await env.ASSETS.fetch(new Request(assetUrl.toString(), request));
+    if (rewrittenAsset.ok) return rewrittenAsset;
+  }
+  return env.ASSETS.fetch(request);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const apiOrigin = resolveApiOrigin(env);
 
     if (
       url.pathname.startsWith('/api/') ||
@@ -16,7 +29,6 @@ export default {
       url.pathname === '/sitemap.xml' ||
       url.pathname === '/robots.txt'
     ) {
-      const apiOrigin = resolveApiOrigin(env);
       const targetUrl = `${apiOrigin}${url.pathname}${url.search}`;
 
       const headers = new Headers(request.headers);
@@ -51,6 +63,7 @@ export default {
       });
     }
 
-    return env.ASSETS.fetch(request);
+    const assetResponse = await fetchAssetForRequest(request, env, url);
+    return maybeRewriteSeoResponse(request, assetResponse, url.pathname, apiOrigin);
   },
 };

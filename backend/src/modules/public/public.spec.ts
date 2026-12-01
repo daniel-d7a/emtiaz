@@ -124,12 +124,12 @@ describe('public teacher landing', () => {
     expect((await student.patch('/api/me').send({ landingSlug: 'aisha' })).status).toBe(400);
   });
 
-  it('masks synthetic @phone.emtiaz.om emails as null on public teacher storefront', async () => {
+  it('masks synthetic @phone.emtyazapp.com emails as null on public teacher storefront', async () => {
     const teacherUser = await getUserByEmail(TEACHER.email);
     const originalEmail = TEACHER.email;
     try {
       await testPool.query(
-        `UPDATE "user" SET email = '96890000001@phone.emtiaz.om', landing_published = true WHERE id = $1`,
+        `UPDATE "user" SET email = '96890000001@phone.emtyazapp.com', landing_published = true WHERE id = $1`,
         [teacherUser.id],
       );
       const res = await request(server).get('/api/public/teachers/salim-physics');

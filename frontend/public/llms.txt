@@ -1,0 +1,26 @@
+# Emtyaz (امتياز)
+
+> Arabic-first cohort Learning Management System (LMS) for teachers, students, and parents in Oman and Egypt.
+
+## Overview
+Emtyaz helps independent teachers and tutors run structured cohorts: courses, modules, gradual lesson unlocking, automated quizzes (MCQ, True/False, and written grading), homework submissions, attendance, gradebooks, and WhatsApp-friendly student/parent onboarding.
+
+## Key Public URLs
+- Main App: https://emtyazapp.com/
+- Teacher Landing: https://emtyazapp.com/teachers
+- Platform Overview: https://emtyazapp.com/landing/
+- Public Course Catalogue: https://emtyazapp.com/courses
+- Teacher Storefronts: https://emtyazapp.com/t/<slug>
+- Guides:
+  - https://emtyazapp.com/guides/oman-teachers-platform
+  - https://emtyazapp.com/guides/private-tutoring-management
+  - https://emtyazapp.com/guides/online-exams-platform
+  - https://emtyazapp.com/guides/parent-student-tracking
+  - https://emtyazapp.com/guides/google-classroom-alternative-oman
+  - https://emtyazapp.com/guides/lesson-booking-private-tutor
+- Privacy Policy: https://emtyazapp.com/privacy
+- Terms of Service: https://emtyazapp.com/terms
+- Sitemap: https://emtyazapp.com/sitemap.xml
+
+## Contact
+- Support: support@emtyazapp.com

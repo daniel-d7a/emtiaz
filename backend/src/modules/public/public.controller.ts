@@ -5,6 +5,8 @@ import { Public } from '../../auth/public.decorator';
 import { db } from '../../db';
 import { StorageService } from '../storage/storage.service';
 import { NotificationSettingsService } from '../notifications/notification-settings.service';
+import { AppConfig, config as defaultConfig } from '../../config/env';
+import { isSyntheticEmail } from '../../lib/synthetic-email';
 import { categories, courses, grades, lessons, modules, plans, users } from '../../db/schema';
 import type { PublicPlansResponse, TeacherSummary } from '../../../shared/api';
 import {
@@ -21,6 +23,7 @@ export class PublicController {
   constructor(
     private readonly storage: StorageService,
     private readonly settings: NotificationSettingsService,
+    private readonly config: AppConfig = defaultConfig,
   ) {}
 
   private async publishedTeacher(slug: string) {
@@ -65,11 +68,10 @@ export class PublicController {
   private async publicTeacher(slug: string) {
     const teacher = await this.publishedTeacher(slug);
     const { id: _id, image, banner, email, ...rest } = teacher;
-    const isSyntheticEmail = email?.endsWith('@phone.emtiaz.om');
     return serializePublicTeacher({
       ...rest,
       isTopTeacher: teacher.isTopTeacher,
-      email: isSyntheticEmail ? null : email,
+      email: isSyntheticEmail(email) ? null : email,
       avatarUrl: image ? `/api/public/teachers/${slug}/avatar` : null,
       bannerUrl: await this.signed(banner),
     });
@@ -201,12 +203,40 @@ export class PublicController {
           isNull(users.deletedAt),
         ),
       );
-    const base = (process.env.FRONTEND_URL ?? 'http://localhost:8088').replace(/\/$/, '');
+    const base = this.config.publicBaseUrl;
+    const publishedCourses = await db
+      .select({ courseId: courses.id, slug: users.landingSlug })
+      .from(courses)
+      .innerJoin(users, eq(courses.teacherId, users.id))
+      .where(
+        and(
+          eq(courses.isPublished, true),
+          isNull(courses.deletedAt),
+          eq(users.role, 'TEACHER'),
+          eq(users.landingPublished, true),
+          eq(users.isActive, true),
+          isNull(users.deletedAt),
+        ),
+      );
     const urls = [
       `${base}/`,
+      `${base}/teachers`,
+      `${base}/courses`,
+      `${base}/privacy`,
+      `${base}/terms`,
+      `${base}/landing/`,
+      `${base}/guides/oman-teachers-platform`,
+      `${base}/guides/private-tutoring-management`,
+      `${base}/guides/online-exams-platform`,
+      `${base}/guides/parent-student-tracking`,
+      `${base}/guides/google-classroom-alternative-oman`,
+      `${base}/guides/lesson-booking-private-tutor`,
       ...teachers
         .filter((t): t is { slug: string } => !!t.slug)
         .map((t) => `${base}/t/${encodeURIComponent(t.slug)}`),
+      ...publishedCourses
+        .filter((c): c is { courseId: string; slug: string } => !!c.slug)
+        .map((c) => `${base}/t/${encodeURIComponent(c.slug)}/courses/${encodeURIComponent(c.courseId)}`),
     ];
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
       .map((url) => `  <url><loc>${url.replace(/&/g, '&amp;')}</loc></url>`)
@@ -217,8 +247,30 @@ export class PublicController {
   @Public()
   @Get('robots.txt')
   robots(@Res() res: Response) {
-    const base = (process.env.FRONTEND_URL ?? 'http://localhost:8088').replace(/\/$/, '');
-    res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${base}/sitemap.xml\n`);
+    const base = this.config.publicBaseUrl;
+    res.type('text/plain').send(
+      [
+        'User-agent: *',
+        'Allow: /',
+        'Disallow: /api/',
+        'Disallow: /admin/',
+        '',
+        'User-agent: GPTBot',
+        'Allow: /',
+        '',
+        'User-agent: ClaudeBot',
+        'Allow: /',
+        '',
+        'User-agent: PerplexityBot',
+        'Allow: /',
+        '',
+        'User-agent: Google-Extended',
+        'Allow: /',
+        '',
+        `Sitemap: ${base}/sitemap.xml`,
+        '',
+      ].join('\n'),
+    );
   }
 
   @Public()
