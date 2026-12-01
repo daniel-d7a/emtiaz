@@ -8,7 +8,7 @@ the checklist to keep in mind when adding endpoints or screens.
 - Better Auth email/password and phone-number/password sessions, stored in
   PostgreSQL and sent as HTTP-only cookies (`/api/auth/*`). Session lifetime is
   30 days, extended every 24 hours. Phone numbers are normalized before lookup;
-  phone-only accounts use a synthetic `<digits>@phone.emtiaz.om` email so email
+  phone-only accounts use a synthetic `<digits>@phone.emtyazapp.com` email so email
   sign-in and admin tooling keep working.
 - Bulk-added students receive a temporary password equal to their phone digits
   and `must_change_password = true`. The web and mobile apps force those users
@@ -191,12 +191,27 @@ name into the taxonomy; editing or deleting taxonomy entries stays admin-only.
 
 ## Exports
 
-Teacher CSV exports go through `frontend/src/lib/csv.ts`:
+Teacher CSV exports go through `frontend/src/lib/csv.ts`, and admin teacher-usage
+CSV exports (`GET /api/admin/analytics/teachers?export=csv`) apply the same
+formula-injection sanitization:
 
 - RFC-4180 quoting for commas, quotes, and newlines.
 - Any value starting with `=`, `+`, `-`, `@`, tab, or CR is prefixed with an
   apostrophe to stop spreadsheet formula execution.
 - Files are UTF-8 with a BOM so Arabic renders correctly in Excel.
+
+## Analytics and usage events
+
+- `usage_events` is an append-only table storing `user_id` (nullable, `ON DELETE SET NULL`),
+  `role`, `event`, `entity_id`, `metadata` (JSONB), and `created_at`.
+- `UsageService` strips sensitive keys (`email`, `phone`, `phoneNumber`, `name`,
+  `password`, `token`, `body`, `message`, `content`, `text`) from `metadata`;
+  no PII or message bodies are recorded.
+- Admin analytics endpoints (`/api/admin/analytics/*`) and follow-up updates
+  (`PATCH /api/admin/analytics/teachers/:id/followup`) require `ADMIN` role and
+  `overview` (or `teachers`) permission.
+- Retention: `usage_events` rows are retained for product activation/retention
+  reporting and anonymized automatically if a user row is hard-deleted.
 
 ## Secrets and configuration
 
@@ -209,7 +224,13 @@ Teacher CSV exports go through `frontend/src/lib/csv.ts`:
 
 ## Known gaps
 
-- No email verification, password reset, or MFA flow yet.
+- No MFA flow yet; email verification is soft (banner + resend, never blocks login)
+  and skipped for synthetic `@phone.emtyazapp.com` addresses. Password reset
+  revokes existing sessions.
+- Google Sign-In links accounts by verified email (`trustedProviders: ['google']`).
+  First-time Google users have `phoneNumber = null` and are routed to
+  `/complete-profile` (`POST /api/me/complete-profile`), which locks `role` once
+  `phoneNumber` is saved.
 - No malware scanning for uploaded files; uploads are size/type limited and
   served through presigned URLs.
 - Redis is optional. Without it, lockout and throttle counters are per replica;

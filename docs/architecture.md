@@ -146,6 +146,16 @@ the bucket and sets browser CORS for the configured frontend origins.
   configuration they fall back to mock senders. Notification failures are
   logged and never fail the primary action.
 
+## Analytics
+
+- Global `AnalyticsModule` (`UsageService`) records product events into
+  `usage_events` (signup, onboarding completion, course/group/quiz/homework
+  creation, student enrollment, lesson completion, quiz/homework submission,
+  parent linking) without storing PII or message content.
+- `AdminAnalyticsService` computes DAU/WAU/MAU, 7-day teacher activation rate,
+  activation funnels, daily activity, per-teacher usage, at-risk flags, and
+  CSV export, backed by `teacher_followups` for outreach tracking.
+
 ## Web app
 
 - Code-based TanStack Router with role guards in `beforeLoad` and query
@@ -154,8 +164,8 @@ the bucket and sets browser CORS for the configured frontend origins.
 - Pages: home, public course catalogue, login/register, join, profile,
   student home/catalogue/group/lesson/quiz, teacher dashboard/new course/
   course groups/course/group/public landing/public course, parent children/
-  profile, admin overview plus separate teachers/students/parents/courses/
-  settings/audit pages.
+  profile, admin overview plus separate analytics/teachers/students/parents/
+  courses/settings/audit pages.
 - Arabic-first RTL with an English switch; shared strings live in
   `frontend/src/lib/i18n.tsx`. `SiteBranding` reads `/api/public/site` and
   overrides the theme CSS variables and logo across the SPA; the static landing
