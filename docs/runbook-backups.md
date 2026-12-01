@@ -1,77 +1,35 @@
-# Backups and restore runbook
+# Automated Backups & Restore Runbook
 
-Two things need backing up: Postgres (`db` service) and the RustFS object
-store (`s3data` volume). `scripts/backup.sh` captures both.
+## Architecture
 
-Redis (`redis` service) is **not** backed up. It only holds expiring throttle
-counters, sign-in lockout keys, and the monthly-summary lock; losing it resets
-those ephemeral values. See [ADR-0014](./adr/0014-redis-shared-state.md).
+- **Runner:** Railway cron service built from [ops/backup/Dockerfile](file:///home/eyad/programming/web/emtiaz/ops/backup/Dockerfile), running [backup-r2.sh](file:///home/eyad/programming/web/emtiaz/ops/backup/backup-r2.sh) daily at `02:00 UTC`.
+- **Encryption:** `age` public-key encryption before upload. The private identity key is **never** stored on Railway or in R2.
+- **Storage:** Cloudflare R2 under `db/YYYY/MM/emtyaz-YYYYMMDDTHHMMSSZ.dump.age` (30-day retention) and `db/monthly/YYYY-MM.dump.age` (12-month retention).
+- **Alerts:** Set `BACKUP_HEARTBEAT_URL` (Healthchecks.io or Sentry Cron Monitor) to alert on missed or failed runs.
 
-## Take a backup
+## Setup
 
-```bash
-./scripts/backup.sh
-# writes backups/db-<UTC stamp>.sql.gz
-#        backups/rustfs-<UTC stamp>.tar.gz
-```
+1. Generate an `age` keypair offline:
+   ```bash
+   age-keygen -o emtyaz-backup.key
+   ```
+   Store `emtyaz-backup.key` in your password manager. Copy the `age1...` public key.
+2. Create a Railway service in the same project pointing to `ops/backup/Dockerfile` with cron schedule `0 2 * * *` and no public domain.
+3. Set Railway variables on the backup service:
+   - `DATABASE_URL` (private Railway Postgres reference `${{Postgres.DATABASE_URL}}`)
+   - `BACKUP_AGE_PUBLIC_KEY` (`age1...`)
+   - `R2_ENDPOINT`, `R2_BUCKET_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`
+   - `BACKUP_HEARTBEAT_URL` (optional)
 
-`BACKUP_DIR=/mnt/backups ./scripts/backup.sh` writes elsewhere. The DB dump
-uses `--clean --if-exists`, so it can be replayed over an existing database.
-The object-store snapshot mounts the compose volume read-only and tars it with
-a throwaway `alpine` container (no need for `tar` inside the RustFS image).
+## Quarterly Restore Drill
 
-Schedule it from cron (daily 02:00, keep 14 days):
-
-```cron
-0 2 * * * cd /srv/emtiaz && ./scripts/backup.sh && find backups -name '*-*.gz' -mtime +14 -delete
-```
-
-Copy backups off the host (object storage, another machine). A backup that only
-lives on the same disk is not a backup.
-
-## Restore
-
-```bash
-# both at once
-./scripts/restore.sh --yes backups/db-20261025T105422Z.sql.gz backups/rustfs-20261025T105422Z.tar.gz
-```
-
-The script refuses to run without `--yes`; it replays the DB dump with
-`ON_ERROR_STOP=1`, stops RustFS, replaces the volume contents, and starts
-RustFS again. The API can stay up during a DB-only restore, but restart it after
-an object-store restore so presigned URLs are regenerated.
-
-### Verify a restore without touching production
-
-```bash
-docker run -d --name emtiaz-restore-test -e POSTGRES_PASSWORD=password \
-  -e POSTGRES_DB=oman_lms -p 5435:5432 postgres:16-alpine
-gunzip -c backups/db-*.sql.gz | \
-  docker exec -i emtiaz-restore-test psql -U postgres -d oman_lms
-docker exec emtiaz-restore-test psql -U postgres -d oman_lms -c 'select count(*) from "user";'
-docker rm -f emtiaz-restore-test
-```
-
-For the object store, extract into a scratch directory and spot-check that
-avatars/attachments exist:
-
-```bash
-mkdir -p /tmp/rustfs-check && tar xzf backups/rustfs-*.tar.gz -C /tmp/rustfs-check
-find /tmp/rustfs-check -type f | head
-```
-
-## RPO / RTO
-
-- RPO: whatever the cron interval is (daily = up to 24 h of data loss).
-  Increase frequency or add WAL archiving if that is too much.
-- RTO: minutes — dump/restore of a classroom-sized database is small, and the
-  object snapshot is a file copy.
-
-## Caveats
-
-- `pg_dump` is logical: it does not capture roles, extensions, or DB-level
-  settings. The compose database is single-user (`emtiaz`), so this is fine.
-- Restoring the DB does not restore files, and vice versa. Restore both to get a
-  consistent point in time.
-- Secrets (`BETTER_AUTH_SECRET`, R2 credentials) are environment variables, not
-  in the backup. Keep them in your secret manager.
+1. Spin up a temporary Postgres database (e.g., local Docker or a staging Railway DB).
+2. Run:
+   ```bash
+   DATABASE_URL="postgres://..." \
+   BACKUP_AGE_IDENTITY_FILE="/path/to/emtyaz-backup.key" \
+   R2_ENDPOINT="https://<account>.r2.cloudflarestorage.com" \
+   R2_BUCKET_NAME="<bucket>" \
+   scripts/restore-r2.sh --yes db/YYYY/MM/emtyaz-....dump.age
+   ```
+3. Verify row counts (`users`, `courses`, `groups`, `usage_events`) and confirm the app boots against the restored DB.
