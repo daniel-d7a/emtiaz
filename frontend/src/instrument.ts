@@ -2,11 +2,13 @@ import * as Sentry from '@sentry/react';
 
 const dsn = import.meta.env.VITE_SENTRY_DSN;
 const isProd = import.meta.env.PROD;
+const environment = import.meta.env.VITE_SENTRY_ENVIRONMENT ?? import.meta.env.MODE;
+const isLocalDev = !isProd || environment === 'development';
 
 Sentry.init({
   dsn,
-  enabled: Boolean(dsn),
-  environment: import.meta.env.VITE_SENTRY_ENVIRONMENT ?? import.meta.env.MODE,
+  enabled: Boolean(dsn) && !isLocalDev,
+  environment,
   release: import.meta.env.VITE_SENTRY_RELEASE,
   dataCollection: {
     userInfo: false,
