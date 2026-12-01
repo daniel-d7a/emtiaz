@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { phoneNumber } from 'better-auth/plugins';
@@ -5,6 +7,33 @@ import { db } from '../db';
 import * as schema from '../db/schema';
 import { isSyntheticEmail, sendResendEmail } from '../modules/notifications/resend-email.sender';
 import { config } from '../config/env';
+
+const EMAIL_LOGO_CID = 'emtyaz-logo';
+let cachedLogoBuffer: Buffer | null | undefined;
+
+function getEmailLogoBuffer(): Buffer | null {
+  if (cachedLogoBuffer !== undefined) return cachedLogoBuffer;
+  const candidates = [
+    resolve(process.cwd(), 'assets/logo.png'),
+    resolve(__dirname, '../../assets/logo.png'),
+    resolve(__dirname, '../../../assets/logo.png'),
+  ];
+  for (const p of candidates) {
+    try {
+      cachedLogoBuffer = readFileSync(p);
+      return cachedLogoBuffer;
+    } catch {
+      // try next path
+    }
+  }
+  cachedLogoBuffer = null;
+  return null;
+}
+
+function getEmailLogoAttachments() {
+  const buf = getEmailLogoBuffer();
+  return buf ? [{ filename: 'logo.png', content: buf, contentId: EMAIL_LOGO_CID }] : undefined;
+}
 
 function buildAuthEmailHtml(opts: {
   titleAr: string;
@@ -15,21 +44,99 @@ function buildAuthEmailHtml(opts: {
   ctaEn: string;
   url: string;
 }): string {
+  const logoSrc = getEmailLogoBuffer()
+    ? `cid:${EMAIL_LOGO_CID}`
+    : 'https://emtyazapp.com/web-app-manifest-512x512.png';
+  const arFont = "'Parastoo','Cairo','Noto Sans Arabic','Geeza Pro','Segoe UI',Tahoma,Arial,sans-serif";
+  const enFont = "'DM Sans','Segoe UI',Arial,sans-serif";
+
   return `<!doctype html>
 <html lang="ar" dir="rtl">
-<body style="font-family:system-ui,-apple-system,sans-serif;background:#fafaf9;color:#1c1917;padding:24px;margin:0;">
-  <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e7e5e4;border-radius:16px;padding:28px;">
-    <div style="font-weight:800;font-size:20px;color:#059669;margin-bottom:16px;">امتياز · Emtyaz</div>
-    <h2 style="margin:0 0 8px;font-size:18px;">${opts.titleAr}</h2>
-    <p style="margin:0 0 18px;line-height:1.6;color:#44403c;">${opts.bodyAr}</p>
-    <a href="${opts.url}" style="display:inline-block;background:#059669;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px;margin-bottom:22px;">${opts.ctaAr}</a>
-    <hr style="border:none;border-top:1px solid #e7e5e4;margin:20px 0;" />
-    <div dir="ltr" style="text-align:left;">
-      <h3 style="margin:0 0 8px;font-size:16px;">${opts.titleEn}</h3>
-      <p style="margin:0 0 14px;line-height:1.6;color:#44403c;">${opts.bodyEn}</p>
-      <a href="${opts.url}" style="display:inline-block;background:#059669;color:#ffffff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:10px;">${opts.ctaEn}</a>
-    </div>
-  </div>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=DM+Sans:wght@400;600;700&family=Parastoo:wght@400;600;700&display=swap" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=DM+Sans:wght@400;600;700&family=Parastoo:wght@400;600;700&display=swap');
+  </style>
+</head>
+<body style="margin:0;padding:0;background-color:#FAF8F5;color:#1C1917;font-family:${arFont};">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#FAF8F5;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background-color:#FFFFFF;border:1px solid #E7E5E4;border-radius:20px;overflow:hidden;">
+          <!-- Brand Header -->
+          <tr>
+            <td dir="rtl" align="right" style="padding:24px 28px 20px;border-bottom:1px solid #E7E5E4;text-align:right;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" dir="rtl" align="right">
+                <tr>
+                  <td valign="middle" style="padding-left:12px;">
+                    <img src="${logoSrc}" alt="امتياز" width="40" height="40" style="display:block;width:40px;height:40px;border-radius:10px;border:1px solid #E7E5E4;" />
+                  </td>
+                  <td valign="middle" align="right" style="text-align:right;font-family:${arFont};">
+                    <div style="font-size:20px;font-weight:700;line-height:1.2;color:#134E4A;">امتياز<span style="color:#EA580C;">.</span></div>
+                    <div style="font-size:12px;font-weight:600;color:#57534E;font-family:${enFont};letter-spacing:0.02em;">Emtyaz</div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Arabic Section (RTL, right-aligned) -->
+          <tr>
+            <td dir="rtl" align="right" style="padding:28px 28px 24px;text-align:right;font-family:${arFont};">
+              <h1 dir="rtl" align="right" style="margin:0 0 10px;font-size:22px;font-weight:700;line-height:1.35;color:#1C1917;text-align:right;font-family:${arFont};">${opts.titleAr}</h1>
+              <p dir="rtl" align="right" style="margin:0 0 22px;font-size:16px;font-weight:400;line-height:1.75;color:#57534E;text-align:right;font-family:${arFont};">${opts.bodyAr}</p>
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" dir="rtl" align="right">
+                <tr>
+                  <td align="center" bgcolor="#0F766E" style="border-radius:12px;background-color:#0F766E;">
+                    <a href="${opts.url}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 26px;font-size:16px;font-weight:700;line-height:1.2;color:#FFFFFF;text-decoration:none;font-family:${arFont};">${opts.ctaAr}</a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Divider -->
+          <tr>
+            <td style="padding:0 28px;">
+              <div style="height:1px;background-color:#E7E5E4;line-height:1px;font-size:1px;">&nbsp;</div>
+            </td>
+          </tr>
+
+          <!-- English Section (LTR, left-aligned) -->
+          <tr>
+            <td dir="ltr" align="left" style="padding:24px 28px 28px;text-align:left;font-family:${enFont};">
+              <h2 dir="ltr" align="left" style="margin:0 0 8px;font-size:18px;font-weight:700;line-height:1.35;color:#1C1917;text-align:left;font-family:${enFont};">${opts.titleEn}</h2>
+              <p dir="ltr" align="left" style="margin:0 0 18px;font-size:15px;font-weight:400;line-height:1.65;color:#57534E;text-align:left;font-family:${enFont};">${opts.bodyEn}</p>
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" dir="ltr" align="left">
+                <tr>
+                  <td align="center" bgcolor="#0F766E" style="border-radius:12px;background-color:#0F766E;">
+                    <a href="${opts.url}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 22px;font-size:14px;font-weight:700;line-height:1.2;color:#FFFFFF;text-decoration:none;font-family:${enFont};">${opts.ctaEn}</a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td dir="rtl" align="right" style="padding:16px 28px 20px;background-color:#FAF8F5;border-top:1px solid #E7E5E4;text-align:right;font-family:${arFont};">
+              <p dir="rtl" align="right" style="margin:0 0 6px;font-size:12px;line-height:1.6;color:#57534E;text-align:right;">
+                إذا لم يعمل الزر، انسخ الرابط التالي إلى المتصفح:
+              </p>
+              <p dir="ltr" align="left" style="margin:0 0 10px;font-size:11px;line-height:1.5;color:#0F766E;word-break:break-all;text-align:left;font-family:${enFont};">
+                <a href="${opts.url}" style="color:#0F766E;text-decoration:underline;">${opts.url}</a>
+              </p>
+              <p dir="ltr" align="left" style="margin:0;font-size:12px;line-height:1.5;color:#57534E;text-align:left;font-family:${enFont};">
+                <a href="https://emtyazapp.com" style="color:#134E4A;font-weight:600;text-decoration:none;">emtyazapp.com</a> · <a href="mailto:support@emtyazapp.com" style="color:#57534E;text-decoration:none;">support@emtyazapp.com</a>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>`;
 }
@@ -56,6 +163,9 @@ export const auth = betterAuth({
       '/sign-in/email': { window: 60, max: 10 },
       '/sign-up/email': { window: 60, max: 10 },
       '/sign-in/phone-number': { window: 60, max: 10 },
+      '/request-password-reset': { window: 900, max: 3 },
+      '/send-verification-email': { window: 900, max: 3 },
+      '/reset-password': { window: 900, max: 5 },
     },
   },
   emailAndPassword: {
@@ -77,6 +187,7 @@ export const auth = betterAuth({
           ctaEn: 'Reset Password',
           url,
         }),
+        attachments: getEmailLogoAttachments(),
       });
     },
   },
@@ -99,6 +210,7 @@ export const auth = betterAuth({
           ctaEn: 'Verify Email',
           url,
         }),
+        attachments: getEmailLogoAttachments(),
       });
     },
   },

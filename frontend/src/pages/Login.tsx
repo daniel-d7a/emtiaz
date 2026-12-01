@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearch, createRoute } from '@tanstack/react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { GraduationCap, HeartHandshake, MessageCircle, Shield, Users } from 'lucide-react';
-import { authApi, publicApi } from '../lib/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { GraduationCap, HeartHandshake, Shield, Users } from 'lucide-react';
+import { authApi } from '../lib/api';
 import { sessionQuery } from '../lib/session';
 import { useLang } from '../lib/i18n';
-import { Button, Card, Dialog, ErrorBox, Input } from '../components/ui';
+import { Button, Card, ErrorBox, Input } from '../components/ui';
 import { ReportProblemButton } from '../components/ReportProblemButton';
 import { GoogleSignInSection } from '../components/GoogleSignInButton';
 import { rootRoute } from '../routes/__root';
@@ -40,17 +40,6 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
-  const [forgotOpen, setForgotOpen] = useState(false);
-
-  const { data: support } = useQuery({
-    queryKey: ['public-support'],
-    queryFn: () => publicApi.support(),
-    staleTime: 60_000,
-  });
-  const rawSupportPhone = support?.supportWhatsapp || support?.whatsapp || '+201551937083';
-  const cleanSupportPhone = rawSupportPhone.replace(/\D/g, '');
-  const forgotMessage = 'مرحباً، أود إعادة تعيين كلمة المرور لحسابي في منصة امتياز';
-  const whatsappUrl = `https://wa.me/${cleanSupportPhone}?text=${encodeURIComponent(forgotMessage)}`;
 
   const selectRole = (role: AuthRoleSlug) => {
     setActiveRole(role);
@@ -168,20 +157,13 @@ export default function Login() {
             type="password"
             required
           />
-          <div className="flex items-center justify-between -mt-2">
+          <div className="flex items-center justify-end -mt-2">
             <Link
               to="/forgot-password"
               className="text-xs font-semibold text-primary hover:underline"
             >
-              {t('resetViaEmail')}
-            </Link>
-            <button
-              type="button"
-              onClick={() => setForgotOpen(true)}
-              className="text-xs font-semibold text-primary hover:underline"
-            >
               {t('forgotPassword')}
-            </button>
+            </Link>
           </div>
           {error && <ErrorBox error={error} />}
           <Button type="submit" disabled={busy}>
@@ -213,34 +195,6 @@ export default function Login() {
           </Link>
         </div>
       </Card>
-
-      <Dialog
-        open={forgotOpen}
-        onOpenChange={setForgotOpen}
-        title={t('forgotPasswordTitle')}
-        description={t('forgotPasswordDesc')}
-        className="max-w-md"
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setForgotOpen(false)}>
-              {t('close')}
-            </Button>
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-bold text-white transition hover:bg-primary-dark"
-            >
-              <MessageCircle size={16} className="me-1.5" />
-              <span>{t('contactSupportViaWhatsapp')}</span>
-            </a>
-          </>
-        }
-      >
-        <p className="text-sm text-ink-soft leading-relaxed">
-          {t('forgotPasswordSupportNote')}
-        </p>
-      </Dialog>
     </div>
   );
 }
