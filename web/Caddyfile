@@ -26,6 +26,18 @@
 
 	redir /landing /landing/ 308
 
+	handle /teachers {
+		root * /srv/www
+		rewrite * /landing/teachers.html
+		file_server
+	}
+
+	handle /guides/* {
+		root * /srv/www
+		try_files /landing{path}.html /landing{path}/index.html /index.html
+		file_server
+	}
+
 	handle {
 		root * /srv/www
 		try_files {path} {path}.html {path}/index.html /index.html

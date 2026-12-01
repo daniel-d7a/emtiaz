@@ -12,7 +12,11 @@ async function fetchAssetForRequest(request, env, url) {
   const staticPath = request.method === 'GET' ? resolveStaticAssetRewrite(url.pathname) : null;
   if (staticPath) {
     const assetUrl = new URL(staticPath, url.origin);
-    const rewrittenAsset = await env.ASSETS.fetch(new Request(assetUrl.toString(), request));
+    let rewrittenAsset = await env.ASSETS.fetch(new Request(assetUrl.toString(), request));
+    if ((rewrittenAsset.status === 307 || rewrittenAsset.status === 308) && rewrittenAsset.headers.get('location')) {
+      const redirectedUrl = new URL(rewrittenAsset.headers.get('location'), url.origin);
+      rewrittenAsset = await env.ASSETS.fetch(new Request(redirectedUrl.toString(), request));
+    }
     if (rewrittenAsset.ok) return rewrittenAsset;
   }
   return env.ASSETS.fetch(request);

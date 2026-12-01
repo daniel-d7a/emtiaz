@@ -43,11 +43,11 @@ export function escapeHtml(value) {
 
 export function resolveStaticAssetRewrite(pathname) {
   if (pathname === '/teachers' || pathname === '/teachers/') {
-    return '/landing/teachers.html';
+    return '/landing/teachers';
   }
   const guideMatch = pathname.match(/^\/guides\/([a-z0-9-]+)\/?$/);
   if (guideMatch && GUIDE_SEO_META[guideMatch[1]]) {
-    return `/landing/guides/${guideMatch[1]}.html`;
+    return `/landing/guides/${guideMatch[1]}`;
   }
   return null;
 }
