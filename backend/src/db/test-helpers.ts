@@ -7,6 +7,7 @@ import { resetTestDb } from './migrate';
 import { db } from './index';
 import { seedPlans } from './seed-plans';
 import { seedTaxonomy } from './seed-taxonomy';
+import { config } from '../config/env';
 
 export const TEACHER = {
   email: 't@teacher.om',
@@ -34,7 +35,7 @@ let _testPool: Pool | null = null;
 export function getTestPool(): Pool {
   if (!_testPool || (_testPool as any).ended) {
     _testPool = new Pool({
-      connectionString: process.env.TEST_DATABASE_URL,
+      connectionString: config.env.TEST_DATABASE_URL,
     });
   }
   return _testPool;
@@ -82,7 +83,7 @@ export async function getUserByEmail(email: string) {
 /** Creates a teacher, two students (via better-auth), a course with a module,
  *  lessons, an unlocked quiz, two groups, and enrolls both students in group 1. */
 export const ADMIN = {
-  email: 'admin@emtiaz.om',
+  email: 'admin@emtyazapp.com',
   password: 'Passw0rd!123',
   name: 'Platform Admin',
   phoneNumber: '+96890000000',

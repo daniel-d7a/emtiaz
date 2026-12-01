@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { normalizePhone } from '../lib/phone';
+import { config } from '../config/env';
 
 type Attempt = { count: number; firstAt: number; lockedUntil: number };
 type LockState = { locked: boolean; retryAfterSec: number };
@@ -18,11 +19,6 @@ type RedisLike = {
   del(key: string): Promise<number>;
 };
 
-const envInt = (name: string, fallback: number) => {
-  const n = Number(process.env[name]);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
-};
-
 /** Per-account failed-sign-in lockout. */
 // ponytail: in-memory map is per instance; main.ts uses RedisLoginLockout when REDIS_URL is set
 export class LoginLockout {
@@ -33,9 +29,9 @@ export class LoginLockout {
   private readonly now: () => number;
 
   constructor(opts: { max?: number; windowMs?: number; lockMs?: number; now?: () => number } = {}) {
-    this.max = opts.max ?? envInt('LOGIN_LOCKOUT_MAX', 5);
-    this.windowMs = opts.windowMs ?? envInt('LOGIN_LOCKOUT_WINDOW_MS', 15 * 60_000);
-    this.lockMs = opts.lockMs ?? envInt('LOGIN_LOCKOUT_MS', 15 * 60_000);
+    this.max = opts.max ?? config.env.LOGIN_LOCKOUT_MAX;
+    this.windowMs = opts.windowMs ?? config.env.LOGIN_LOCKOUT_WINDOW_MS;
+    this.lockMs = opts.lockMs ?? config.env.LOGIN_LOCKOUT_MS;
     this.now = opts.now ?? Date.now;
   }
 
@@ -81,9 +77,9 @@ export class RedisLoginLockout {
     private readonly redis: RedisLike,
     opts: { max?: number; windowMs?: number; lockMs?: number } = {},
   ) {
-    this.max = opts.max ?? envInt('LOGIN_LOCKOUT_MAX', 5);
-    this.windowMs = opts.windowMs ?? envInt('LOGIN_LOCKOUT_WINDOW_MS', 15 * 60_000);
-    this.lockMs = opts.lockMs ?? envInt('LOGIN_LOCKOUT_MS', 15 * 60_000);
+    this.max = opts.max ?? config.env.LOGIN_LOCKOUT_MAX;
+    this.windowMs = opts.windowMs ?? config.env.LOGIN_LOCKOUT_WINDOW_MS;
+    this.lockMs = opts.lockMs ?? config.env.LOGIN_LOCKOUT_MS;
   }
 
   async check(email: string): Promise<LockState> {

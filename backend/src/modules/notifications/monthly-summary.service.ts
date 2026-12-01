@@ -6,6 +6,7 @@ import { parentReports, parentStudents, users } from '../../db/schema';
 import { StudentService } from '../student/student.service';
 import { NotificationsService } from './notifications.service';
 import { Redis } from 'ioredis';
+import { AppConfig, config as defaultConfig } from '../../config/env';
 
 @Injectable()
 export class MonthlySummaryService implements OnModuleInit, OnModuleDestroy {
@@ -16,6 +17,7 @@ export class MonthlySummaryService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly notifications: NotificationsService,
     private readonly students: StudentService,
+    private readonly config: AppConfig = defaultConfig,
   ) {}
 
   onModuleInit() {
@@ -39,8 +41,9 @@ export class MonthlySummaryService implements OnModuleInit, OnModuleDestroy {
 
   /** One replica per month; without REDIS_URL this stays per-process. */
   private async acquireRunLock(month: string) {
-    if (!process.env.REDIS_URL) return true;
-    const redis = new Redis(process.env.REDIS_URL, {
+    const redisUrl = this.config.env.REDIS_URL;
+    if (!redisUrl) return true;
+    const redis = new Redis(redisUrl, {
       lazyConnect: true,
       maxRetriesPerRequest: 1,
     });

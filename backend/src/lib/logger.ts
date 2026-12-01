@@ -1,11 +1,12 @@
 import pino from 'pino';
 import { randomUUID } from 'crypto';
+import { config } from '../config/env';
 
-const errorFile = process.env.ERROR_LOG_FILE ?? 'logs/error.log';
+const errorFile = config.env.ERROR_LOG_FILE;
 
 export const logger = pino(
   {
-    level: process.env.LOG_LEVEL ?? (process.env.NODE_ENV === 'test' ? 'silent' : 'info'),
+    level: config.logLevel,
     redact: {
       paths: [
         'req.headers.cookie',
@@ -18,7 +19,7 @@ export const logger = pino(
       censor: '[redacted]',
     },
   },
-  process.env.NODE_ENV === 'test'
+  config.isTest
     ? undefined
     : pino.transport({
         targets: [

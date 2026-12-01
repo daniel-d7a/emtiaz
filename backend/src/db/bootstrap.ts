@@ -1,7 +1,7 @@
-import 'dotenv/config';
 import { eq } from 'drizzle-orm';
 import { auth } from '../auth/auth';
 import { db } from './index';
+import { config } from '../config/env';
 import { notificationSettings, plans, semesters, sessions, users } from './schema';
 import { seedPlans } from './seed-plans';
 import { seedTaxonomy } from './seed-taxonomy';
@@ -35,15 +35,15 @@ export async function bootstrapProduction() {
     .insert(notificationSettings)
     .values({
       id: 'global',
-      supportEmail: 'support@emtiaz.om',
+      supportEmail: 'support@emtyazapp.com',
       supportPhone: '+96890000000',
       supportWhatsapp: '+96890000000',
     })
     .onConflictDoNothing();
 
-  const adminEmail = process.env.ADMIN_EMAIL?.trim();
-  const adminPassword = process.env.ADMIN_PASSWORD;
-  const adminName = process.env.ADMIN_NAME?.trim() || 'Platform Admin';
+  const adminEmail = config.env.ADMIN_EMAIL;
+  const adminPassword = config.env.ADMIN_PASSWORD;
+  const adminName = config.env.ADMIN_NAME;
 
   if (adminEmail && adminPassword) {
     const [existingAdmin] = await db

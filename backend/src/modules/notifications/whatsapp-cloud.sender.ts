@@ -1,12 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { WhatsAppSender } from './whatsapp-sender';
+import { AppConfig, config as defaultConfig } from '../../config/env';
 
 /** Meta WhatsApp Cloud API sender. Enabled only when token + phone number id are set. */
 @Injectable()
 export class WhatsAppCloudSender implements WhatsAppSender {
+  constructor(private readonly config: AppConfig = defaultConfig) {}
+
   async send(to: string, message: string): Promise<void> {
-    const token = process.env.WHATSAPP_CLOUD_TOKEN;
-    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const token = this.config.env.WHATSAPP_CLOUD_TOKEN;
+    const phoneNumberId = this.config.env.WHATSAPP_PHONE_NUMBER_ID;
     if (!token || !phoneNumberId) throw new Error('WhatsApp Cloud API is not configured');
 
     const res = await fetch(`https://graph.facebook.com/v21.0/${phoneNumberId}/messages`, {
@@ -24,5 +27,5 @@ export class WhatsAppCloudSender implements WhatsAppSender {
 }
 
 export function whatsappCloudConfigured(): boolean {
-  return !!(process.env.WHATSAPP_CLOUD_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID);
+  return defaultConfig.isWhatsAppCloudConfigured;
 }

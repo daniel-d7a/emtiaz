@@ -8,20 +8,23 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'crypto';
 import { logger } from '../../lib/logger';
+import { AppConfig, config as defaultConfig } from '../../config/env';
 
 @Injectable()
 export class StorageService {
   private client: S3Client | null = null;
   private presignClient: S3Client | null = null;
 
+  constructor(private readonly config: AppConfig = defaultConfig) {}
+
   private getClient(): S3Client {
     if (!this.client) {
       this.client = new S3Client({
-        region: process.env.R2_REGION ?? 'us-east-1', // S3-compatible stores want a concrete region; Cloudflare R2 sets R2_REGION=auto
-        endpoint: process.env.R2_ENDPOINT,
+        region: this.config.env.R2_REGION, // S3-compatible stores want a concrete region; Cloudflare R2 sets R2_REGION=auto
+        endpoint: this.config.env.R2_ENDPOINT,
         credentials: {
-          accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-          secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
+          accessKeyId: this.config.env.R2_ACCESS_KEY_ID!,
+          secretAccessKey: this.config.env.R2_SECRET_ACCESS_KEY!,
         },
         forcePathStyle: true, // R2 and self-hosted S3 stores use https://endpoint/bucket path style
       });
@@ -31,15 +34,15 @@ export class StorageService {
 
   /** Client for presigning: must use the endpoint the user's browser can reach, not just this process. */
   private getPresignClient(): S3Client {
-    const presignEndpoint = process.env.R2_PRESIGN_ENDPOINT;
+    const presignEndpoint = this.config.env.R2_PRESIGN_ENDPOINT;
     if (!presignEndpoint) return this.getClient();
     if (!this.presignClient) {
       this.presignClient = new S3Client({
-        region: process.env.R2_REGION ?? 'us-east-1',
+        region: this.config.env.R2_REGION,
         endpoint: presignEndpoint,
         credentials: {
-          accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-          secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
+          accessKeyId: this.config.env.R2_ACCESS_KEY_ID!,
+          secretAccessKey: this.config.env.R2_SECRET_ACCESS_KEY!,
         },
         forcePathStyle: true,
       });
@@ -97,7 +100,7 @@ export class StorageService {
   async presignedPut(objectKey: string, expiresIn = 900): Promise<string> {
     this.assertConfigured();
     const cmd = new PutObjectCommand({
-      Bucket: process.env.R2_BUCKET_NAME,
+      Bucket: this.config.env.R2_BUCKET_NAME,
       Key: objectKey,
     });
     return getSignedUrl(this.getPresignClient(), cmd, { expiresIn });
@@ -106,7 +109,7 @@ export class StorageService {
   async presignedGet(objectKey: string, downloadName?: string): Promise<string> {
     this.assertConfigured();
     const cmd = new GetObjectCommand({
-      Bucket: process.env.R2_BUCKET_NAME,
+      Bucket: this.config.env.R2_BUCKET_NAME,
       Key: objectKey,
       ...(downloadName
         ? { ResponseContentDisposition: `attachment; filename="${downloadName.replace(/[^\w.\-]+/g, '_')}"` }
@@ -120,7 +123,7 @@ export class StorageService {
     if (!this.isConfigured()) return;
     try {
       await this.getClient().send(
-        new DeleteObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: objectKey }),
+        new DeleteObjectCommand({ Bucket: this.config.env.R2_BUCKET_NAME, Key: objectKey }),
       );
     } catch (e) {
       logger.warn({ err: e, objectKey }, 'storage delete failed');
@@ -132,7 +135,7 @@ export class StorageService {
     if (!this.isConfigured()) return false;
     try {
       await this.getClient().send(
-        new GetObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: objectKey }),
+        new GetObjectCommand({ Bucket: this.config.env.R2_BUCKET_NAME, Key: objectKey }),
       );
       return true;
     } catch {
@@ -148,9 +151,9 @@ export class StorageService {
 
   isConfigured(): boolean {
     const [endpoint, key, secret] = [
-      process.env.R2_ENDPOINT,
-      process.env.R2_ACCESS_KEY_ID,
-      process.env.R2_SECRET_ACCESS_KEY,
+      this.config.env.R2_ENDPOINT,
+      this.config.env.R2_ACCESS_KEY_ID,
+      this.config.env.R2_SECRET_ACCESS_KEY,
     ];
     return !!(endpoint && key && secret && !key.startsWith('your-') && !endpoint.startsWith('https://your-'));
   }
