@@ -5,6 +5,18 @@ export function countryCurrency(country: Country): Currency {
   return country === 'EG' ? 'EGP' : 'OMR';
 }
 
+export function detectDefaultCurrency(): Currency {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    if (tz === 'Africa/Cairo') return 'EGP';
+    if (/^Asia\/(Muscat|Riyadh|Dubai|Kuwait|Bahrain|Qatar)$/.test(tz)) return 'OMR';
+    if ((navigator.language || '').toUpperCase().endsWith('-EG')) return 'EGP';
+  } catch {
+    // Fallback to OMR when browser APIs are unavailable.
+  }
+  return 'OMR';
+}
+
 export function normalizePhone(input: string, country?: Country): string {
   const digits = input.replace(/\D/g, '');
   if (!digits) return '';

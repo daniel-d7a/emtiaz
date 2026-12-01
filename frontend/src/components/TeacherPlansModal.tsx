@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Check, MessageCircle, Sparkles, Zap } from 'lucide-react';
 import { Badge, Button, Dialog } from './ui';
 import { useLang } from '../lib/i18n';
+import { detectDefaultCurrency } from '../lib/phone';
 import { publicApi, type PublicPlan, type TeacherUpgradeOption } from '../lib/api';
 
 type TeacherPlansModalProps = {
@@ -30,13 +31,15 @@ export function TeacherPlansModal({
   onOpenChange,
   user,
   activePlan,
-  currency: defaultCurrency = 'OMR',
-  supportWhatsapp = '+96890000000',
+  currency: defaultCurrency,
+  supportWhatsapp = '+201551937083',
   upgradeOptions = [],
   customPlanPrompt,
 }: TeacherPlansModalProps) {
   const { t, lang } = useLang();
-  const [selectedCurrency, setSelectedCurrency] = useState<'OMR' | 'EGP'>(defaultCurrency);
+  const [selectedCurrency, setSelectedCurrency] = useState<'OMR' | 'EGP'>(
+    () => defaultCurrency ?? detectDefaultCurrency(),
+  );
 
   const { data: plansData } = useQuery({
     queryKey: ['public-plans'],
@@ -45,7 +48,7 @@ export function TeacherPlansModal({
   });
 
   const plans = plansData?.plans ?? [];
-  const cleanPhone = (supportWhatsapp ?? '96890000000').replace(/\D/g, '');
+  const cleanPhone = (supportWhatsapp ?? '201551937083').replace(/\D/g, '');
 
   const formatStorage = (bytes: number | null) => {
     if (bytes == null) return t('unlimited');

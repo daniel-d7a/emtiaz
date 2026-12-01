@@ -1,4 +1,4 @@
-import { Controller, Get, NotFoundException, Param, Query, Res } from '@nestjs/common';
+import { Controller, Get, Headers, NotFoundException, Param, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { and, asc, eq, ilike, inArray, isNull, isNotNull, type SQL } from 'drizzle-orm';
 import { Public } from '../../auth/public.decorator';
@@ -112,7 +112,7 @@ export class PublicController {
 
   @Public()
   @Get('api/public/plans')
-  async listPublicPlans(): Promise<PublicPlansResponse> {
+  async listPublicPlans(@Headers('cf-ipcountry') countryHeader?: string | string[]): Promise<PublicPlansResponse> {
     const settings = await this.settings.get();
     const rows = await db
       .select()
@@ -120,10 +120,14 @@ export class PublicController {
       .where(eq(plans.isPublic, true))
       .orderBy(asc(plans.displayOrder));
 
+    const country = (Array.isArray(countryHeader) ? countryHeader[0] : countryHeader)?.trim().toUpperCase();
+    const defaultCurrency = country ? (country === 'EG' ? 'EGP' : 'OMR') : undefined;
+
     return {
       plans: rows.map(serializePublicPlan),
       yearlyPlanDiscountEnabled: settings.yearlyPlanDiscountEnabled,
       supportWhatsapp: settings.supportWhatsapp,
+      ...(defaultCurrency ? { defaultCurrency } : {}),
     };
   }
 

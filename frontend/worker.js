@@ -34,6 +34,9 @@ export default {
       const headers = new Headers(request.headers);
       headers.set('X-Forwarded-Host', url.host);
       headers.set('X-Forwarded-Proto', url.protocol.replace(':', ''));
+      if (request.cf?.country && !headers.has('CF-IPCountry')) {
+        headers.set('CF-IPCountry', String(request.cf.country));
+      }
 
       const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
       const upstreamResponse = await fetch(targetUrl, {

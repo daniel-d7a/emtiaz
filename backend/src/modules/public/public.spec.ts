@@ -149,7 +149,7 @@ describe('public teacher landing', () => {
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty('plans');
       expect(res.body.yearlyPlanDiscountEnabled).toBe(false);
-      expect(res.body.supportWhatsapp).toBe('+96890000000');
+      expect(res.body.supportWhatsapp).toBe('+201551937083');
 
       const slugs = res.body.plans.map((p: any) => p.slug);
       expect(slugs).toEqual(['free', 'early-bird']);
@@ -169,6 +169,20 @@ describe('public teacher landing', () => {
       expect(earlyBird.maxStudents).toBe(500);
       expect(earlyBird.maxStorageBytes).toBe(107374182400);
       expect(earlyBird.trialDays).toBe(30);
+    });
+
+    it('defaults currency from CF-IPCountry header (EG -> EGP, Gulf -> OMR)', async () => {
+      const egRes = await request(server).get('/api/public/plans').set('CF-IPCountry', 'EG');
+      expect(egRes.status).toBe(200);
+      expect(egRes.body.defaultCurrency).toBe('EGP');
+
+      const omRes = await request(server).get('/api/public/plans').set('CF-IPCountry', 'OM');
+      expect(omRes.status).toBe(200);
+      expect(omRes.body.defaultCurrency).toBe('OMR');
+
+      const saRes = await request(server).get('/api/public/plans').set('CF-IPCountry', 'SA');
+      expect(saRes.status).toBe(200);
+      expect(saRes.body.defaultCurrency).toBe('OMR');
     });
   });
 

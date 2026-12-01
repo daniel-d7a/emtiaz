@@ -281,9 +281,20 @@
       }
     ];
 
+    function detectDefaultCurrency() {
+      try {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+        if (tz === 'Africa/Cairo') return 'EGP';
+        if (/^Asia\/(Muscat|Riyadh|Dubai|Kuwait|Bahrain|Qatar)$/.test(tz)) return 'OMR';
+        if ((navigator.language || '').toUpperCase().endsWith('-EG')) return 'EGP';
+      } catch {}
+      return 'OMR';
+    }
+
     let lang = 'ar';
-    let currency = 'OMR';
-    let supportWhatsapp = '+96890000000';
+    let currency = detectDefaultCurrency();
+    let userSelectedCurrency = false;
+    let supportWhatsapp = '+201551937083';
     let publicPlans = [
       {
         slug: 'free',
@@ -317,7 +328,8 @@
       },
     ];
 
-    function setCurrency(curr) {
+    function setCurrency(curr, manual = true) {
+      if (manual) userSelectedCurrency = true;
       currency = curr;
       document.getElementById('btn-curr-omr')?.classList.toggle('active', curr === 'OMR');
       document.getElementById('btn-curr-egp')?.classList.toggle('active', curr === 'EGP');
@@ -363,7 +375,7 @@
         if (isFree) {
           ctaButton = `<a class="btn btn-outline" href="${APP_URL}/register/teacher">${lang === 'ar' ? 'ابدأ مجانًا' : 'Start free'}</a>`;
         } else {
-          const cleanPhone = (supportWhatsapp || '+96890000000').replace(/[^\d]/g, '');
+          const cleanPhone = (supportWhatsapp || '+201551937083').replace(/[^\d]/g, '');
           const waMsgAr = `مرحباً، أود الاشتراك في خطة ${p.nameAr} (${currency === 'OMR' ? p.monthlyPriceOmr + ' ر.ع' : p.monthlyPriceEgp + ' ج.م'}/شهرياً)`;
           const waMsgEn = `Hello, I would like to subscribe to the ${p.nameEn} plan (${currency === 'OMR' ? p.monthlyPriceOmr + ' OMR' : p.monthlyPriceEgp + ' EGP'}/month)`;
           const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lang === 'ar' ? waMsgAr : waMsgEn)}`;
@@ -389,6 +401,11 @@
       .then((data) => {
         if (data) {
           if (data.supportWhatsapp) supportWhatsapp = data.supportWhatsapp;
+          if (!userSelectedCurrency && (data.defaultCurrency === 'EGP' || data.defaultCurrency === 'OMR')) {
+            currency = data.defaultCurrency;
+            document.getElementById('btn-curr-omr')?.classList.toggle('active', currency === 'OMR');
+            document.getElementById('btn-curr-egp')?.classList.toggle('active', currency === 'EGP');
+          }
           if (Array.isArray(data.plans) && data.plans.length > 0) {
             publicPlans = data.plans;
           }
@@ -429,6 +446,7 @@
     function toggleLang() {
       lang = lang === 'ar' ? 'en' : 'ar';
       render();
+    setCurrency(currency, false);
     }
 
     let observer;
@@ -463,6 +481,7 @@
     }, { passive: true });
 
     render();
+    setCurrency(currency, false);
   </script>
   <script src="./branding.js" defer></script>
 </body>

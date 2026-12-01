@@ -391,6 +391,7 @@ export type PublicPlansResponse = {
   plans: PublicPlan[];
   yearlyPlanDiscountEnabled: boolean;
   supportWhatsapp: string | null;
+  defaultCurrency?: 'OMR' | 'EGP';
 };
 
 export type TeacherEntitlementStatus = 'ACTIVE' | 'TRIAL' | 'FREE' | 'EXPIRED';
