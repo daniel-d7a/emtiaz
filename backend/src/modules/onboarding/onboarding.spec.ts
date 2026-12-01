@@ -6,12 +6,14 @@ import { Pool } from 'pg';
 import { resetTestDb } from '../../db/migrate';
 import { StorageService } from '../storage/storage.service';
 import { countryCurrency } from '../../lib/phone';
+import { config } from '../../config/env';
+import { auth } from '../../auth/auth';
 
 jest.setTimeout(90000);
 
 let app: INestApplication;
 let server: any;
-const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+const pool = new Pool({ connectionString: config.env.TEST_DATABASE_URL });
 
 beforeAll(async () => {
   const migrator = await resetTestDb();
@@ -35,7 +37,7 @@ describe('Phase 2: auth & onboarding', () => {
   it('serves the OpenAPI contract outside production', async () => {
     const res = await request(server).get('/api/docs-json');
     expect(res.status).toBe(200);
-    expect(res.body.info.title).toBe('Emtiaz LMS API');
+    expect(res.body.info.title).toBe('Emtyaz LMS API');
     expect(Object.keys(res.body.paths).length).toBeGreaterThan(10);
     const ui = await request(server).get('/api/docs');
     expect(ui.status).toBe(200);
@@ -128,7 +130,7 @@ describe('Phase 2: auth & onboarding', () => {
     });
     expect(updateRes.status).toBe(200);
     expect(updateRes.body.phoneNumber).toBe('+96893330002');
-    expect(updateRes.body.email).toBe('96893330002@phone.emtiaz.om');
+    expect(updateRes.body.email).toBe('96893330002@phone.emtyazapp.com');
 
     // Fresh sign-in with the new phone number succeeds
     const relogin = request.agent(server);
@@ -177,6 +179,7 @@ describe('Phase 2: auth & onboarding', () => {
     process.env.R2_ACCESS_KEY_ID = 'test-key';
     process.env.R2_SECRET_ACCESS_KEY = 'test-secret';
     process.env.R2_BUCKET_NAME = 'test-bucket';
+    config.reload();
     try {
       const up = await s
         .post('/api/storage/avatar')
@@ -217,6 +220,7 @@ describe('Phase 2: auth & onboarding', () => {
       if (saved.R2_ACCESS_KEY_ID === undefined) delete process.env.R2_ACCESS_KEY_ID;
       if (saved.R2_SECRET_ACCESS_KEY === undefined) delete process.env.R2_SECRET_ACCESS_KEY;
       if (saved.R2_BUCKET_NAME === undefined) delete process.env.R2_BUCKET_NAME;
+      config.reload();
     }
   });
 
@@ -629,6 +633,187 @@ describe('Phase 2: auth & onboarding', () => {
       const childrenRes = await parentAgent.get('/api/parent/students');
       expect(childrenRes.status).toBe(200);
       expect(childrenRes.body.some((c: any) => c.id === studentRes.body.user.id)).toBe(true);
+    });
+  });
+
+  describe('Google OAuth & POST /api/me/complete-profile', () => {
+    it('blocks unauthenticated callers on POST /api/me/complete-profile', async () => {
+      const res = await request(server)
+        .post('/api/me/complete-profile')
+        .send({
+          role: 'STUDENT',
+          country: 'OM',
+          phoneNumber: '94000001',
+        });
+      expect([401, 403]).toContain(res.status);
+    });
+
+    it('rejects STUDENT without gradeId (400) and TEACHER without subject (400)', async () => {
+      const agent = request.agent(server);
+      const signUp = await agent.post('/api/auth/sign-up/email').send({
+        name: 'Incomplete Validation User',
+        email: 'incomplete-validation@test.om',
+        password: 'Passw0rd!123',
+      });
+      expect(signUp.status).toBe(200);
+
+      const missingGrade = await agent.post('/api/me/complete-profile').send({
+        role: 'STUDENT',
+        country: 'OM',
+        phoneNumber: '94000002',
+      });
+      expect(missingGrade.status).toBe(400);
+
+      const missingSubject = await agent.post('/api/me/complete-profile').send({
+        role: 'TEACHER',
+        country: 'OM',
+        phoneNumber: '94000002',
+      });
+      expect(missingSubject.status).toBe(400);
+
+      const blankSubject = await agent.post('/api/me/complete-profile').send({
+        role: 'TEACHER',
+        country: 'OM',
+        phoneNumber: '94000002',
+        subject: '   ',
+      });
+      expect(blankSubject.status).toBe(400);
+    });
+
+    it('completes profile as STUDENT with gradeId, persists fields, and locks role on repeat calls', async () => {
+      const omGradesRes = await request(server).get('/api/onboarding/grades?country=OM');
+      const gradeId = omGradesRes.body[0].id;
+
+      const agent = request.agent(server);
+      const signUp = await agent.post('/api/auth/sign-up/email').send({
+        name: 'Google Student',
+        email: 'google-student@test.om',
+        password: 'Passw0rd!123',
+      });
+      expect(signUp.status).toBe(200);
+
+      const badPhone = await agent.post('/api/me/complete-profile').send({
+        role: 'STUDENT',
+        country: 'OM',
+        phoneNumber: '01012345678',
+        gradeId,
+      });
+      expect(badPhone.status).toBe(400);
+
+      const res = await agent.post('/api/me/complete-profile').send({
+        role: 'STUDENT',
+        country: 'OM',
+        phoneNumber: '94000003',
+        gradeId,
+      });
+      expect([200, 201]).toContain(res.status);
+      expect(res.body.role).toBe('STUDENT');
+      expect(res.body.country).toBe('OM');
+      expect(res.body.phoneNumber).toBe('+96894000003');
+      expect(res.body.gradeId).toBe(gradeId);
+      expect(res.body.monitoringCode).toBeTruthy();
+      expect(res.body.onboardingCompletedAt).toBeTruthy();
+
+      const repeat = await agent.post('/api/me/complete-profile').send({
+        role: 'TEACHER',
+        country: 'OM',
+        phoneNumber: '94000099',
+        subject: 'Math',
+      });
+      expect(repeat.status).toBe(403);
+
+      const { rows } = await pool.query(
+        `SELECT role, phone_number, grade_id, onboarding_completed_at FROM "user" WHERE email = 'google-student@test.om'`,
+      );
+      expect(rows[0]).toMatchObject({
+        role: 'STUDENT',
+        phone_number: '+96894000003',
+        grade_id: gradeId,
+      });
+      expect(rows[0].onboarding_completed_at).toBeTruthy();
+    });
+
+    it('completes profile as TEACHER with subject, persists taxonomy FK, and rejects duplicate phone (409)', async () => {
+      const agent = request.agent(server);
+      const signUp = await agent.post('/api/auth/sign-up/email').send({
+        name: 'Google Teacher',
+        email: 'google-teacher@test.om',
+        password: 'Passw0rd!123',
+      });
+      expect(signUp.status).toBe(200);
+
+      // Phone already used by Google Student above
+      const dupPhone = await agent.post('/api/me/complete-profile').send({
+        role: 'TEACHER',
+        country: 'OM',
+        phoneNumber: '94000003',
+        subject: 'Chemistry',
+      });
+      expect(dupPhone.status).toBe(409);
+
+      const res = await agent.post('/api/me/complete-profile').send({
+        role: 'TEACHER',
+        country: 'EG',
+        phoneNumber: '01055667788',
+        courseFocus: 'ACADEMIC',
+        subject: 'Chemistry',
+      });
+      expect([200, 201]).toContain(res.status);
+      expect(res.body.role).toBe('TEACHER');
+      expect(res.body.country).toBe('EG');
+      expect(res.body.phoneNumber).toBe('+201055667788');
+      expect(res.body.subjectCategoryId).toBeTruthy();
+      expect(res.body.onboardingCompletedAt).toBeTruthy();
+
+      // Role lock prevents re-completing as STUDENT
+      const repeat = await agent.post('/api/me/complete-profile').send({
+        role: 'STUDENT',
+        country: 'EG',
+        phoneNumber: '01099887767',
+        gradeId: '00000000-0000-4000-8000-000000000001',
+      });
+      expect(repeat.status).toBe(403);
+    });
+
+    it('configures trusted Google account linking by verified email and handles OAuth callback errors', async () => {
+      expect(auth.options.account?.accountLinking?.enabled).toBe(true);
+      expect(auth.options.account?.accountLinking?.trustedProviders).toContain('google');
+
+      // Simulate a user whose email is verified and has a linked google account row
+      const omGradesRes = await request(server).get('/api/onboarding/grades?country=OM');
+      const gradeId = omGradesRes.body[0].id;
+      const agent = request.agent(server);
+      const signUp = await agent.post('/api/auth/sign-up/email').send({
+        name: 'Linked Google User',
+        email: 'linked-google@test.om',
+        password: 'Passw0rd!123',
+      });
+      expect(signUp.status).toBe(200);
+      const userId = signUp.body.user.id;
+
+      await pool.query(
+        `UPDATE "user" SET email_verified = true WHERE id = $1`,
+        [userId],
+      );
+      await pool.query(
+        `INSERT INTO account (id, account_id, provider_id, user_id, created_at, updated_at)
+         VALUES ($1, $2, 'google', $3, NOW(), NOW())`,
+        [`acc-google-${userId}`, `google-sub-${userId}`, userId],
+      );
+
+      const completeRes = await agent.post('/api/me/complete-profile').send({
+        role: 'STUDENT',
+        country: 'OM',
+        phoneNumber: '94000004',
+        gradeId,
+      });
+      expect([200, 201]).toContain(completeRes.status);
+      expect(completeRes.body.role).toBe('STUDENT');
+
+      // OAuth callback error path (denied consent / missing state)
+      const callbackErr = await request(server).get('/api/auth/callback/google?error=access_denied');
+      expect(callbackErr.status).toBeGreaterThanOrEqual(300);
+      expect(callbackErr.status).toBeLessThan(500);
     });
   });
 });

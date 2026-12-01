@@ -1,14 +1,16 @@
-import { Injectable, BadRequestException, ConflictException, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
 import { and, asc, eq, ilike, inArray, isNull, ne, or } from 'drizzle-orm';
 import { db } from '../../db';
 import { auth } from '../../auth/auth';
 import { categories, courses, grades, groupStudents, groups, parentStudents, teacherGrades, users } from '../../db/schema';
 import * as schema from '../../db/schema';
 import { normalizePhone, isValidPhoneForCountry } from '../../lib/phone';
+import { buildSyntheticEmail, isSyntheticEmail } from '../../lib/synthetic-email';
 import { joinGroupByCode, genJoinCode, generateUniqueMonitoringCode } from '../../lib/group-join';
 import { NotificationsService } from '../notifications/notifications.service';
 import { StorageService } from '../storage/storage.service';
 import { ParentService } from '../parent/parent.service';
+import { UsageService } from '../analytics/usage.service';
 import { serializeCategory, serializeCourse, serializeGrade, serializeGroup, serializeMe, serializeUser } from '../../lib/serializers';
 import { seedTaxonomy } from '../../db/seed-taxonomy';
 
@@ -20,6 +22,7 @@ export class OnboardingService implements OnApplicationBootstrap {
     private readonly notifications: NotificationsService,
     private readonly storage: StorageService,
     private readonly parents: ParentService,
+    private readonly usage: UsageService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -68,7 +71,7 @@ export class OnboardingService implements OnApplicationBootstrap {
           reason: 'Invalid phone number for selected country',
         };
       }
-      const syntheticEmail = `${normalized.replace(/\D/g, '')}@phone.emtiaz.om`;
+      const syntheticEmail = buildSyntheticEmail(normalized);
       const [taken] = await db
         .select({ id: users.id })
         .from(users)
@@ -235,7 +238,7 @@ export class OnboardingService implements OnApplicationBootstrap {
     const country = dto.country ?? 'OM';
     const email = dto.email?.trim()
       ? dto.email.trim().toLowerCase()
-      : `${dto.phoneNumber.replace(/[^\d]/g, '')}@phone.emtiaz.om`;
+      : buildSyntheticEmail(dto.phoneNumber);
     const monitoringCode = await generateUniqueMonitoringCode();
     const data = await auth.api.signUpEmail({
       body: {
@@ -252,6 +255,7 @@ export class OnboardingService implements OnApplicationBootstrap {
     });
     await db.update(users).set({ monitoringCode }).where(eq(users.id, data.response.user.id));
     const [user] = await db.select().from(users).where(eq(users.id, data.response.user.id));
+    await this.usage.track({ userId: user.id, role: 'STUDENT', event: 'user.signup', metadata: { country } });
     return serializeUser(user);
   }
 
@@ -268,7 +272,7 @@ export class OnboardingService implements OnApplicationBootstrap {
     if (dto.monitoringCode) await this.parents.resolveStudentByCode(dto.monitoringCode);
     const email = dto.email?.trim()
       ? dto.email.trim().toLowerCase()
-      : `${dto.phoneNumber.replace(/[^\d]/g, '')}@phone.emtiaz.om`;
+      : buildSyntheticEmail(dto.phoneNumber);
     const data = await auth.api.signUpEmail({
       body: {
         name: dto.name,
@@ -314,6 +318,7 @@ export class OnboardingService implements OnApplicationBootstrap {
       }
     }
     const [user] = await db.select().from(users).where(eq(users.id, parentId));
+    await this.usage.track({ userId: user.id, role: 'PARENT', event: 'user.signup', metadata: { country } });
     return serializeUser(user);
   }
 
@@ -335,7 +340,7 @@ export class OnboardingService implements OnApplicationBootstrap {
       : undefined;
     const email = dto.email?.trim()
       ? dto.email.trim().toLowerCase()
-      : `${dto.phoneNumber.replace(/[^\d]/g, '')}@phone.emtiaz.om`;
+      : buildSyntheticEmail(dto.phoneNumber);
     const data = await auth.api.signUpEmail({
       body: {
         name: dto.name,
@@ -359,6 +364,7 @@ export class OnboardingService implements OnApplicationBootstrap {
     }
     const [user] = await db.select().from(users).where(eq(users.id, userId));
     const taughtGrades = await this.getTeacherGrades(userId);
+    await this.usage.track({ userId: user.id, role: 'TEACHER', event: 'user.signup', metadata: { country, courseFocus } });
     return serializeUser(user, taughtGrades);
   }
 
@@ -451,8 +457,8 @@ export class OnboardingService implements OnApplicationBootstrap {
           throw new BadRequestException('Invalid phone number for country');
         }
         allowed.phoneNumber = normalized;
-        if (user.email?.endsWith('@phone.emtiaz.om')) {
-          allowed.email = `${normalized.replace(/\D/g, '')}@phone.emtiaz.om`;
+        if (isSyntheticEmail(user.email)) {
+          allowed.email = buildSyntheticEmail(normalized);
         }
       }
     } else if (dto.country !== undefined && user.phoneNumber) {
@@ -539,6 +545,9 @@ export class OnboardingService implements OnApplicationBootstrap {
       await this.storage.deleteObject(oldBanner);
     }
     const taughtGrades = updated.role === 'TEACHER' ? await this.getTeacherGrades(userId) : undefined;
+    if (!user.onboardingCompletedAt && updated.onboardingCompletedAt) {
+      await this.usage.track({ userId: updated.id, role: updated.role, event: 'onboarding.completed' });
+    }
     return serializeUser(updated, taughtGrades);
   }
 
@@ -552,6 +561,89 @@ export class OnboardingService implements OnApplicationBootstrap {
       await this.bannerUrl(userId),
       taughtGrades,
     );
+  }
+
+  async completeProfile(
+    userId: string,
+    dto: {
+      role: 'TEACHER' | 'STUDENT' | 'PARENT';
+      country: schema.Country;
+      phoneNumber: string;
+      gradeId?: string;
+      courseFocus?: 'ACADEMIC' | 'GENERAL';
+      subject?: string | null;
+      gradeIds?: string[];
+      customGrades?: string[];
+      monitoringCode?: string;
+    },
+  ) {
+    const [user] = await db.select().from(users).where(eq(users.id, userId));
+    if (!user) throw new NotFoundException('User not found');
+    if (user.phoneNumber) {
+      throw new ForbiddenException('Profile is already completed and role is locked');
+    }
+
+    const normalized = normalizePhone(dto.phoneNumber, dto.country);
+    if (!isValidPhoneForCountry(normalized, dto.country)) {
+      throw new BadRequestException('Invalid phone number for selected country');
+    }
+
+    const [taken] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.phoneNumber, normalized), ne(users.id, userId)))
+      .limit(1);
+    if (taken) throw new ConflictException('Phone number already registered');
+
+    if (dto.role === 'PARENT' && dto.monitoringCode?.trim()) {
+      await this.parents.resolveStudentByCode(dto.monitoringCode);
+    }
+
+    const patch: Record<string, unknown> = {
+      role: dto.role,
+      country: dto.country,
+      phoneNumber: normalized,
+      onboardingCompletedAt: new Date(),
+    };
+
+    if (dto.role === 'TEACHER') {
+      patch.courseFocus = dto.courseFocus ?? 'ACADEMIC';
+      if (dto.subject?.trim()) {
+        patch.subjectCategoryId = (await this.ensureCategory(dto.subject)).id;
+      }
+    } else if (dto.role === 'STUDENT') {
+      if (dto.gradeId) patch.gradeId = dto.gradeId;
+      if (!user.monitoringCode) patch.monitoringCode = await generateUniqueMonitoringCode();
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set(patch)
+      .where(eq(users.id, userId))
+      .returning();
+
+    if (dto.role === 'TEACHER' && (dto.gradeIds?.length || dto.customGrades?.length)) {
+      await this.syncTeacherGrades(userId, dto.country, dto.gradeIds, dto.customGrades);
+    }
+    if (dto.role === 'PARENT' && dto.monitoringCode?.trim()) {
+      await this.parents.linkByCode(userId, dto.monitoringCode);
+    }
+
+    await this.usage.track({
+      userId,
+      role: dto.role,
+      event: 'user.signup',
+      metadata: { country: dto.country, provider: 'google' },
+    });
+    await this.usage.track({
+      userId,
+      role: dto.role,
+      event: 'onboarding.completed',
+      metadata: { provider: 'google' },
+    });
+
+    const taughtGrades = dto.role === 'TEACHER' ? await this.getTeacherGrades(userId) : undefined;
+    return serializeUser(updated, taughtGrades);
   }
 
   /** Signed URL for the caller's public banner, or null when unset/unconfigured. */

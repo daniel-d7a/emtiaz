@@ -7,6 +7,7 @@ import { sessionQuery } from '../lib/session';
 import { useLang } from '../lib/i18n';
 import { Button, Card, Dialog, ErrorBox, Input } from '../components/ui';
 import { ReportProblemButton } from '../components/ReportProblemButton';
+import { GoogleSignInSection } from '../components/GoogleSignInButton';
 import { rootRoute } from '../routes/__root';
 
 export type AuthRoleSlug = 'teacher' | 'student' | 'parent';
@@ -17,7 +18,7 @@ function normalizeRoleSlug(raw?: string, hasJoin?: boolean): AuthRoleSlug {
 }
 
 export default function Login() {
-  const { t, lang } = useLang();
+  const { t } = useLang();
   const params = useParams({ strict: false }) as { role?: string };
   const search = useSearch({ strict: false }) as { join?: string; entry?: string };
   const join = typeof search?.join === 'string' ? search.join : undefined;
@@ -130,7 +131,7 @@ export default function Login() {
                 onClick={() => selectRole(tab.slug)}
                 className={`flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition-colors sm:text-sm ${
                   active
-                    ? 'bg-primary text-white shadow-sm'
+                    ? 'bg-primary text-white'
                     : 'text-ink-soft hover:bg-surface hover:text-ink'
                 }`}
               >
@@ -167,7 +168,13 @@ export default function Login() {
             type="password"
             required
           />
-          <div className="flex justify-end -mt-2">
+          <div className="flex items-center justify-between -mt-2">
+            <Link
+              to="/forgot-password"
+              className="text-xs font-semibold text-primary hover:underline"
+            >
+              {t('resetViaEmail')}
+            </Link>
             <button
               type="button"
               onClick={() => setForgotOpen(true)}
@@ -180,6 +187,7 @@ export default function Login() {
           <Button type="submit" disabled={busy}>
             {t('login')}
           </Button>
+          <GoogleSignInSection />
         </form>
 
         <div className="mt-5 border-t border-line pt-4 text-center text-sm">
@@ -221,7 +229,7 @@ export default function Login() {
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-10 items-center justify-center rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 transition"
+              className="inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-bold text-white transition hover:bg-primary-dark"
             >
               <MessageCircle size={16} className="me-1.5" />
               <span>{t('contactSupportViaWhatsapp')}</span>
@@ -230,9 +238,7 @@ export default function Login() {
         }
       >
         <p className="text-sm text-ink-soft leading-relaxed">
-          {lang === 'ar'
-            ? 'للحفاظ على أمان حسابك، يتم التحقق من الهوية وإعادة تعيين كلمة المرور بالتواصل المباشر مع الدعم الفني للإدارة.'
-            : 'For account security, password resets are verified and processed directly through platform administrative support.'}
+          {t('forgotPasswordSupportNote')}
         </p>
       </Dialog>
     </div>

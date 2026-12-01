@@ -5,7 +5,7 @@ import { auth } from '../../auth/auth';
 import { Public } from '../../auth/public.decorator';
 import { Roles } from '../../auth/roles.decorator';
 import { OnboardingService } from './onboarding.service';
-import { ZodBodyPipe, CheckAvailabilityDto, TeacherSignupDto, StudentSignupDto, ParentSignupDto, UpdateMeDto, ChangePasswordDto, JoinEntryDto } from '../../lib/schemas';
+import { ZodBodyPipe, CheckAvailabilityDto, CompleteProfileDto, TeacherSignupDto, StudentSignupDto, ParentSignupDto, UpdateMeDto, ChangePasswordDto, JoinEntryDto } from '../../lib/schemas';
 import { toWebHeaders } from '../../auth/web-headers';
 import { z } from 'zod';
 import { sql } from 'drizzle-orm';
@@ -82,6 +82,15 @@ export class OnboardingController {
     @Body(new ZodBodyPipe(UpdateMeDto)) dto: z.infer<typeof UpdateMeDto>,
   ) {
     return this.onboarding.updateMe(req.user!.id, dto);
+  }
+
+  @Post('api/me/complete-profile')
+  @Roles('TEACHER', 'STUDENT', 'PARENT')
+  completeProfile(
+    @Req() req: Request,
+    @Body(new ZodBodyPipe(CompleteProfileDto)) dto: z.infer<typeof CompleteProfileDto>,
+  ) {
+    return this.onboarding.completeProfile(req.user!.id, dto);
   }
 
   @Post('api/me/change-password')

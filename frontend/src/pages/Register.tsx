@@ -7,6 +7,7 @@ import { sessionQuery } from '../lib/session';
 import { localizeName, useLang } from '../lib/i18n';
 import { Badge, Button, Card, ErrorBox, Input, Select } from '../components/ui';
 import { ReportProblemButton } from '../components/ReportProblemButton';
+import { GoogleSignInSection } from '../components/GoogleSignInButton';
 import { rootRoute } from '../routes/__root';
 import type { AuthRoleSlug } from './Login';
 
@@ -320,7 +321,7 @@ export default function Register() {
                     onClick={() => selectRole(tab.slug)}
                     className={`flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition-colors sm:text-sm ${
                       active
-                        ? 'bg-primary text-white shadow-sm'
+                        ? 'bg-primary text-white'
                         : 'text-ink-soft hover:bg-surface hover:text-ink'
                     }`}
                   >
@@ -391,6 +392,7 @@ export default function Register() {
             <Button type="submit" disabled={busy}>
               {busy ? t('checkingAvailability') : t('next')}
             </Button>
+            <GoogleSignInSection />
             <p className="text-center text-xs text-ink-soft">
               {t('byRegisteringAgree')}{' '}
               <Link to="/terms" target="_blank" className="font-semibold text-primary underline">

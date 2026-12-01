@@ -114,6 +114,35 @@ export const ChangePasswordDto = z.object({
   currentPassword: z.string().min(1).max(200),
   newPassword: z.string().min(8).max(200),
 });
+
+export const CompleteProfileDto = z
+  .object({
+    role: z.enum(['TEACHER', 'STUDENT', 'PARENT']),
+    country: z.enum(['OM', 'EG']),
+    phoneNumber: z.string().trim().min(6).max(20),
+    gradeId: uuid.optional(),
+    courseFocus: z.enum(['ACADEMIC', 'GENERAL']).optional(),
+    subject: optText(80),
+    gradeIds: z.array(uuid).max(24).optional(),
+    customGrades: z.array(safeText(80)).max(20).optional(),
+    monitoringCode: z.string().trim().max(24).optional(),
+  })
+  .superRefine((dto, ctx) => {
+    if (dto.role === 'STUDENT' && !dto.gradeId) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'gradeId is required for students',
+        path: ['gradeId'],
+      });
+    }
+    if (dto.role === 'TEACHER' && (!dto.subject || !dto.subject.trim())) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'subject is required for teachers',
+        path: ['subject'],
+      });
+    }
+  });
 export const UpdateMeDto = z
   .object({
     name: safeText(120).optional(),
@@ -781,6 +810,11 @@ export const AdminGrantGiftDto = z.object({
   durationDays: z.number().int().positive().max(365),
   adminOverride: z.boolean().optional(),
   note: safeText(200).optional(),
+});
+
+export const UpdateTeacherFollowupDto = z.object({
+  status: z.enum(['NONE', 'CONTACTED', 'RESOLVED']),
+  note: z.string().max(1000).nullable().optional(),
 });
 
 // ---------- gradebook ----------

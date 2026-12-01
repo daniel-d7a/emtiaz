@@ -3,6 +3,10 @@ import { rootRoute } from './routes/__root';
 import { homeRoute } from './pages/Home';
 import { loginRoute, loginRoleRoute } from './pages/Login';
 import { registerIndexRoute, registerRoute } from './pages/Register';
+import { verifyEmailRoute } from './pages/VerifyEmail';
+import { forgotPasswordRoute } from './pages/ForgotPassword';
+import { resetPasswordRoute } from './pages/ResetPassword';
+import { completeProfileRoute } from './pages/CompleteProfile';
 import { joinRoute } from './pages/Join';
 import { changePasswordRoute } from './pages/ChangePassword';
 import { profileRoute } from './pages/Profile';
@@ -21,6 +25,7 @@ import { teacherGroupRoute } from './pages/teacher/Group';
 import { teacherUpgradeGateRoute } from './pages/teacher/UpgradeGate';
 import { adminLoginRoute } from './pages/admin/AdminLogin';
 import { adminDashboardRoute } from './pages/admin/Dashboard';
+import { adminAnalyticsRoute } from './pages/admin/Analytics';
 import { adminTeachersRoute } from './pages/admin/Teachers';
 import { adminStudentsRoute } from './pages/admin/Students';
 import { adminParentsRoute } from './pages/admin/Parents';
@@ -46,6 +51,10 @@ const routeTree = rootRoute.addChildren([
   homeRoute,
   loginRoute,
   loginRoleRoute,
+  verifyEmailRoute,
+  forgotPasswordRoute,
+  resetPasswordRoute,
+  completeProfileRoute,
   registerIndexRoute,
   registerRoute,
   joinRoute,
@@ -66,6 +75,7 @@ const routeTree = rootRoute.addChildren([
   teacherUpgradeGateRoute,
   adminLoginRoute,
   adminDashboardRoute,
+  adminAnalyticsRoute,
   adminTeachersRoute,
   adminStudentsRoute,
   adminParentsRoute,
