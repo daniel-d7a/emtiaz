@@ -661,6 +661,7 @@ export class OnboardingService implements OnApplicationBootstrap {
   async avatarUrl(userId: string): Promise<string | null> {
     const [user] = await db.select().from(users).where(eq(users.id, userId));
     if (!user?.image) return null;
+    if (/^https?:\/\//i.test(user.image)) return user.image;
     try {
       return await this.storage.presignedGet(user.image);
     } catch {

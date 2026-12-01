@@ -58,6 +58,7 @@ export class PublicController {
 
   private async signed(key: string | null): Promise<string | null> {
     if (!key) return null;
+    if (/^https?:\/\//i.test(key)) return key;
     try {
       return await this.storage.presignedGet(key);
     } catch {
@@ -174,6 +175,10 @@ export class PublicController {
   async avatar(@Param('slug') slug: string, @Res() res: Response) {
     const teacher = await this.publishedTeacher(slug);
     if (!teacher.image) throw new NotFoundException('No avatar');
+    if (/^https?:\/\//i.test(teacher.image)) {
+      res.redirect(302, teacher.image);
+      return;
+    }
     try {
       res.redirect(302, await this.storage.presignedGet(teacher.image));
     } catch {

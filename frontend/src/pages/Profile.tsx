@@ -213,8 +213,12 @@ export default function Profile() {
           <div className="mb-4 flex items-center gap-4">
             {avatarPreview || user.image ? (
               <img
-                src={avatarPreview ?? `/api/me/avatar?v=${version}`}
+                src={
+                  avatarPreview ??
+                  (/^https?:\/\//i.test(user.image!) ? user.image! : `/api/me/avatar?v=${version}`)
+                }
                 alt={user.name}
+                referrerPolicy="no-referrer"
                 className="h-16 w-16 rounded-full border border-line object-cover"
               />
             ) : (

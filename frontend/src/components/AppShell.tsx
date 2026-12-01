@@ -78,10 +78,14 @@ function navFor(role: SessionUser['role']) {
 
 function Avatar({ user, size = 32 }: { user: SessionUser; size?: number }) {
   if (user.image) {
+    const src = /^https?:\/\//i.test(user.image)
+      ? user.image
+      : `/api/me/avatar?v=${encodeURIComponent(user.image)}`;
     return (
       <img
-        src={`/api/me/avatar?v=${encodeURIComponent(user.image)}`}
+        src={src}
         alt=""
+        referrerPolicy="no-referrer"
         className="rounded-full border border-line object-cover"
         style={{ width: size, height: size }}
       />
