@@ -160,3 +160,7 @@ marketplace that owns your students.**
   - `frontend/src/pages/Profile.tsx` (963 lines)
   - **Fix:** Extract focused subcomponents and custom hooks.
 - **Zod major version split (minor):** `backend/package.json` uses `zod` `^4.6.7` while `frontend/package.json` uses `zod` `^3.25.76`. Fine while `shared/` only exports TypeScript types, but align versions if Zod schemas are ever shared across both.
+
+## Pending verification
+
+- **Database backups not yet tested end-to-end:** `ops/backup/backup-r2.sh` and `scripts/restore-r2.sh` have passed syntax checks (`bash -n`), but have **not** been tested against a real Postgres dump + `age` encryption + R2 upload/restore cycle yet. Run a full backup & restore drill before relying on them in production.
