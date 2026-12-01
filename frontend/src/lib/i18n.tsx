@@ -1040,6 +1040,9 @@ const dict = {
   followupSaved: { ar: 'تم حفظ حالة المتابعة', en: 'Follow-up saved' },
   followupSaveError: { ar: 'تعذر حفظ حالة المتابعة', en: 'Failed to save follow-up' },
   continueWithGoogle: { ar: 'المتابعة عبر Google', en: 'Continue with Google' },
+  lastUsed: { ar: 'آخر استخدام', en: 'Last used' },
+  loginAsEmail: { ar: 'تسجيل الدخول كـ {email}', en: 'Login as {email}' },
+  useAnotherGoogleAccount: { ar: 'استخدام حساب Google آخر', en: 'Use another Google account' },
   orDivider: { ar: 'أو', en: 'or' },
   verifyEmailBanner: {
     ar: 'يرجى تأكيد بريدك الإلكتروني ({email}) لاستلام تنبيهات الحساب واستعادة كلمة المرور.',

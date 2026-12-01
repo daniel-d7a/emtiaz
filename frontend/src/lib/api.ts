@@ -211,24 +211,76 @@ export async function api<T = any>(
   return data as T;
 }
 
+const LAST_AUTH_METHOD_KEY = 'emtyaz:last-auth-method';
+const LAST_GOOGLE_EMAIL_KEY = 'emtyaz:last-google-email';
+export type LastAuthMethod = 'google' | 'password';
+
+export function getLastAuthMethod(): LastAuthMethod | null {
+  try {
+    const v = localStorage.getItem(LAST_AUTH_METHOD_KEY);
+    return v === 'google' || v === 'password' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLastAuthMethod(method: LastAuthMethod): void {
+  try {
+    localStorage.setItem(LAST_AUTH_METHOD_KEY, method);
+  } catch {
+    // Ignore storage errors (private mode / SSR).
+  }
+}
+
+export function getLastGoogleEmail(): string | null {
+  try {
+    const v = localStorage.getItem(LAST_GOOGLE_EMAIL_KEY)?.trim();
+    return v && v.includes('@') ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLastGoogleEmail(email: string | null): void {
+  try {
+    if (email) {
+      localStorage.setItem(LAST_GOOGLE_EMAIL_KEY, email.trim());
+    } else {
+      localStorage.removeItem(LAST_GOOGLE_EMAIL_KEY);
+    }
+  } catch {
+    // Ignore storage errors (private mode / SSR).
+  }
+}
+
 export const authApi = {
   session: async (): Promise<Session> => {
     const session: Session = await fetch(`${BASE}/api/auth/get-session?disableCookieCache=true`, {
       credentials: 'include',
       cache: 'no-store',
     }).then((r) => (r.ok ? r.json().catch(() => null) : null));
+    if (
+      session?.user?.email &&
+      !session.user.email.endsWith('@phone.emtyazapp.com') &&
+      getLastAuthMethod() === 'google'
+    ) {
+      setLastGoogleEmail(session.user.email);
+    }
     if (session?.user?.role === 'ADMIN') {
       const res = await fetch(`${BASE}/api/admin/permissions`, { credentials: 'include', cache: 'no-store' });
       session.user.permissions = res.ok ? await res.json().catch(() => []) : [];
     }
     return session;
   },
-  login: (identifier: string, password: string) =>
-    identifier.includes('@')
-      ? api('/api/auth/sign-in/email', { body: { email: identifier.trim(), password } })
-      : api('/api/auth/sign-in/phone-number', {
+  login: async (identifier: string, password: string) => {
+    const res = identifier.includes('@')
+      ? await api('/api/auth/sign-in/email', { body: { email: identifier.trim(), password } })
+      : await api('/api/auth/sign-in/phone-number', {
           body: { phoneNumber: normalizePhone(identifier), password },
-        }),
+        });
+    setLastAuthMethod('password');
+    return res;
+  },
   logout: () => api('/api/auth/sign-out', { body: {} }),
   changePassword: (currentPassword: string, newPassword: string) =>
     api('/api/me/change-password', { body: { currentPassword, newPassword } }),
@@ -242,14 +294,16 @@ export const authApi = {
     }),
   resetPassword: (newPassword: string, token: string) =>
     api('/api/auth/reset-password', { body: { newPassword, token } }),
-  signInWithGoogle: async (callbackURL?: string) => {
+  signInWithGoogle: async (callbackURL?: string, loginHint?: string) => {
     const res = await api<{ url?: string; redirect?: boolean }>('/api/auth/sign-in/social', {
       body: {
         provider: 'google',
         callbackURL: callbackURL ?? `${window.location.origin}/complete-profile`,
+        ...(loginHint ? { loginHint } : {}),
       },
     });
     if (res?.url) {
+      setLastAuthMethod('google');
       window.location.href = res.url;
     }
   },
