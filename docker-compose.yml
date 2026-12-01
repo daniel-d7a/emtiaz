@@ -94,7 +94,11 @@ services:
       REDIS_URL: redis://redis:6379
       # Production deployment requires an explicit, high-entropy BETTER_AUTH_SECRET
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET must be set in production}
-      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8088}
+      BETTER_AUTH_URL: ${DOCKER_BETTER_AUTH_URL:-http://localhost:8088}
+      FRONTEND_URL: ${DOCKER_FRONTEND_URL:-http://localhost:8088,http://localhost:5173}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
       R2_ENDPOINT: http://rustfs:9000
       R2_PRESIGN_ENDPOINT: http://localhost:9200
       R2_REGION: us-east-1

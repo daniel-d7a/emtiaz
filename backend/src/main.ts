@@ -34,7 +34,7 @@ export async function createApp(): Promise<INestApplication> {
       : helmet(),
   );
   app.enableCors({
-    origin: config.frontendUrl,
+    origin: config.trustedOrigins,
     credentials: true,
   });
   app.use(json({ limit: '2mb' }), urlencoded({ extended: true }));
