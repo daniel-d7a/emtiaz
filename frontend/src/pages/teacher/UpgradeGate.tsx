@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowRight, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge, Button, Card, Input, Loading, Page, Progress } from '../../components/ui';
 import { useLang } from '../../lib/i18n';
+import { localizeError } from '../../lib/errors';
 import { api, type RedeemCodeResponse, type Session } from '../../lib/api';
 import { rootRoute } from '../../routes/__root';
 
@@ -30,12 +31,12 @@ export default function UpgradeGate() {
         body: { code },
       }),
     onSuccess: (data) => {
-      toast.success(data.message);
+      toast.success(data.message || t('saved'));
       setPromoCode('');
       void qc.invalidateQueries({ queryKey: ['teacher-entitlements'] });
     },
     onError: (err: any) => {
-      toast.error(err.message || 'Error');
+      toast.error(localizeError(err));
     },
   });
 

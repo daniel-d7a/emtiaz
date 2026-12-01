@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { localizeError } from '../../lib/errors';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -156,7 +157,7 @@ export function HomeworkItemCard({
       setFileError(null);
     },
     onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : String(err));
+      toast.error(localizeError(err, lang));
     },
   });
 
@@ -195,7 +196,7 @@ export function HomeworkItemCard({
         return;
       }
       if (!/^https?:\/\//i.test(trimmedUrl)) {
-        toast.error(lang === 'ar' ? 'الرابط يجب أن يبدأ بـ http:// أو https://' : 'URL must start with http:// or https://');
+        toast.error(t('urlMustStartWithHttp'));
         return;
       }
       submitMutation.mutate({

@@ -1,0 +1,315 @@
+import { z } from 'zod';
+import { translate, type Lang } from './i18n';
+
+function currentLang(explicit?: Lang): Lang {
+  if (explicit) return explicit;
+  if (typeof document !== 'undefined') {
+    if (document.documentElement.lang === 'en') return 'en';
+    if (document.documentElement.lang === 'ar') return 'ar';
+  }
+  return 'ar';
+}
+
+const EXACT_MESSAGES: Record<string, { ar: string; en: string }> = {
+  // Auth & Better Auth
+  'invalid email or password': {
+    ar: 'البريد الإلكتروني أو كلمة المرور غير صحيحة',
+    en: 'Invalid email or password',
+  },
+  'invalid password': {
+    ar: 'كلمة المرور غير صحيحة',
+    en: 'Invalid password',
+  },
+  'invalid phone number or password': {
+    ar: 'رقم الهاتف أو كلمة المرور غير صحيحة',
+    en: 'Invalid phone number or password',
+  },
+  'user already exists': {
+    ar: 'هذا الحساب مسجل بالفعل',
+    en: 'An account with these details already exists',
+  },
+  'user already exists. use another email.': {
+    ar: 'البريد الإلكتروني مسجل بالفعل. استخدم بريداً آخر.',
+    en: 'Email is already registered. Please use another email.',
+  },
+  'email not verified': {
+    ar: 'البريد الإلكتروني غير مؤكد',
+    en: 'Email is not verified',
+  },
+  'invalid token': {
+    ar: 'الرابط غير صالح أو منتهي الصلاحية',
+    en: 'Invalid or expired link',
+  },
+  'token expired': {
+    ar: 'انتهت صلاحية الرابط',
+    en: 'Link has expired',
+  },
+  'invalid origin': {
+    ar: 'طلب غير مصرح به من هذا النطاق',
+    en: 'Invalid request origin',
+  },
+  'login failed': {
+    ar: 'فشل تسجيل الدخول',
+    en: 'Login failed',
+  },
+  'failed to reset password': {
+    ar: 'تعذر إعادة تعيين كلمة المرور',
+    en: 'Failed to reset password',
+  },
+  'password is too short': {
+    ar: 'كلمة المرور قصيرة جداً (8 أحرف على الأقل)',
+    en: 'Password is too short (minimum 8 characters)',
+  },
+  'password too short': {
+    ar: 'كلمة المرور قصيرة جداً (8 أحرف على الأقل)',
+    en: 'Password is too short (minimum 8 characters)',
+  },
+  unauthorized: {
+    ar: 'يرجى تسجيل الدخول للمتابعة',
+    en: 'Please sign in to continue',
+  },
+  forbidden: {
+    ar: 'ليس لديك صلاحية تنفيذ هذا الإجراء',
+    en: 'You do not have permission to perform this action',
+  },
+  'not found': {
+    ar: 'العنصر المطلوب غير موجود',
+    en: 'Requested item was not found',
+  },
+  'too many requests': {
+    ar: 'محاولات كثيرة جداً، يرجى الانتظار قليلاً ثم المحاولة مجدداً',
+    en: 'Too many requests, please wait a moment and try again',
+  },
+  'too many requests. please try again later.': {
+    ar: 'محاولات كثيرة جداً، يرجى الانتظار قليلاً ثم المحاولة مجدداً',
+    en: 'Too many requests, please wait a moment and try again',
+  },
+
+  // Group join & entry codes
+  'invalid group code': {
+    ar: 'رمز المجموعة غير صحيح',
+    en: 'Invalid group code',
+  },
+  'course or teacher not available': {
+    ar: 'المقرر أو المعلم غير متاح حالياً',
+    en: 'Course or teacher is not available',
+  },
+  'group is inactive': {
+    ar: 'هذه المجموعة غير نشطة حالياً',
+    en: 'This group is currently inactive',
+  },
+  'entry code is required': {
+    ar: 'يرجى إدخال رمز الدخول',
+    en: 'Entry code is required',
+  },
+  'invalid entry code': {
+    ar: 'رمز الدخول غير صحيح',
+    en: 'Invalid entry code',
+  },
+  'entry code is used up': {
+    ar: 'تم استنفاد عدد مرات استخدام رمز الدخول',
+    en: 'This entry code has reached its usage limit',
+  },
+  'already enrolled': {
+    ar: 'أنت مسجل في هذه المجموعة بالفعل',
+    en: 'You are already enrolled in this group',
+  },
+
+  // Promo, referral & gift codes
+  'code is required': {
+    ar: 'يرجى إدخال الرمز',
+    en: 'Code is required',
+  },
+  'invalid or inactive promo code': {
+    ar: 'رمز العرض غير صحيح أو غير نشط',
+    en: 'Invalid or inactive promo code',
+  },
+  'promo code has expired': {
+    ar: 'انتهت صلاحية رمز العرض',
+    en: 'Promo code has expired',
+  },
+  'promo code has reached maximum uses': {
+    ar: 'تم استنفاد الحد الأقصى لاستخدام رمز العرض',
+    en: 'Promo code has reached maximum uses',
+  },
+  'you have already redeemed this promo code': {
+    ar: 'لقد استخدمت رمز العرض هذا من قبل',
+    en: 'You have already redeemed this promo code',
+  },
+  'invalid or inactive promo or referral code': {
+    ar: 'الرمز غير صحيح أو غير نشط',
+    en: 'Invalid or inactive promo or referral code',
+  },
+  'the referring teacher must have a paid subscription': {
+    ar: 'يجب أن يكون لدى المعلم المُحيل اشتراك مدفوع',
+    en: 'The referring teacher must have a paid subscription',
+  },
+  'you cannot redeem your own referral code': {
+    ar: 'لا يمكنك استخدام رمز الإحالة الخاص بك',
+    en: 'You cannot redeem your own referral code',
+  },
+  'you can only redeem one referral code in your lifetime': {
+    ar: 'يمكنك استخدام رمز إحالة واحد فقط',
+    en: 'You can only redeem one referral code',
+  },
+  'reciprocal referrals are not allowed': {
+    ar: 'لا يُسمح بالإحالة المتبادلة بين حسابين',
+    en: 'Reciprocal referrals are not allowed',
+  },
+  'this referral code has reached its maximum limit of 10 referrals': {
+    ar: 'وصل رمز الإحالة إلى الحد الأقصى (10 إحالات)',
+    en: 'This referral code has reached its maximum limit of 10 referrals',
+  },
+  'saved gift not found': {
+    ar: 'الهدية المحفوظة غير موجودة',
+    en: 'Saved gift not found',
+  },
+  'you are already on a higher plan': {
+    ar: 'أنت مشترك بالفعل في باقة أعلى',
+    en: 'You are already on a higher plan',
+  },
+  'you can only apply 1 gift per paid billing cycle': {
+    ar: 'يمكنك تفعيل هدية واحدة فقط لكل دورة فوتره مدفوعة',
+    en: 'You can only apply 1 gift per paid billing cycle',
+  },
+  'maximum of 3 saved gifts reached': {
+    ar: 'تم الوصول إلى الحد الأقصى للهدايا المحفوظة (3 هدايا)',
+    en: 'Maximum of 3 saved gifts reached',
+  },
+  'failed to redeem code': {
+    ar: 'تعذر تفعيل الرمز',
+    en: 'Failed to redeem code',
+  },
+  'failed to activate gift': {
+    ar: 'تعذر تفعيل الهدية',
+    en: 'Failed to activate gift',
+  },
+  'failed to delete gift': {
+    ar: 'تعذر حذف الهدية',
+    en: 'Failed to delete gift',
+  },
+
+  // Courses, curriculum & uploads
+  'course not found': {
+    ar: 'المقرر غير موجود',
+    en: 'Course not found',
+  },
+  'not your course': {
+    ar: 'ليس لديك صلاحية تعديل هذا المقرر',
+    en: 'You do not own this course',
+  },
+  'module not found': {
+    ar: 'الوحدة غير موجودة',
+    en: 'Module not found',
+  },
+  'lesson not found': {
+    ar: 'الدرس غير موجود',
+    en: 'Lesson not found',
+  },
+  'failed to copy': {
+    ar: 'تعذر النسخ',
+    en: 'Failed to copy',
+  },
+
+  // Network & generic
+  'failed to fetch': {
+    ar: 'تعذر الاتصال بالخادم، تحقق من الإنترنت وحاول مجدداً',
+    en: 'Could not reach the server. Check your connection and try again.',
+  },
+  networkerror: {
+    ar: 'تعذر الاتصال بالخادم، تحقق من الإنترنت وحاول مجدداً',
+    en: 'Network error. Check your connection and try again.',
+  },
+  error: {
+    ar: 'حدث خطأ، يرجى المحاولة مجدداً',
+    en: 'An error occurred, please try again.',
+  },
+};
+
+export function localizeError(errorOrMessage: unknown, explicitLang?: Lang): string {
+  const lang = currentLang(explicitLang);
+  const raw =
+    errorOrMessage instanceof Error
+      ? errorOrMessage.message
+      : typeof errorOrMessage === 'string'
+        ? errorOrMessage
+        : '';
+
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return translate('errorOccurred', lang);
+  }
+
+  const key = trimmed.toLowerCase();
+  const exact = EXACT_MESSAGES[key];
+  if (exact) return exact[lang];
+
+  if (key.startsWith('upload failed')) {
+    return lang === 'ar' ? 'فشل رفع الملف، يرجى المحاولة مجدداً' : 'File upload failed, please try again';
+  }
+  if (key.startsWith('too many requests')) {
+    return EXACT_MESSAGES['too many requests'][lang];
+  }
+  if (key.startsWith('request failed (401)')) {
+    return EXACT_MESSAGES.unauthorized[lang];
+  }
+  if (key.startsWith('request failed (403)')) {
+    return EXACT_MESSAGES.forbidden[lang];
+  }
+  if (key.startsWith('request failed (404)')) {
+    return EXACT_MESSAGES['not found'][lang];
+  }
+  if (key.startsWith('request failed (429)')) {
+    return EXACT_MESSAGES['too many requests'][lang];
+  }
+  if (/^request failed \(\d+\)$/.test(key)) {
+    return translate('errorOccurred', lang);
+  }
+
+  return trimmed;
+}
+
+export function installZodErrorMap(): void {
+  z.setErrorMap((issue, ctx) => {
+    const lang = currentLang();
+    if (issue.code === z.ZodIssueCode.invalid_type) {
+      if (issue.received === 'undefined' || issue.received === 'null') {
+        return { message: translate('requiredField', lang) };
+      }
+    }
+    if (issue.code === z.ZodIssueCode.too_small) {
+      if (issue.type === 'string' && issue.minimum <= 1) {
+        return { message: translate('requiredField', lang) };
+      }
+      if (issue.type === 'string' && issue.minimum >= 8) {
+        return { message: translate('passwordMin', lang) };
+      }
+      return {
+        message:
+          lang === 'ar'
+            ? `القيمة يجب أن تكون ${issue.minimum} على الأقل`
+            : `Must be at least ${issue.minimum}`,
+      };
+    }
+    if (issue.code === z.ZodIssueCode.too_big) {
+      return {
+        message:
+          lang === 'ar'
+            ? `القيمة يجب ألا تتجاوز ${issue.maximum}`
+            : `Must be at most ${issue.maximum}`,
+      };
+    }
+    if (issue.code === z.ZodIssueCode.invalid_string) {
+      if (issue.validation === 'email') {
+        return { message: translate('emailInvalid', lang) };
+      }
+      if (issue.validation === 'url') {
+        return { message: translate('invalidUrl', lang) };
+      }
+    }
+    if (issue.code === z.ZodIssueCode.custom && !issue.message) {
+      return { message: translate('requiredField', lang) };
+    }
+    return { message: ctx.defaultError };
+  });
+}

@@ -3,6 +3,7 @@ import { Check, Copy, KeyRound, MessageCircle, ShieldAlert } from 'lucide-react'
 import { toast } from 'sonner';
 import { adminApi, type ResetUserPasswordResultDto } from '../lib/api';
 import { useLang } from '../lib/i18n';
+import { localizeError } from '../lib/errors';
 import { Button, Dialog } from './ui';
 
 export interface ResetTargetUser {
@@ -32,7 +33,7 @@ export function ResetPasswordModal({
       setResult(res);
       toast.success(t('resetPasswordSuccess'));
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to reset password');
+      toast.error(localizeError(err));
     } finally {
       setBusy(false);
     }
@@ -52,7 +53,7 @@ export function ResetPasswordModal({
       toast.success(t('passwordCopied'));
       setTimeout(() => setCopied(false), 2500);
     } catch {
-      toast.error('Failed to copy');
+      toast.error(t('copyFailed'));
     }
   };
 

@@ -71,6 +71,7 @@ import type {
   HomeworkCell,
 } from '../../../shared/api';
 import { normalizePhone } from './phone';
+import { localizeError } from './errors';
 
 export type {
   User,
@@ -194,12 +195,13 @@ export async function api<T = any>(
     return {};
   });
   if (!res.ok || !parsedJson) {
-    const message =
+    const rawMessage =
       (data as any)?.message ||
       (data as any)?.error ||
       (!parsedJson ? 'API unavailable' : res.statusText);
+    const messageStr = typeof rawMessage === 'string' ? rawMessage : JSON.stringify(rawMessage);
     const error = new ApiError(
-      typeof message === 'string' ? message : JSON.stringify(message),
+      localizeError(messageStr),
       res.ok ? 502 : res.status,
       data,
     );

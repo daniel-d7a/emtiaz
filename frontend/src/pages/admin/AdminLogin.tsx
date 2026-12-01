@@ -5,6 +5,7 @@ import { Shield, ArrowRight, ArrowLeft } from 'lucide-react';
 import { authApi } from '../../lib/api';
 import { sessionQuery, useSession } from '../../lib/session';
 import { useLang } from '../../lib/i18n';
+import { localizeError } from '../../lib/errors';
 import { Button, Card, ErrorBox, Input } from '../../components/ui';
 import { rootRoute } from '../../routes/__root';
 
@@ -50,7 +51,7 @@ export default function AdminLogin() {
 
       void navigate({ to: '/admin/dashboard' });
     } catch (err: any) {
-      setError(err instanceof Error ? err : new Error(err?.message || 'Login failed'));
+      setError(new Error(localizeError(err)));
     } finally {
       setBusy(false);
     }

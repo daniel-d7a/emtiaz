@@ -1043,6 +1043,12 @@ const dict = {
   lastUsed: { ar: 'آخر استخدام', en: 'Last used' },
   loginAsEmail: { ar: 'تسجيل الدخول كـ {email}', en: 'Login as {email}' },
   useAnotherGoogleAccount: { ar: 'استخدام حساب Google آخر', en: 'Use another Google account' },
+  savedGiftDeleted: { ar: 'تم حذف الهدية المحفوظة', en: 'Saved gift deleted' },
+  urlMustStartWithHttp: {
+    ar: 'الرابط يجب أن يبدأ بـ http:// أو https://',
+    en: 'URL must start with http:// or https://',
+  },
+  copyFailed: { ar: 'تعذر النسخ', en: 'Failed to copy' },
   orDivider: { ar: 'أو', en: 'or' },
   verifyEmailBanner: {
     ar: 'يرجى تأكيد بريدك الإلكتروني ({email}) لاستلام تنبيهات الحساب واستعادة كلمة المرور.',

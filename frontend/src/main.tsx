@@ -7,8 +7,11 @@ import { RouterProvider } from '@tanstack/react-router';
 import { queryClient } from './lib/queryClient';
 import { router } from './router';
 import { LanguageProvider } from './lib/i18n';
+import { installZodErrorMap } from './lib/errors';
 import { Toaster } from './components/Toaster';
 import './index.css';
+
+installZodErrorMap();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

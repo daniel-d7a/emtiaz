@@ -6,6 +6,7 @@ import QRCode from 'qrcode';
 import { toast } from 'sonner';
 import { api, teacherApi, type SessionUser } from '../lib/api';
 import { formatDateTime, localizeName, useLang } from '../lib/i18n';
+import { localizeError } from '../lib/errors';
 import { Badge, Button, Card, ErrorBox, IconButton, InfoHint, Input, Loading, Page, Progress, Select } from '../components/ui';
 import { ThemeHero, ThemeSurface } from '../components/TeacherTheme';
 import { TeacherPlansModal } from '../components/TeacherPlansModal';
@@ -561,34 +562,34 @@ function TeacherEntitlementsCard({
   const redeemMutation = useMutation({
     mutationFn: (code: string) => teacherApi.redeemCode(code),
     onSuccess: (res) => {
-      toast.success(res.message);
+      toast.success(res.message || t('saved'));
       setPromoInput('');
       qc.invalidateQueries({ queryKey: ['teacher-entitlements'] });
     },
     onError: (err: any) => {
-      toast.error(err.message || 'Failed to redeem code');
+      toast.error(localizeError(err));
     },
   });
 
   const activateMutation = useMutation({
     mutationFn: (giftId: string) => teacherApi.activateSavedGift(giftId),
     onSuccess: (res) => {
-      toast.success(res.message);
+      toast.success(res.message || t('saved'));
       qc.invalidateQueries({ queryKey: ['teacher-entitlements'] });
     },
     onError: (err: any) => {
-      toast.error(err.message || 'Failed to activate gift');
+      toast.error(localizeError(err));
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (giftId: string) => teacherApi.deleteSavedGift(giftId),
     onSuccess: () => {
-      toast.success(lang === 'ar' ? 'تم حذف الهدية المحفوظة' : 'Saved gift deleted');
+      toast.success(t('savedGiftDeleted'));
       qc.invalidateQueries({ queryKey: ['teacher-entitlements'] });
     },
     onError: (err: any) => {
-      toast.error(err.message || 'Failed to delete gift');
+      toast.error(localizeError(err));
     },
   });
 
