@@ -113,7 +113,7 @@ export async function seedPlans(database: any) {
     .insert(notificationSettings)
     .values({
       id: 'global',
-      supportEmail: 'support@emtiaz.om',
+      supportEmail: 'support@emtyazapp.com',
       supportPhone: '+96890000000',
       supportWhatsapp: '+96890000000',
       yearlyPlanDiscountEnabled: false,

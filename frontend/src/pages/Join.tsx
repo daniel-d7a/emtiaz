@@ -47,7 +47,7 @@ export default function JoinPage() {
     setError(null);
     try {
       await onboardingApi.registerStudent({ name, password, phoneNumber: phone });
-      await authApi.login(phone.replace(/[^\d]/g, '') + '@phone.emtiaz.om', password);
+      await authApi.login(phone.replace(/[^\d]/g, '') + '@phone.emtyazapp.com', password);
       qc.clear();
       await qc.fetchQuery(sessionQuery);
       await joinAndGo();

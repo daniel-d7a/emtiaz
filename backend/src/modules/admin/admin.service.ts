@@ -12,7 +12,9 @@ import { hashPassword } from 'better-auth/crypto';
 import { and, asc, count, countDistinct, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, or, sql, sum } from 'drizzle-orm';
 import { open } from 'fs/promises';
 import { logger } from '../../lib/logger';
+import { buildSyntheticEmail, isSyntheticEmail } from '../../lib/synthetic-email';
 import { db } from '../../db';
+import { AppConfig, config as defaultConfig } from '../../config/env';
 import { alias } from 'drizzle-orm/pg-core';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
@@ -74,6 +76,7 @@ export class AdminService implements OnApplicationBootstrap {
     private readonly notifications: NotificationsService,
     @Inject(forwardRef(() => TeacherEntitlementsService))
     private readonly entitlements: TeacherEntitlementsService,
+    private readonly config: AppConfig = defaultConfig,
   ) {}
 
   async overview() {
@@ -332,7 +335,7 @@ export class AdminService implements OnApplicationBootstrap {
   }
 
   async errorTail() {
-    const file = process.env.ERROR_LOG_FILE ?? 'logs/error.log';
+    const file = this.config.env.ERROR_LOG_FILE;
     try {
       const handle = await open(file, 'r');
       try {
@@ -451,8 +454,8 @@ export class AdminService implements OnApplicationBootstrap {
     if (dto.phoneNumber !== undefined) {
       if (!dto.phoneNumber) throw new BadRequestException('Phone number cannot be cleared');
       patch.phoneNumber = dto.phoneNumber;
-      if (teacher.email?.endsWith('@phone.emtiaz.om')) {
-        patch.email = `${dto.phoneNumber.replace(/\D/g, '')}@phone.emtiaz.om`;
+      if (isSyntheticEmail(teacher.email)) {
+        patch.email = buildSyntheticEmail(dto.phoneNumber);
       }
     }
     if (dto.subjectId !== undefined) patch.subjectCategoryId = dto.subjectId;
@@ -589,8 +592,8 @@ export class AdminService implements OnApplicationBootstrap {
     if (dto.phoneNumber !== undefined) {
       if (!dto.phoneNumber) throw new BadRequestException('Phone number cannot be cleared');
       patch.phoneNumber = dto.phoneNumber;
-      if (student.email?.endsWith('@phone.emtiaz.om')) {
-        patch.email = `${dto.phoneNumber.replace(/\D/g, '')}@phone.emtiaz.om`;
+      if (isSyntheticEmail(student.email)) {
+        patch.email = buildSyntheticEmail(dto.phoneNumber);
       }
     }
     if (dto.gradeId !== undefined) patch.gradeId = dto.gradeId;
@@ -906,8 +909,8 @@ export class AdminService implements OnApplicationBootstrap {
     if (dto.phoneNumber !== undefined) {
       if (!dto.phoneNumber) throw new BadRequestException('Phone number cannot be cleared');
       patch.phoneNumber = dto.phoneNumber;
-      if (parent.email?.endsWith('@phone.emtiaz.om')) {
-        patch.email = `${dto.phoneNumber.replace(/\D/g, '')}@phone.emtiaz.om`;
+      if (isSyntheticEmail(parent.email)) {
+        patch.email = buildSyntheticEmail(dto.phoneNumber);
       }
     }
     const [updated] = await db
@@ -2077,12 +2080,12 @@ export class AdminService implements OnApplicationBootstrap {
 
 function generateTemporaryPassword(): string {
   // 64-char set (alphanumeric + safe symbols) provides exactly 6 bits per character.
-  // 10 chars = 60 bits of CSPRNG entropy, preceded by 'Emtiaz#'.
+  // 10 chars = 60 bits of CSPRNG entropy, preceded by 'Emtyaz#'.
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*';
   let rand = '';
   for (let i = 0; i < 10; i++) {
     rand += chars[randomInt(0, chars.length)];
   }
-  return `Emtiaz#${rand}`;
+  return `Emtyaz#${rand}`;
 }
 

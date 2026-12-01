@@ -60,7 +60,7 @@ export function ResetPasswordModal({
   const whatsappMessage =
     lang === 'ar'
       ? `مرحباً ${result?.userName ?? user.name}،\nتمت إعادة تعيين كلمة المرور لحسابك في منصة امتياز بنجاح.\n\nبيانات تسجيل الدخول:\n${result?.userPhone ? `الهاتف: ${result.userPhone}\n` : ''}كلمة المرور المؤقتة: ${result?.temporaryPassword ?? ''}\n\nيرجى تسجيل الدخول وتغيير كلمة المرور فوراً.`
-      : `Hello ${result?.userName ?? user.name},\nYour password for Emtiaz platform has been reset successfully.\n\nLogin credentials:\n${result?.userPhone ? `Phone: ${result.userPhone}\n` : ''}Temporary Password: ${result?.temporaryPassword ?? ''}\n\nPlease sign in and set your new password immediately.`;
+      : `Hello ${result?.userName ?? user.name},\nYour password for Emtyaz platform has been reset successfully.\n\nLogin credentials:\n${result?.userPhone ? `Phone: ${result.userPhone}\n` : ''}Temporary Password: ${result?.temporaryPassword ?? ''}\n\nPlease sign in and set your new password immediately.`;
 
   const whatsappUrl = phoneForWhatsapp
     ? `https://wa.me/${phoneForWhatsapp}?text=${encodeURIComponent(whatsappMessage)}`

@@ -36,7 +36,7 @@ export default function Terms() {
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="primary">
             <Scale size={14} className="inline me-1" />
-            {isAr ? 'الاتفاقية القانونية · منصة امتياز' : 'Legal Agreement · Emtiaz Platform'}
+            {isAr ? 'الاتفاقية القانونية · منصة امتياز' : 'Legal Agreement · Emtyaz Platform'}
           </Badge>
           <Badge tone="secondary">
             {isAr ? 'حقوق الملكية الفكرية والاشتراكات' : 'Intellectual Property & Subscriptions'}
@@ -63,7 +63,7 @@ export default function Terms() {
             <p className="text-sm leading-relaxed text-ink-soft sm:text-base">
               {isAr
                 ? 'المنصة مجانية دائمًا 100% للطلبة وأولياء الأمور بدون أي رسوم خفية. يحتفظ المعلم بكامل حقوق الملكية الفكرية لمقرراته ومحتواه. باقات المعلمين التجريبية مجانية بالكامل دون الحاجة لبطاقة دفع.'
-                : 'Emtiaz is 100% free forever for students and parents. Teachers retain full intellectual property ownership of their materials. Promotional teacher tiers offer full free trials with no payment card required.'}
+                : 'Emtyaz is 100% free forever for students and parents. Teachers retain full intellectual property ownership of their materials. Promotional teacher tiers offer full free trials with no payment card required.'}
             </p>
           </div>
         </div>
@@ -78,7 +78,7 @@ export default function Terms() {
         <p className="text-sm leading-relaxed text-ink-soft sm:text-base">
           {isAr
             ? 'بإنشاء حساب أو استخدام منصة امتياز بأي صفة (معلم أو طالب أو ولي أمر)، فإنك تقر وتوافق على الالتزام بجميع بنود هذه الشروط وسياسة الخصوصية التابعة لها. يشترط تقديم بيانات صحيحة ومحدثة عند التسجيل.'
-            : 'By registering or utilizing Emtiaz (as a teacher, student, or parent), you agree to be bound by these Terms of Service and our Privacy Policy. You must supply accurate credentials during registration.'}
+            : 'By registering or utilizing Emtyaz (as a teacher, student, or parent), you agree to be bound by these Terms of Service and our Privacy Policy. You must supply accurate credentials during registration.'}
         </p>
         <p className="text-sm leading-relaxed text-ink-soft sm:text-base">
           {isAr
@@ -97,7 +97,7 @@ export default function Terms() {
           <p className="text-sm font-semibold text-primary-dark sm:text-base">
             {isAr
               ? 'تضمن منصة امتياز أن خدماتها التعليمية للطلبة وأولياء الأمور مجانية تمامًا وبلا أي مقابل مالي أو رسوم اشتراك، ولا يُطلب منهم إدخال أي وسيلة دفع أبدًا.'
-              : 'Emtiaz guarantees that educational access for students and parents is completely free of charge. No student or parent is ever asked for payment credentials or subscription fees.'}
+              : 'Emtyaz guarantees that educational access for students and parents is completely free of charge. No student or parent is ever asked for payment credentials or subscription fees.'}
           </p>
         </div>
         <p className="text-sm leading-relaxed text-ink-soft sm:text-base">
@@ -134,7 +134,7 @@ export default function Terms() {
               <strong className="text-ink">{isAr ? 'ترخيص تقني محدود للمنصة: ' : 'Limited Technical Hosting License: '}</strong>
               {isAr
                 ? 'لا تدعي منصة امتياز أي حق ملكية على مواد المعلم، وتقتصر موافقة المعلم على منح المنصة ترخيصًا تقنيًا محدودًا لاستضافة وبث وعرض المحتوى لطلابه المسجلين بمجموعاته فقط.'
-                : 'Emtiaz claims zero copyright over teacher materials. Teachers grant Emtiaz only the limited technical license needed to host and securely stream content to their enrolled students.'}
+                : 'Emtyaz claims zero copyright over teacher materials. Teachers grant Emtyaz only the limited technical license needed to host and securely stream content to their enrolled students.'}
             </div>
           </li>
           <li className="flex items-start gap-3">
@@ -158,7 +158,7 @@ export default function Terms() {
         <p className="text-sm leading-relaxed text-ink-soft sm:text-base">
           {isAr
             ? 'توفر المنصة باقات واضحة للمعلمين لإدارة مجموعاتهم وسعة طلابهم:'
-            : 'Emtiaz offers transparent plans tailored to teacher cohort sizes and storage needs:'}
+            : 'Emtyaz offers transparent plans tailored to teacher cohort sizes and storage needs:'}
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-xl border border-line bg-surface p-4">
@@ -220,7 +220,7 @@ export default function Terms() {
         <p className="text-sm leading-relaxed text-ink-soft sm:text-base">
           {isAr
             ? 'تحتفظ إدارة المنصة بالحق في تعليق أو إنهاء أي حساب يثبت ارتكابه لمخالفات جسيمة لهذه الشروط أو تهديده لأمن وسلامة الطلاب القُصّر دون إشعار مسبق. وفي حالات الإنهاء الاختياري من المعلم، يحق له تنزيل وتصدير سجل درجات طلابه كاملة قبل تنفيذ الحذف النهائي.'
-            : 'Emtiaz reserves the right to suspend or terminate accounts guilty of egregious violations or actions jeopardizing student safety without notice. In normal account closures, teachers retain the right to export full gradebooks prior to account purging.'}
+            : 'Emtyaz reserves the right to suspend or terminate accounts guilty of egregious violations or actions jeopardizing student safety without notice. In normal account closures, teachers retain the right to export full gradebooks prior to account purging.'}
         </p>
       </Card>
 
@@ -232,7 +232,7 @@ export default function Terms() {
         <p className="text-sm leading-relaxed text-ink-soft sm:text-base">
           {isAr
             ? 'تبذل المنصة كافة العناية التقنية الممكنة لتوفير الخدمة بجاهزية عالية واستقرار مستمر (99.9%). ومع ذلك تُقدّم الخدمة "كما هي"، ولا تتحمل المنصة مسؤولية أي انقطاع خارج عن إرادتها ناتج عن مزودي خدمات الإنترنت والاتصالات، كما لا تتحمل المنصة المسؤولية عن التقديرات أو المحتوى الأكاديمي الذي يقدمه المعلم لطلابه.'
-            : 'Emtiaz exerts diligent technical care to ensure robust service availability (99.9%). However, services are provided on an “as is” and “as available” basis without liability for third-party telecom outages, and Emtiaz is not liable for educator-authored evaluations or academic assessments.'}
+            : 'Emtyaz exerts diligent technical care to ensure robust service availability (99.9%). However, services are provided on an “as is” and “as available” basis without liability for third-party telecom outages, and Emtyaz is not liable for educator-authored evaluations or academic assessments.'}
         </p>
       </Card>
 

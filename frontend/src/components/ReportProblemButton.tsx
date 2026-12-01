@@ -45,7 +45,7 @@ export function ReportProblemButton({
             : []),
         ]
       : [
-          'Hello Emtiaz Support, I would like to report a problem or share feedback:',
+          'Hello Emtyaz Support, I would like to report a problem or share feedback:',
           `Page: ${screenInfo}`,
           ...(user
             ? [

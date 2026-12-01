@@ -57,7 +57,7 @@ export function UpgradeModal() {
     const text =
       lang === 'ar'
         ? `مرحبًا امتياز، أود ترقية خطتي إلى (${planName}) بسعر ${price}${discountNote}.\nاسم المعلم: ${session?.user?.name ?? ''}\nرقم الهاتف: ${session?.user?.phoneNumber ?? session?.user?.email ?? ''}`
-        : `Hello Emtiaz, I would like to upgrade my plan to (${planName}) for ${price}${discountNote}.\nTeacher Name: ${session?.user?.name ?? ''}\nContact: ${session?.user?.phoneNumber ?? session?.user?.email ?? ''}`;
+        : `Hello Emtyaz, I would like to upgrade my plan to (${planName}) for ${price}${discountNote}.\nTeacher Name: ${session?.user?.name ?? ''}\nContact: ${session?.user?.phoneNumber ?? session?.user?.email ?? ''}`;
 
     return cleanPhone ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}` : '#';
   };
@@ -66,7 +66,7 @@ export function UpgradeModal() {
     const text =
       lang === 'ar'
         ? `مرحبًا امتياز، وصلت للحد الأقصى لأعلى خطة وأرغب في الاستفسار عن خطة مخصصة (Custom Plan).\nاسم المعلم: ${session?.user?.name ?? ''}\nرقم الهاتف: ${session?.user?.phoneNumber ?? session?.user?.email ?? ''}`
-        : `Hello Emtiaz, I have reached the top tier plan limit and would like to inquire about a Custom Plan.\nTeacher Name: ${session?.user?.name ?? ''}\nContact: ${session?.user?.phoneNumber ?? session?.user?.email ?? ''}`;
+        : `Hello Emtyaz, I have reached the top tier plan limit and would like to inquire about a Custom Plan.\nTeacher Name: ${session?.user?.name ?? ''}\nContact: ${session?.user?.phoneNumber ?? session?.user?.email ?? ''}`;
     return cleanPhone ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}` : '#';
   };
 

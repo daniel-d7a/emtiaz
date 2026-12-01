@@ -83,7 +83,7 @@ export default function AdminLogin() {
             autoComplete="username"
             autoFocus
             required
-            placeholder="admin@emtiaz.om"
+            placeholder="admin@emtyazapp.com"
             dir="ltr"
           />
 

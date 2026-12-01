@@ -25,8 +25,9 @@ import { eq } from 'drizzle-orm';
 import { seedPlans } from './seed-plans';
 import { seedTaxonomy } from './seed-taxonomy';
 import { generateUniqueMonitoringCode } from '../lib/group-join';
+import { config } from '../config/env';
 
-const DEMO_PASSWORD = process.env.SEED_DEMO_PASSWORD ?? 'demo-password';
+const DEMO_PASSWORD = config.env.SEED_DEMO_PASSWORD;
 
 async function signUp(name: string, email: string, password: string, role: 'ADMIN' | 'TEACHER' | 'STUDENT' | 'PARENT', extra: { phoneNumber?: string; gradeId?: string; monitoringCode?: string } = {}) {
   const extraWithCode = { ...extra };
@@ -134,7 +135,7 @@ async function seed() {
   await seedTaxonomy(db);
   if (existingSemesters.length > 0) {
     // self-heal: an admin created before better-auth wiring may lack a password account
-    const [admin] = await db.select().from(users).where(eq(users.email, 'admin@emtiaz.om'));
+    const [admin] = await db.select().from(users).where(eq(users.email, 'admin@emtyazapp.com'));
     if (admin) {
       const accts = await db.select().from(accounts).where(eq(accounts.userId, admin.id));
       if (accts.length) {
@@ -151,18 +152,18 @@ async function seed() {
       { name: 'Semester 2', displayOrder: 2 },
     ]);
   }
-  await signUp('Platform Admin', 'admin@emtiaz.om', process.env.SEED_ADMIN_PASSWORD ?? 'admin-password-123', 'ADMIN');
+  await signUp('Platform Admin', 'admin@emtyazapp.com', config.env.SEED_ADMIN_PASSWORD, 'ADMIN');
   await db.delete(sessions); // don't seed a live session
   await db
     .insert(notificationSettings)
     .values({
       id: 'global',
-      supportEmail: 'support@emtiaz.om',
+      supportEmail: 'support@emtyazapp.com',
       supportPhone: '+96890000000',
       supportWhatsapp: '+96890000000',
     })
     .onConflictDoNothing();
-  console.log('Seeded grades, categories, admin (admin@emtiaz.om), support contacts.');
+  console.log('Seeded grades, categories, admin (admin@emtyazapp.com), support contacts.');
   await seedDemo();
   process.exit(0);
 }
@@ -205,7 +206,7 @@ async function ensureParentExtras(parentId: string, studentId: string) {
 
 /** Demo world: 2 teachers × (1 academic + 1 general) course, shared students, groups, lessons, one quiz. */
 async function seedDemo() {
-  if (process.env.SEED_DEMO === '0') return;
+  if (!config.env.SEED_DEMO) return;
 
   // always ensure the demo users exist (same email: reused if demo password works, else wiped + recreated)
   const teacher1 = await signUp('Salim Al Balushi', 'salim@teacher.om', DEMO_PASSWORD, 'TEACHER', {

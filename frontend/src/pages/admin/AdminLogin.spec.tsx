@@ -56,7 +56,7 @@ describe('AdminLogin', () => {
 
     renderComponent();
 
-    const emailInput = screen.getByPlaceholderText('admin@emtiaz.om');
+    const emailInput = screen.getByPlaceholderText('admin@emtyazapp.com');
     const passwordInput = screen.getByLabelText(/كلمة المرور/i);
 
     fireEvent.change(emailInput, { target: { value: 'teacher@demo.om' } });
@@ -82,10 +82,10 @@ describe('AdminLogin', () => {
 
     renderComponent();
 
-    const emailInput = screen.getByPlaceholderText('admin@emtiaz.om');
+    const emailInput = screen.getByPlaceholderText('admin@emtyazapp.com');
     const passwordInput = screen.getByLabelText(/كلمة المرور/i);
 
-    fireEvent.change(emailInput, { target: { value: 'admin@emtiaz.om' } });
+    fireEvent.change(emailInput, { target: { value: 'admin@emtyazapp.com' } });
     fireEvent.change(passwordInput, { target: { value: 'admin-password-123' } });
 
     const submitBtn = screen.getByRole('button', { name: /تسجيل الدخول كمسؤول/i });

@@ -42,7 +42,7 @@ describe('ResetPasswordModal', () => {
 
     vi.spyOn(adminApi, 'resetUserPassword').mockResolvedValue({
       success: true,
-      temporaryPassword: 'Emtiaz#9999',
+      temporaryPassword: 'Emtyaz#9999',
       userId: 'u-1',
       userName: 'سالم المعلم',
       userPhone: '+96891234567',
@@ -58,13 +58,13 @@ describe('ResetPasswordModal', () => {
     fireEvent.click(resetBtn);
 
     await waitFor(() => {
-      expect(screen.getByText('Emtiaz#9999')).toBeTruthy();
+      expect(screen.getByText('Emtyaz#9999')).toBeTruthy();
     });
 
     expect(screen.getByText(/نسخ كلمة المرور/i)).toBeTruthy();
     const whatsappLink = screen.getByText(/إرسال عبر واتساب/i).closest('a');
     expect(whatsappLink).toBeTruthy();
     expect(whatsappLink?.getAttribute('href')).toContain('wa.me/96891234567');
-    expect(whatsappLink?.getAttribute('href')).toContain(encodeURIComponent('Emtiaz#9999'));
+    expect(whatsappLink?.getAttribute('href')).toContain(encodeURIComponent('Emtyaz#9999'));
   });
 });

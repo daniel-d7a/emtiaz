@@ -11,10 +11,12 @@ import { db } from '../../db';
 import { randomInt } from 'crypto';
 import { auth } from '../../auth/auth';
 import { logger } from '../../lib/logger';
+import { buildSyntheticEmail } from '../../lib/synthetic-email';
 import { NotificationsService } from '../notifications/notifications.service';
 import { StorageService } from '../storage/storage.service';
 import { TeacherEntitlementsService } from './teacher-entitlements.service';
 import { AdminService } from '../admin/admin.service';
+import { UsageService } from '../analytics/usage.service';
 import {
   serializeAttachment,
   serializeCourse,
@@ -91,6 +93,7 @@ export class TeacherService {
     private readonly entitlementsService: TeacherEntitlementsService,
     @Inject(forwardRef(() => AdminService))
     private readonly admin: AdminService,
+    private readonly usage: UsageService,
   ) {}
 
   async homeStats(teacherId: string) {
@@ -339,6 +342,13 @@ export class TeacherService {
         previewUrl: dto.previewUrl?.trim() || null,
       })
       .returning();
+    await this.usage.track({
+      userId: teacherId,
+      role: 'TEACHER',
+      event: 'teacher.course_created',
+      entityId: course.id,
+      metadata: { courseType: course.courseType },
+    });
     return serializeCourse(course);
   }
 
@@ -867,6 +877,13 @@ export class TeacherService {
       courseId,
       title: quiz.title,
     });
+    await this.usage.track({
+      userId: user.id,
+      role: user.role,
+      event: 'teacher.quiz_created',
+      entityId: quiz.id,
+      metadata: { courseId },
+    });
     return {
       ...serializeQuiz(quiz),
       questions: inserted.map((q) => serializeTeacherQuizQuestion(q, null)),
@@ -1267,6 +1284,13 @@ export class TeacherService {
       lessonId,
       title: created.title,
       maxScore: created.maxScore,
+    });
+    await this.usage.track({
+      userId: user.id,
+      role: user.role,
+      event: 'teacher.homework_created',
+      entityId: created.id,
+      metadata: { lessonId },
     });
     return serializeHomework(created);
   }
@@ -1855,6 +1879,13 @@ export class TeacherService {
     await this.admin.audit(user.id, 'group.create', 'group', group.id, {
       courseId,
       name: group.name,
+    });
+    await this.usage.track({
+      userId: user.id,
+      role: user.role,
+      event: 'teacher.group_created',
+      entityId: group.id,
+      metadata: { courseId },
     });
     return serializeGroup(group);
   }
@@ -2643,7 +2674,7 @@ export class TeacherService {
       let created = false;
       if (!existing) {
         // ponytail: phone digits are the first password; the student must change it on first login.
-        const email = `${s.phoneNumber.replace(/[^\d]/g, '')}@phone.emtiaz.om`;
+        const email = buildSyntheticEmail(s.phoneNumber);
         const monitoringCode = await generateUniqueMonitoringCode();
         try {
           const data = await auth.api.signUpEmail({

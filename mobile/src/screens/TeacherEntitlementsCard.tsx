@@ -328,7 +328,7 @@ export default function TeacherEntitlementsCard({ me }: { me: MeResponse }) {
                   label="مشاركة عبر واتساب"
                   tone="primary"
                   onPress={() => {
-                    const shareMsg = `انضم إلى منصة امتياز للمعلمين واستخدم كود الإحالة الخاص بي للحصول على 7 أيام مجانية:\n${referral.referralCode}\nhttps://emtiaz.om`;
+                    const shareMsg = `انضم إلى منصة امتياز للمعلمين واستخدم كود الإحالة الخاص بي للحصول على 7 أيام مجانية:\n${referral.referralCode}\nhttps://emtyazapp.com`;
                     Linking.openURL(`https://wa.me/?text=${encodeURIComponent(shareMsg)}`);
                   }}
                 />

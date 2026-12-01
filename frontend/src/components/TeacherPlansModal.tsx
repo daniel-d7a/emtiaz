@@ -77,7 +77,7 @@ export function TeacherPlansModal({
     const text =
       lang === 'ar'
         ? `مرحبًا امتياز، أود ترقية وتفعيل خطتي كمعلم إلى (${planName}) بسعر ${priceStr}${discountNote}.\nاسم المعلم: ${user.name ?? ''}\nالهاتف/البريد: ${user.phoneNumber ?? user.email ?? ''}\nالخطة الحالية: ${currentPlanName}`
-        : `Hello Emtiaz, I would like to upgrade and activate my teacher plan to (${planName}) for ${priceStr}${discountNote}.\nTeacher Name: ${user.name ?? ''}\nContact: ${user.phoneNumber ?? user.email ?? ''}\nCurrent Plan: ${currentPlanName}`;
+        : `Hello Emtyaz, I would like to upgrade and activate my teacher plan to (${planName}) for ${priceStr}${discountNote}.\nTeacher Name: ${user.name ?? ''}\nContact: ${user.phoneNumber ?? user.email ?? ''}\nCurrent Plan: ${currentPlanName}`;
 
     const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
@@ -88,7 +88,7 @@ export function TeacherPlansModal({
     const text =
       lang === 'ar'
         ? `مرحبًا امتياز، أود الاستفسار عن خطة مخصصة (Custom Plan) بسعة وعدد طلاب أكبر.\nاسم المعلم: ${user.name ?? ''}\nالهاتف/البريد: ${user.phoneNumber ?? user.email ?? ''}\nالخطة الحالية: ${currentPlanName}`
-        : `Hello Emtiaz, I would like to inquire about a Custom Plan with higher capacity.\nTeacher Name: ${user.name ?? ''}\nContact: ${user.phoneNumber ?? user.email ?? ''}\nCurrent Plan: ${currentPlanName}`;
+        : `Hello Emtyaz, I would like to inquire about a Custom Plan with higher capacity.\nTeacher Name: ${user.name ?? ''}\nContact: ${user.phoneNumber ?? user.email ?? ''}\nCurrent Plan: ${currentPlanName}`;
 
     const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`;
     window.open(url, '_blank', 'noopener,noreferrer');

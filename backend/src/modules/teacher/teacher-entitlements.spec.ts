@@ -230,7 +230,7 @@ describe('Teacher Subscription Snapshot & Profile Entitlements (Ticket 02)', () 
     await request(server)
       .post('/api/onboarding/teacher')
       .send({
-        email: 'eg-teacher@emtiaz.eg',
+        email: 'eg-teacher@emtyazapp.com',
         password: 'Passw0rd!123',
         name: 'Mahmoud',
         phoneNumber: '+201012345678',
@@ -238,7 +238,7 @@ describe('Teacher Subscription Snapshot & Profile Entitlements (Ticket 02)', () 
         country: 'EG',
       });
 
-    const egSession = (await login(server, 'eg-teacher@emtiaz.eg', 'Passw0rd!123')).session;
+    const egSession = (await login(server, 'eg-teacher@emtyazapp.com', 'Passw0rd!123')).session;
     const res = await egSession.get('/api/teacher/entitlements');
     expect(res.status).toBe(200);
     expect(res.body.country).toBe('EG');

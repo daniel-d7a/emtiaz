@@ -633,7 +633,7 @@ function TeacherEntitlementsCard({
   const msg =
     lang === 'ar'
       ? `مرحبًا امتياز، أود ترقية خطتي كمعلم.\nالاسم: ${user.name}\nالهاتف: ${user.phoneNumber ?? user.email}\nالخطة الحالية: ${planName}\nالعملة: ${currency}`
-      : `Hello Emtiaz, I would like to upgrade my teacher plan.\nName: ${user.name}\nContact: ${user.phoneNumber ?? user.email}\nCurrent Plan: ${planName}\nCurrency: ${currency}`;
+      : `Hello Emtyaz, I would like to upgrade my teacher plan.\nName: ${user.name}\nContact: ${user.phoneNumber ?? user.email}\nCurrent Plan: ${planName}\nCurrency: ${currency}`;
   const whatsappUrl = cleanPhone ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}` : null;
 
   return (

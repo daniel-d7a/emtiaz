@@ -58,7 +58,7 @@ export default function Privacy() {
           </div>
           <div className="flex flex-col gap-1.5">
             <h2 className="text-base font-bold sm:text-lg">
-              {isAr ? 'ضمانة امتياز الأساسية: خصوصية البيانات حق غير قابل للتفاوض' : 'Core Emtiaz Guarantee: Zero Selling of Personal Data'}
+              {isAr ? 'ضمانة امتياز الأساسية: خصوصية البيانات حق غير قابل للتفاوض' : 'Core Emtyaz Guarantee: Zero Selling of Personal Data'}
             </h2>
             <p className="text-sm leading-relaxed sm:text-base">
               {isAr
@@ -78,7 +78,7 @@ export default function Privacy() {
         <p className="text-sm leading-relaxed text-ink-soft sm:text-base">
           {isAr
             ? 'تلتزم منصة امتياز بأعلى معايير حماية البيانات والخصوصية المطبقة في سلطنة عُمان، وخصوصًا قانون حماية البيانات الشخصية الصادر بالمرسوم السلطاني رقم 6/2022، وقوانين حماية البيانات في جمهورية مصر العربية (القانون رقم 151 لسنة 2020). صُممت المنصة لتوفير بيئة تعليمية آمنة تصون سرية سجلات الطلبة والمعلمين وحقوقهم الرقمية.'
-            : 'Emtiaz operates in full compliance with data privacy regulations in the Sultanate of Oman (Personal Data Protection Law, Royal Decree 6/2022) and the Arab Republic of Egypt (Data Protection Law 151/2020). The platform is purposefully built to safeguard educational privacy and ensure digital rights protection.'}
+            : 'Emtyaz operates in full compliance with data privacy regulations in the Sultanate of Oman (Personal Data Protection Law, Royal Decree 6/2022) and the Arab Republic of Egypt (Data Protection Law 151/2020). The platform is purposefully built to safeguard educational privacy and ensure digital rights protection.'}
         </p>
       </Card>
 

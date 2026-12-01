@@ -103,7 +103,7 @@ export default function TeacherGroupEntryCodes({ groupId }: { groupId: string })
         <Empty text="لا توجد رموز دخول بعد." />
       ) : (
         codes.data.codes.map((code) => {
-          const joinUrl = `https://emtiaz.om/join/${codes.data.group.joinCode}?entry=${encodeURIComponent(code.code)}`;
+          const joinUrl = `https://emtyazapp.com/join/${codes.data.group.joinCode}?entry=${encodeURIComponent(code.code)}`;
           return (
             <Card key={code.id}>
               <View style={[s.row, { alignItems: 'flex-start' }]}>

@@ -85,7 +85,7 @@ export default function UpgradeGate() {
     const text =
       lang === 'ar'
         ? `مرحبًا امتياز، أود ترقية وتفعيل خطتي كمعلم إلى (${planName}) بسعر ${price}${discountNote}.\nاسم المعلم: ${session?.user?.name ?? ''}\nرقم الهاتف: ${session?.user?.phoneNumber ?? session?.user?.email ?? ''}`
-        : `Hello Emtiaz, I would like to upgrade and renew my teacher plan to (${planName}) for ${price}${discountNote}.\nTeacher Name: ${session?.user?.name ?? ''}\nContact: ${session?.user?.phoneNumber ?? session?.user?.email ?? ''}`;
+        : `Hello Emtyaz, I would like to upgrade and renew my teacher plan to (${planName}) for ${price}${discountNote}.\nTeacher Name: ${session?.user?.name ?? ''}\nContact: ${session?.user?.phoneNumber ?? session?.user?.email ?? ''}`;
 
     return cleanPhone ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}` : '#';
   };
