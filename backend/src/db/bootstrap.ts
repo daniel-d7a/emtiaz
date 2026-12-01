@@ -36,8 +36,8 @@ export async function bootstrapProduction() {
     .values({
       id: 'global',
       supportEmail: 'support@emtyazapp.com',
-      supportPhone: '+96890000000',
-      supportWhatsapp: '+96890000000',
+      supportPhone: '+201551937083',
+      supportWhatsapp: '+201551937083',
     })
     .onConflictDoNothing();
 

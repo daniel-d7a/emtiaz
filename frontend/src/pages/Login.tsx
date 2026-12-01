@@ -47,7 +47,7 @@ export default function Login() {
     queryFn: () => publicApi.support(),
     staleTime: 60_000,
   });
-  const rawSupportPhone = support?.supportWhatsapp || support?.whatsapp || '+96890000000';
+  const rawSupportPhone = support?.supportWhatsapp || support?.whatsapp || '+201551937083';
   const cleanSupportPhone = rawSupportPhone.replace(/\D/g, '');
   const forgotMessage = 'مرحباً، أود إعادة تعيين كلمة المرور لحسابي في منصة امتياز';
   const whatsappUrl = `https://wa.me/${cleanSupportPhone}?text=${encodeURIComponent(forgotMessage)}`;

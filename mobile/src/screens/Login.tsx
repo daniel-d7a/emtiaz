@@ -23,7 +23,7 @@ export function ReportProblemMobileBtn({ context, user }: { context: string; use
   });
 
   const openWhatsapp = () => {
-    const raw = support?.supportWhatsapp || support?.whatsapp || '+96890000000';
+    const raw = support?.supportWhatsapp || support?.whatsapp || '+201551937083';
     const digits = raw.replace(/\D/g, '');
     const lines = [
       'مرحباً إدارة منصة امتياز، أود الإبلاغ عن مشكلة أو إرسال ملاحظة:',

@@ -34,7 +34,7 @@ export function UpgradeModal() {
     setIsOpen(false);
   };
 
-  const supportWhatsapp = entitlements?.supportWhatsapp ?? '96890000000';
+  const supportWhatsapp = entitlements?.supportWhatsapp ?? '201551937083';
   const cleanPhone = (supportWhatsapp ?? '').replace(/\D/g, '');
 
   const formatStorage = (bytes: number | null) => {

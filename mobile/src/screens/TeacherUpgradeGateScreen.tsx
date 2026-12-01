@@ -42,7 +42,7 @@ export default function TeacherUpgradeGateScreen({ onLogout }: { onLogout: () =>
   const {
     activePlan,
     usage = { activeStudentCount: 0, usedStorageBytes: 0 },
-    supportWhatsapp = '96890000000',
+    supportWhatsapp = '201551937083',
     upgradeOptions = [],
     customPlanPrompt = null,
   } = entitlements ?? {};

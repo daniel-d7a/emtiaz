@@ -26,7 +26,7 @@ export function ReportProblemButton({
     staleTime: 60_000,
   });
 
-  const rawPhone = support?.supportWhatsapp || support?.whatsapp || '+96890000000';
+  const rawPhone = support?.supportWhatsapp || support?.whatsapp || '+201551937083';
   const digits = rawPhone.replace(/\D/g, '');
   const path = typeof window !== 'undefined' ? window.location.pathname : '/';
   const title = typeof document !== 'undefined' ? document.title : '';

@@ -114,8 +114,8 @@ export async function seedPlans(database: any) {
     .values({
       id: 'global',
       supportEmail: 'support@emtyazapp.com',
-      supportPhone: '+96890000000',
-      supportWhatsapp: '+96890000000',
+      supportPhone: '+201551937083',
+      supportWhatsapp: '+201551937083',
       yearlyPlanDiscountEnabled: false,
       referralPlanSlug: 'early-bird',
       referralGiftDays: 7,
@@ -123,7 +123,7 @@ export async function seedPlans(database: any) {
     .onConflictDoUpdate({
       target: notificationSettings.id,
       set: {
-        supportWhatsapp: '+96890000000',
+        supportWhatsapp: '+201551937083',
         yearlyPlanDiscountEnabled: false,
         referralPlanSlug: 'early-bird',
         referralGiftDays: 7,

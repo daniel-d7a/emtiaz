@@ -52,7 +52,7 @@ export default function UpgradeGate() {
       activePlan: { maxStudents: 10, maxStorageBytes: 1073741824 },
       usage: { activeStudentCount: 0, usedStorageBytes: 0 },
       currency: 'OMR',
-      supportWhatsapp: '96890000000',
+      supportWhatsapp: '201551937083',
       upgradeOptions: [],
       customPlanPrompt: null,
     };
