@@ -240,6 +240,10 @@ export class PublicController {
       `${base}/guides/parent-student-tracking`,
       `${base}/guides/google-classroom-alternative-oman`,
       `${base}/guides/lesson-booking-private-tutor`,
+      `${base}/guides/egypt-teachers-platform`,
+      `${base}/guides/thanaweya-amma-platform`,
+      `${base}/guides/tutoring-center-management-egypt`,
+      `${base}/guides/google-classroom-alternative-egypt`,
       ...teachers
         .filter((t): t is { slug: string } => !!t.slug)
         .map((t) => `${base}/t/${encodeURIComponent(t.slug)}`),
