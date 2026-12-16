@@ -84,6 +84,7 @@ export function isSeoRoutePath(pathname) {
     pathname === '/landing/index.html' ||
     pathname === '/landing/teachers.html' ||
     pathname.startsWith('/t/') ||
+    pathname.startsWith('/c/') ||
     pathname.startsWith('/guides/')
   );
 }
@@ -106,6 +107,14 @@ export async function fetchSeoPayload(pathname, apiOrigin) {
     if (teacherMatch) {
       const r = await fetch(
         `${apiOrigin}/api/public/teachers/${encodeURIComponent(teacherMatch[1])}`,
+        { headers: { Accept: 'application/json' } },
+      );
+      return r.ok ? await r.json() : null;
+    }
+    const certMatch = pathname.match(/^\/c\/([^/]+)\/?$/);
+    if (certMatch) {
+      const r = await fetch(
+        `${apiOrigin}/api/public/certificates/${encodeURIComponent(certMatch[1])}`,
         { headers: { Accept: 'application/json' } },
       );
       return r.ok ? await r.json() : null;
@@ -298,6 +307,59 @@ export function buildSeoData(pathname, apiData) {
     return { title, description, canonical, jsonLd, rootHtml };
   }
 
+  const certMatch = pathname.match(/^\/c\/([^/]+)\/?$/);
+  if (certMatch) {
+    const code = apiData?.verificationCode || certMatch[1];
+    const encodedCode = encodeURIComponent(code);
+    const certCanonical = `${SITE_ORIGIN}/c/${encodedCode}`;
+    const ogImage = `${SITE_ORIGIN}/api/public/certificates/${encodedCode}/og.png`;
+
+    if (apiData?.studentName) {
+      const isRevoked = apiData.status === 'revoked';
+      const title = isRevoked
+        ? `شهادة ملغاة: ${apiData.studentName} — ${apiData.courseTitle} | امتياز`
+        : `شهادة إتمام: ${apiData.studentName} — ${apiData.courseTitle} | امتياز`;
+      const scoreSuffix = apiData.scoreSummary ? ` (${apiData.scoreSummary})` : '';
+      const description = isRevoked
+        ? `تم إلغاء هذه الشهادة (${code}) الصادرة في مقرر «${apiData.courseTitle}» بإشراف ${apiData.teacherName}.`
+        : `شهادة إتمام موثّقة للطالب ${apiData.studentName} في مقرر «${apiData.courseTitle}» بإشراف ${apiData.teacherName}${scoreSuffix} — رمز التحقق: ${code}`;
+      const jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'WebPage',
+        name: title,
+        description,
+        url: certCanonical,
+      };
+      const statusLabel = isRevoked ? 'ملغاة' : 'صالحة وموثّقة';
+      const rootHtml = `<main style="padding:24px;max-width:860px;margin:0 auto"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p><p><strong>الحالة:</strong> ${escapeHtml(statusLabel)} · <strong>رمز التحقق:</strong> ${escapeHtml(code)}</p></main>`;
+      return {
+        title,
+        description,
+        canonical: certCanonical,
+        ogImage,
+        ogImageWidth: '1200',
+        ogImageHeight: '630',
+        twitterCard: 'summary_large_image',
+        jsonLd,
+        rootHtml,
+      };
+    }
+
+    const title = `التحقق من الشهادة (${code}) — امتياز`;
+    const description = 'تحقق من صحة الشهادات التعليمية الصادرة عبر منصة امتياز.';
+    return {
+      title,
+      description,
+      canonical: certCanonical,
+      ogImage,
+      ogImageWidth: '1200',
+      ogImageHeight: '630',
+      twitterCard: 'summary_large_image',
+      jsonLd: null,
+      rootHtml: null,
+    };
+  }
+
   return null;
 }
 
@@ -343,6 +405,45 @@ export function applySeoRewriter(assetResponse, seo) {
         el.setAttribute('href', seo.canonical);
       },
     });
+
+  if (seo.ogImage) {
+    rewriter = rewriter
+      .on('meta[property="og:image"]', {
+        element(el) {
+          el.setAttribute('content', seo.ogImage);
+        },
+      })
+      .on('meta[name="twitter:image"]', {
+        element(el) {
+          el.setAttribute('content', seo.ogImage);
+        },
+      });
+  }
+
+  if (seo.twitterCard) {
+    rewriter = rewriter.on('meta[name="twitter:card"]', {
+      element(el) {
+        el.setAttribute('content', seo.twitterCard);
+      },
+    });
+  }
+
+  if (seo.ogImageWidth || seo.ogImageHeight) {
+    rewriter = rewriter.on('head', {
+      element(el) {
+        if (seo.ogImageWidth) {
+          el.append(`<meta property="og:image:width" content="${escapeHtml(seo.ogImageWidth)}" />`, {
+            html: true,
+          });
+        }
+        if (seo.ogImageHeight) {
+          el.append(`<meta property="og:image:height" content="${escapeHtml(seo.ogImageHeight)}" />`, {
+            html: true,
+          });
+        }
+      },
+    });
+  }
 
   if (seo.jsonLd) {
     rewriter = rewriter.on('head', {

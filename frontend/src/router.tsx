@@ -26,7 +26,7 @@ function activateDemoAndRedirect(
   throw redirect({ to });
 }
 
-const GROUP_TABS: GroupTab[] = ['pacing', 'live-sessions', 'attendance', 'gradebook', 'roster', 'stats', 'entry-codes', 'settings'];
+const GROUP_TABS: GroupTab[] = ['pacing', 'live-sessions', 'attendance', 'gradebook', 'roster', 'certificates', 'stats', 'entry-codes', 'settings'];
 
 const validateAuthSearch = (s: Record<string, unknown>): { join?: string; entry?: string } => ({
   join: typeof s.join === 'string' ? s.join : undefined,
@@ -167,6 +167,13 @@ const studentMyCoursesRoute = createRoute({
   path: '/student/my-courses',
   beforeLoad: () => requireRole('STUDENT'),
   component: lazyRouteComponent(() => import('./pages/student/MyCourses')),
+});
+
+const studentCertificatesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/student/certificates',
+  beforeLoad: () => requireRole('STUDENT'),
+  component: lazyRouteComponent(() => import('./features/certificates/StudentCertificatesPage')),
 });
 
 const studentLessonRoute = createRoute({
@@ -343,6 +350,12 @@ const publicCoursesRoute = createRoute({
   component: lazyRouteComponent(() => import('./pages/public/Courses')),
 });
 
+const publicCertificateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/c/$code',
+  component: lazyRouteComponent(() => import('./features/certificates/PublicCertificatePage')),
+});
+
 const demoIndexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/demo',
@@ -407,6 +420,7 @@ const routeTree = rootRoute.addChildren([
   studentGroupRoute,
   studentCoursesRoute,
   studentMyCoursesRoute,
+  studentCertificatesRoute,
   studentLessonRoute,
   studentQuizRoute,
   teacherDashboardRoute,
@@ -430,6 +444,7 @@ const routeTree = rootRoute.addChildren([
   teacherLandingRoute,
   publicCourseRoute,
   publicCoursesRoute,
+  publicCertificateRoute,
   demoIndexRoute,
   demoTeacherRoute,
   demoStudentRoute,

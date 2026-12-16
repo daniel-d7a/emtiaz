@@ -4,6 +4,7 @@ import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
+  Award,
   BarChart3,
   BookMarked, BookOpen, Globe, GraduationCap, HeartHandshake, Home, LayoutDashboard, LogOut,
   ScrollText, Settings, UserRound, Users,
@@ -23,6 +24,7 @@ type NavTarget =
   | '/student/dashboard'
   | '/student/my-courses'
   | '/student/courses'
+  | '/student/certificates'
   | '/teacher/dashboard'
   | '/teacher/question-bank'
   | '/parent/children'
@@ -57,6 +59,7 @@ const ROLE_NAV: Record<SessionUser['role'], NavItem[]> = {
     { to: '/student/dashboard', label: 'home', icon: Home },
     { to: '/student/my-courses', label: 'myCourses', icon: BookOpen },
     { to: '/student/courses', label: 'browseCourses', icon: BookOpen },
+    { to: '/student/certificates', label: 'certificates', icon: Award },
   ],
   TEACHER: [
     { to: '/teacher/dashboard', label: 'myWorkspace', icon: LayoutDashboard },

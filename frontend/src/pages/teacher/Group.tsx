@@ -15,6 +15,7 @@ import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorBox, IconB
 import { toCsv } from '../../lib/csv';
 import { HomeworkPacingSection, HomeworkSubmissionsDialog } from './HomeworkGrading';
 import { TeacherLiveSessionsTab } from '../../features/live-sessions';
+import { TeacherCertificatesTab } from '../../features/certificates';
 import type {
   Group,
   GroupEntryCode,
@@ -27,8 +28,8 @@ import type {
   TeacherRoster as Roster,
 } from '../../../../shared/api';
 
-export type GroupTab = 'pacing' | 'live-sessions' | 'attendance' | 'gradebook' | 'roster' | 'stats' | 'entry-codes' | 'settings';
-const GROUP_TABS: GroupTab[] = ['pacing', 'live-sessions', 'attendance', 'gradebook', 'roster', 'stats', 'entry-codes', 'settings'];
+export type GroupTab = 'pacing' | 'live-sessions' | 'attendance' | 'gradebook' | 'roster' | 'certificates' | 'stats' | 'entry-codes' | 'settings';
+const GROUP_TABS: GroupTab[] = ['pacing', 'live-sessions', 'attendance', 'gradebook', 'roster', 'certificates', 'stats', 'entry-codes', 'settings'];
 
 export default function TeacherGroup() {
   const { groupId } = useParams({ from: '/teacher/groups/$groupId' });
@@ -69,11 +70,13 @@ export default function TeacherGroup() {
                     ? t('gradebook')
                     : key === 'roster'
                       ? t('roster')
-                      : key === 'stats'
-                        ? t('stats')
-                        : key === 'entry-codes'
-                          ? t('entryCodes')
-                          : t('settings')}
+                      : key === 'certificates'
+                        ? t('certificates')
+                        : key === 'stats'
+                          ? t('stats')
+                          : key === 'entry-codes'
+                            ? t('entryCodes')
+                            : t('settings')}
           </button>
         ))}
       </div>
@@ -83,6 +86,7 @@ export default function TeacherGroup() {
         {tab === 'attendance' && <AttendanceTab groupId={groupId} />}
         {tab === 'gradebook' && <GradebookTab groupId={groupId} />}
         {tab === 'roster' && <RosterTab groupId={groupId} />}
+        {tab === 'certificates' && <TeacherCertificatesTab groupId={groupId} />}
         {tab === 'stats' && <StatsTab groupId={groupId} />}
         {tab === 'entry-codes' && <EntryCodesTab groupId={groupId} />}
         {tab === 'settings' && <SettingsTab groupId={groupId} />}

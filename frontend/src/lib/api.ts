@@ -95,6 +95,11 @@ import type {
   StartQuizResponse,
   TeacherQuiz,
   TeacherQuizQuestion,
+  CertificateStatus,
+  CertificateDto,
+  IssueCertificatesDto,
+  RevokeCertificateDto,
+  PublicCertificateDto,
 } from '../../../shared/api';
 import { normalizePhone } from './phone';
 import { localizeError } from './errors';
@@ -218,6 +223,11 @@ export type {
   StartQuizResponse,
   TeacherQuiz,
   TeacherQuizQuestion,
+  CertificateStatus,
+  CertificateDto,
+  IssueCertificatesDto,
+  RevokeCertificateDto,
+  PublicCertificateDto,
 } from '../../../shared/api';
 
 const BASE = import.meta.env.VITE_API_URL ?? '';
@@ -482,6 +492,26 @@ export const liveSessionsApi = {
     api<JoinLiveSessionResponse>(`/api/student/live-sessions/${sessionId}/join`, {
       method: 'POST',
     }),
+};
+
+export const certificatesApi = {
+  listGroupCertificates: (groupId: string) =>
+    api<CertificateDto[]>(`/api/teacher/groups/${groupId}/certificates`),
+  issueCertificates: (groupId: string, dto: IssueCertificatesDto) =>
+    api<CertificateDto[]>(`/api/teacher/groups/${groupId}/certificates`, {
+      method: 'POST',
+      body: dto,
+    }),
+  revokeCertificate: (id: string, dto: RevokeCertificateDto = {}) =>
+    api<CertificateDto>(`/api/teacher/certificates/${id}/revoke`, {
+      method: 'PATCH',
+      body: dto,
+    }),
+  listMyCertificates: () => api<CertificateDto[]>('/api/student/certificates'),
+  verifyPublic: (code: string) =>
+    api<PublicCertificateDto>(
+      `/api/public/certificates/${encodeURIComponent(code.trim().toUpperCase())}`,
+    ),
 };
 
 export const onboardingApi = {

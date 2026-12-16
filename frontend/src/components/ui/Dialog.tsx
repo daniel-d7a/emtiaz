@@ -110,7 +110,7 @@ export function Sheet({
 }
 
 export function ConfirmDialog({
-  open, onOpenChange, title, description, confirmLabel, cancelLabel, destructive, onConfirm,
+  open, onOpenChange, title, description, confirmLabel, cancelLabel, destructive, confirmDisabled, children, onConfirm,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -119,6 +119,8 @@ export function ConfirmDialog({
   confirmLabel: string;
   cancelLabel: string;
   destructive?: boolean;
+  confirmDisabled?: boolean;
+  children?: ReactNode;
   onConfirm: () => void;
 }) {
   return (
@@ -132,6 +134,7 @@ export function ConfirmDialog({
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{cancelLabel}</Button>
           <Button
             variant={destructive ? 'danger' : 'primary'}
+            disabled={confirmDisabled}
             onClick={() => {
               onOpenChange(false);
               onConfirm();
@@ -141,6 +144,8 @@ export function ConfirmDialog({
           </Button>
         </>
       }
-    />
+    >
+      {children}
+    </Dialog>
   );
 }

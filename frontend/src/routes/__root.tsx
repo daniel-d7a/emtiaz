@@ -6,7 +6,7 @@ import { DemoBanner } from '../demo/DemoBanner';
 import { useLang } from '../lib/i18n';
 import { useSession } from '../lib/session';
 
-const PUBLIC_ROUTE = /^\/($|login|register|join|t|demo|privacy|terms|admin\/login|claim-account)(\/|$)/;
+const PUBLIC_ROUTE = /^\/($|login|register|join|t|c|demo|privacy|terms|admin\/login|claim-account)(\/|$)/;
 
 function RootLayout() {
   const { lang } = useLang();

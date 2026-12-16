@@ -1355,6 +1355,109 @@ const dict = {
   },
   startNewAttempt: { ar: 'بدء محاولة جديدة', en: 'Start new attempt' },
   resumeAttempt: { ar: 'متابعة المحاولة الحالية', en: 'Resume active attempt' },
+
+  // Certificates
+  certificates: { ar: 'الشهادات', en: 'Certificates' },
+  myCertificates: { ar: 'شهاداتي', en: 'My Certificates' },
+  issueCertificates: { ar: 'إصدار شهادات', en: 'Issue Certificates' },
+  issueSelectedCertificates: { ar: 'إصدار الشهادات المحددة', en: 'Issue Selected' },
+  selectStudentsForCertificate: { ar: 'اختر الطلبة المسجّلين', en: 'Select Enrolled Students' },
+  selectAllStudents: { ar: 'تحديد الكل', en: 'Select All' },
+  deselectAllStudents: { ar: 'إلغاء التحديد', en: 'Deselect All' },
+  selectedStudentsCount: { ar: 'المختارون: {count}', en: 'Selected: {count}' },
+  certificatesNoCompletionLockHint: {
+    ar: 'يمكنك إصدار الشهادة لأي طالب مسجّل في المجموعة دون اشتراط إتمام ١٠٠٪ من الدروس.',
+    en: 'You can issue a certificate to any enrolled student without requiring 100% lesson completion.',
+  },
+  certificateScoreSummaryLabel: {
+    ar: 'ملخص التقدير أو النتيجة (اختياري)',
+    en: 'Score / Grade Summary (Optional)',
+  },
+  certificateScoreSummaryPlaceholder: {
+    ar: 'اتركه فارغاً للحساب التلقائي من الاختبارات، أو اكتب مثلاً: ممتاز — 95%',
+    en: 'Leave blank to auto-calculate from quizzes, or enter e.g. Excellent — 95%',
+  },
+  certificateScoreSummaryHint: {
+    ar: 'إذا تُرك فارغاً، تُحسب النسبة تلقائياً من أفضل محاولات الطالب في اختبارات المجموعة.',
+    en: 'If left blank, percentage is calculated automatically from the student’s best quiz attempts in this group.',
+  },
+  certificatesIssuedSuccess: {
+    ar: 'تم إصدار {count} شهادة بنجاح',
+    en: 'Issued {count} certificate(s) successfully',
+  },
+  certificateRevokeTitle: { ar: 'إلغاء الشهادة', en: 'Revoke Certificate' },
+  certificateRevokeConfirm: {
+    ar: 'سيتم وسم هذه الشهادة كملغاة في صفحة التحقق العامة. يمكنك إضافة سبب اختياري للإلغاء.',
+    en: 'This certificate will be marked as revoked on the public verification page. You may add an optional reason.',
+  },
+  certificateRevokeReasonLabel: { ar: 'سبب الإلغاء (اختياري)', en: 'Revocation Reason (Optional)' },
+  certificateRevokeReasonPlaceholder: {
+    ar: 'مثال: خطأ في البيانات أو عدم استيفاء المتطلبات',
+    en: 'e.g. Data entry error or requirements not met',
+  },
+  certificateRevokeAction: { ar: 'تأكيد الإلغاء', en: 'Confirm Revoke' },
+  revokeCertificate: { ar: 'إلغاء الشهادة', en: 'Revoke' },
+  certificateRevokedSuccess: { ar: 'تم إلغاء الشهادة', en: 'Certificate revoked' },
+  certificateStatusValid: { ar: 'صالحة وموثّقة', en: 'Valid & Verified' },
+  certificateStatusRevoked: { ar: 'ملغاة', en: 'Revoked' },
+  certificateVerificationCode: { ar: 'رمز التحقق', en: 'Verification Code' },
+  certificateCopyVerificationLink: { ar: 'نسخ رابط التحقق', en: 'Copy Verification Link' },
+  certificateViewPublicPage: { ar: 'صفحة التحقق', en: 'Verification Page' },
+  certificatePrintSavePdf: { ar: 'طباعة / حفظ PDF', en: 'Print / Save PDF' },
+  certificateHeading: { ar: 'شهادة إتمام', en: 'Certificate of Completion' },
+  certificatePresentedTo: {
+    ar: 'تشهد منصة امتياز بأنّ الطالب / الطالبة',
+    en: 'This is to certify that',
+  },
+  certificateForCompleting: {
+    ar: 'قد أتمّ بنجاح متطلبات مقرر',
+    en: 'has successfully completed the course',
+  },
+  certificateGroupLabel: { ar: 'المجموعة', en: 'Group' },
+  certificateIssuedBy: { ar: 'المعلّم المُصدر', en: 'Issued by' },
+  certificateIssuedAt: { ar: 'تاريخ الإصدار', en: 'Issue Date' },
+  certificateScoreSummary: { ar: 'التقدير / النتيجة', en: 'Score Summary' },
+  certificateRevokedAt: { ar: 'تاريخ الإلغاء', en: 'Revoked On' },
+  certificateRevokedReason: { ar: 'سبب الإلغاء', en: 'Revocation Reason' },
+  certificateScanToVerify: {
+    ar: 'امسح الرمز للتحقق المباشر من صحة الشهادة',
+    en: 'Scan QR code to verify certificate authenticity',
+  },
+  noGroupCertificatesTitle: {
+    ar: 'لا توجد شهادات مُصدرة بعد',
+    en: 'No certificates issued yet',
+  },
+  noGroupCertificatesHint: {
+    ar: 'أصدر شهادة لطالب واحد أو لمجموعة من الطلبة المسجّلين في هذه المجموعة.',
+    en: 'Issue a certificate to one or multiple enrolled students in this group.',
+  },
+  noEnrolledStudentsForCerts: {
+    ar: 'لا يوجد طلبة مسجّلون في هذه المجموعة حالياً.',
+    en: 'There are no enrolled students in this group yet.',
+  },
+  noStudentCertificatesTitle: { ar: 'لا توجد شهادات بعد', en: 'No certificates yet' },
+  noStudentCertificatesHint: {
+    ar: 'ستظهر هنا شهاداتك فور إصدارها من معلميك، ويمكنك طباعتها أو مشاركة رابط التحقق.',
+    en: 'Your certificates will appear here once issued by your teachers, ready to print or share.',
+  },
+  certificateVerifiedValidHint: {
+    ar: 'هذه الشهادة صادرة وموثّقة عبر منصة امتياز التعليمية.',
+    en: 'This certificate is officially issued and verified on Emtyaz.',
+  },
+  certificateVerifiedRevokedHint: {
+    ar: 'تم إلغاء هذه الشهادة من قِبل الجهة المُصدرة ولا تُعدّ سارية.',
+    en: 'This certificate has been revoked by the issuer and is no longer valid.',
+  },
+  certificateNotFoundTitle: { ar: 'الشهادة غير موجودة', en: 'Certificate Not Found' },
+  certificateNotFoundHint: {
+    ar: 'لم نتمكن من العثور على شهادة برمز التحقق هذا. تأكد من صحة الرمز أو الرابط.',
+    en: 'We could not find a certificate with this verification code. Please check the code or link.',
+  },
+  searchStudents: { ar: 'ابحث باسم الطالب أو رقم الهاتف...', en: 'Search by student name or phone...' },
+  atLeastOneStudentRequired: {
+    ar: 'اختر طالباً واحداً على الأقل لإصدار الشهادة',
+    en: 'Select at least one student to issue a certificate',
+  },
 } as const;
 
 export type Key = keyof typeof dict;

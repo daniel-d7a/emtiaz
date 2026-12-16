@@ -287,6 +287,32 @@ const EXACT_MESSAGES: Record<string, { ar: string; en: string }> = {
     en: 'Invalid quiz attempt session',
   },
 
+  // Certificates
+  'certificate not found': {
+    ar: 'الشهادة غير موجودة',
+    en: 'Certificate not found',
+  },
+  'not your certificate': {
+    ar: 'ليست لديك صلاحية تعديل هذه الشهادة',
+    en: 'You do not own this certificate',
+  },
+  'at least one studentid is required': {
+    ar: 'يرجى اختيار طالب واحد على الأقل',
+    en: 'Please select at least one student',
+  },
+  'one or more students are not enrolled in this group': {
+    ar: 'بعض الطلبة المختارين غير مسجلين في هذه المجموعة',
+    en: 'One or more selected students are not enrolled in this group',
+  },
+  'group not found': {
+    ar: 'المجموعة غير موجودة',
+    en: 'Group not found',
+  },
+  'not your group': {
+    ar: 'ليس لديك صلاحية الوصول إلى هذه المجموعة',
+    en: 'You do not own this group',
+  },
+
   // Network & generic
   'failed to fetch': {
     ar: 'تعذر الاتصال بالخادم، تحقق من الإنترنت وحاول مجدداً',
