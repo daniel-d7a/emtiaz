@@ -58,6 +58,7 @@
           <p class="lead" data-t="p">تحكم كامل في وتيرة التعلم، واجبات واختبارات ذاتية التصحيح، وتواصل مباشر مع أولياء الأمور بسهولة.</p>
           <div class="cta">
             <a class="btn btn-primary btn-lg" id="cta-hero" href="/register/teacher" data-t="cta_hero">أنشئ حساب معلم مجانًا</a>
+            <a class="btn btn-outline btn-lg" id="cta-demo" href="/demo/teacher" data-t="cta_demo">جرّب المنصة مجاناً (عرض تجريبي)</a>
             <a class="btn btn-outline btn-lg" href="#tools" data-t="cta_tools">تعرّف على الأدوات</a>
           </div>
           <p class="cta-note" data-t="note">مجاني خلال فترة الإطلاق · إعداد في دقائق</p>
@@ -124,6 +125,7 @@
         <p class="lead" style="margin:0 auto 22px" data-t="final_p">أنشئ حسابًا مجانيًا، وابدأ بمجموعة واحدة. لا التزام، ولا إعداد معقد.</p>
         <div class="cta" style="justify-content:center">
           <a class="btn btn-primary btn-lg" id="cta-final" href="/register/teacher" data-t="cta_final">أنشئ حساب معلم</a>
+          <a class="btn btn-outline btn-lg" id="cta-demo-final" href="/demo/teacher" data-t="cta_demo">جرّب المنصة مجاناً (عرض تجريبي)</a>
           <a class="btn btn-outline btn-lg" href="#pricing" data-t="cta_pricing">شاهد الأسعار</a>
         </div>
       </div>
@@ -151,7 +153,9 @@
     document.getElementById('cta-login').href = APP_URL + '/login';
     document.getElementById('cta-register').href = APP_URL + '/register/teacher';
     document.getElementById('cta-hero').href = APP_URL + '/register/teacher';
+    document.getElementById('cta-demo').href = APP_URL + '/demo/teacher';
     document.getElementById('cta-final').href = APP_URL + '/register/teacher';
+    document.getElementById('cta-demo-final').href = APP_URL + '/demo/teacher';
 
     const icons = {
       unlock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>',
@@ -186,6 +190,7 @@
       h1: { ar: 'المنصة التعليمية المصممة <em>لراحتك</em> وتميز طلابك.', en: 'The learning platform built for your <em>peace of mind</em> and student success.' },
       p: { ar: 'تحكم كامل في وتيرة التعلم، واجبات واختبارات ذاتية التصحيح، وتواصل مباشر مع أولياء الأمور بسهولة.', en: 'Full control over learning pace, auto-graded quizzes and homework, and effortless direct communication with parents.' },
       cta_hero: { ar: 'أنشئ حساب معلم مجانًا', en: 'Create a free teacher account' },
+      cta_demo: { ar: 'جرّب المنصة مجاناً (عرض تجريبي)', en: 'Try free interactive demo' },
       cta_tools: { ar: 'تعرّف على الأدوات', en: 'See the tools' },
       note: { ar: 'مجاني خلال فترة الإطلاق · إعداد في دقائق', en: 'Free during launch · set up in minutes' },
       mock_title: { ar: 'سجل درجات · الفيزياء', en: 'Gradebook · Physics' },
