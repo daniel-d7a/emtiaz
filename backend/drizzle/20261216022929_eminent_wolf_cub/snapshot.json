@@ -1,0 +1,355 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "416db4ec-72d3-4424-b151-9c02ffd416fc",
+  "prevIds": [
+    "ea13ba20-abbe-4a74-8bd8-2a946de9113e"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "teacher_claim_tokens"
+      ],
+      "writes": [
+        "s|tbl|public.teacher_claim_tokens",
+        "n|tbl|public.teacher_claim_tokens",
+        "e|tbl|public.teacher_claim_tokens",
+        "n|rel|public.teacher_claim_tokens",
+        "n|type|public.teacher_claim_tokens",
+        "n|rel|public.teacher_claim_tokens_pkey",
+        "n|rel|public.teacher_claim_tokens_token_hash_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "teacher_claim_tokens",
+        "teacher_claim_tokens_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.teacher_claim_tokens_user_idx",
+        "n|idx|public.teacher_claim_tokens_user_idx",
+        "e|idx|public.teacher_claim_tokens_user_idx",
+        "n|rel|public.teacher_claim_tokens_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.teacher_claim_tokens",
+        "n|sch|public",
+        "n|col|public.teacher_claim_tokens.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "teacher_claim_tokens",
+        "teacher_claim_tokens_expires_idx"
+      ],
+      "writes": [
+        "s|idx|public.teacher_claim_tokens_expires_idx",
+        "n|idx|public.teacher_claim_tokens_expires_idx",
+        "e|idx|public.teacher_claim_tokens_expires_idx",
+        "n|rel|public.teacher_claim_tokens_expires_idx"
+      ],
+      "reads": [
+        "n|tbl|public.teacher_claim_tokens",
+        "n|sch|public",
+        "n|col|public.teacher_claim_tokens.expires_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "teacher_claim_tokens"
+      ],
+      "writes": [
+        "s|fk|public.teacher_claim_tokens.teacher_claim_tokens_user_id_user_id_fkey",
+        "n|fk|public.teacher_claim_tokens.teacher_claim_tokens_user_id_user_id_fkey",
+        "e|fk|public.teacher_claim_tokens.teacher_claim_tokens_user_id_user_id_fkey",
+        "n|con|public.teacher_claim_tokens.teacher_claim_tokens_user_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.teacher_claim_tokens",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.teacher_claim_tokens.user_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "teacher_claim_tokens"
+      ],
+      "writes": [
+        "s|fk|public.teacher_claim_tokens.teacher_claim_tokens_created_by_admin_id_user_id_fkey",
+        "n|fk|public.teacher_claim_tokens.teacher_claim_tokens_created_by_admin_id_user_id_fkey",
+        "e|fk|public.teacher_claim_tokens.teacher_claim_tokens_created_by_admin_id_user_id_fkey",
+        "n|con|public.teacher_claim_tokens.teacher_claim_tokens_created_by_admin_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.teacher_claim_tokens",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.teacher_claim_tokens.created_by_admin_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "teacher_claim_tokens",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_claim_tokens",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_claim_tokens",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_claim_tokens",
+        "name": "token_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_claim_tokens",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_claim_tokens",
+        "name": "used_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_claim_tokens",
+        "name": "created_by_admin_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_claim_tokens",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_claim_tokens",
+        "name": "teacher_claim_tokens_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_claim_tokens",
+        "name": "teacher_claim_tokens_expires_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_claim_tokens",
+        "name": "teacher_claim_tokens_user_id_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_claim_tokens",
+        "name": "teacher_claim_tokens_created_by_admin_id_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "created_by_admin_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_claim_tokens",
+        "name": "teacher_claim_tokens_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_claim_tokens",
+        "name": "teacher_claim_tokens_token_hash_key",
+        "nameExplicit": false,
+        "columns": [
+          "token_hash"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}
