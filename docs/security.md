@@ -55,7 +55,7 @@ the checklist to keep in mind when adding endpoints or screens.
   email or phone number within `LOGIN_LOCKOUT_WINDOW_MS` (default 15 min), sign-in
   returns `429` with `Retry-After` for `LOGIN_LOCKOUT_MS` (default 15 min). A
   successful sign-in clears the counter.
-- IP limits: 300 requests/min globally per IP (with stricter route limits: 10/min on `POST /api/onboarding/claim-account`, 20/min on `POST /api/onboarding/check-availability`, and 60/min on `GET /api/public/courses`); Better Auth adds 100/min overall
+- IP limits: 300 requests/min globally per IP (with stricter route limits: 10/min on `POST /api/onboarding/claim-account`, 20/min on `POST /api/onboarding/check-availability`, and 60/min on `GET /api/public/courses`, `GET /api/public/certificates/:code`, and `GET /api/public/certificates/:code/og.png`); Better Auth adds 100/min overall
   and 10/min on sign-in/sign-up email and phone sign-in.
 - With `REDIS_URL` set, throttle counters and lockout state are shared atomically across
   API replicas via Lua `EVAL` in `RedisModule`; otherwise they are per-process. See
@@ -118,7 +118,9 @@ or parent ownership rights. Anonymous attempts to access `/admin/*` route guards
 | Upload own avatar | yes | yes | yes | yes |
 | Upload own banner | no | yes | no | no |
 | Read own inbox / mark read | yes | yes | yes | yes |
-| Public course catalogue/teacher page/course, avatar/banner, sitemap, robots | public | public | public | public |
+| Issue/list/revoke certificates for own group | no | owner | no | no |
+| Read own certificates | no | no | own | no |
+| Public course catalogue/teacher page/course, avatar/banner, certificate verification/OG image, sitemap, robots | public | public | public | public |
 
 \* Admin endpoints manage courses/groups only for moderation (soft-delete and
 restore); editing course content still belongs to the owning teacher. Admin can
@@ -201,6 +203,16 @@ name into the taxonomy; editing or deleting taxonomy entries stays admin-only.
   attendance and delivered reports are returned only for linked students.
 - Student progress is computed from visible, unlocked lessons only, so locking
   or hiding a lesson cannot produce progress above 100%.
+- Certificates (`certificates`) require group/course ownership for teacher list/issue
+  actions and `teacher_id === req.user.id` for revocation. Issuance requires
+  every target student to be a non-deleted `STUDENT` enrolled in the target
+  group (with no hard 100% completion gate) and records immutable snapshots
+  (`student_name`, `teacher_name`, `course_title`, `group_name`,
+  `score_summary`, `issued_at`) with `ON DELETE SET NULL` on `group_id` and
+  `course_id`. Students can read only their own certificates; public
+  verification (`GET /api/public/certificates/:code` and `.../og.png`) is
+  rate-limited to 60/min per IP and exposes only public verification status
+  and snapshots (no internal IDs or contact PII).
 
 ## Storage
 

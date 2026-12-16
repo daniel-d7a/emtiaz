@@ -1760,4 +1760,52 @@ export interface StartQuizResponse {
   maxAttempts: number | null;
 }
 
+// ==========================================
+// CERTIFICATES & PUBLIC VERIFICATION
+// ==========================================
+
+export type CertificateStatus = 'valid' | 'revoked';
+
+export interface CertificateDto {
+  id: string;
+  verificationCode: string;
+  teacherId: string;
+  studentId: string;
+  groupId: string | null;
+  courseId: string | null;
+  studentName: string;
+  teacherName: string;
+  courseTitle: string;
+  groupName: string;
+  scoreSummary: string | null;
+  status: CertificateStatus;
+  issuedAt: string;
+  revokedAt: string | null;
+  revokedReason: string | null;
+  createdAt: string;
+}
+
+export interface IssueCertificatesDto {
+  studentId?: string;
+  studentIds?: string[];
+  scoreSummary?: string | null;
+}
+
+export interface RevokeCertificateDto {
+  revokedReason?: string | null;
+}
+
+export interface PublicCertificateDto {
+  verificationCode: string;
+  status: CertificateStatus;
+  studentName: string;
+  teacherName: string;
+  courseTitle: string;
+  groupName: string;
+  scoreSummary: string | null;
+  issuedAt: string;
+  revokedAt: string | null;
+  revokedReason: string | null;
+}
+
 

@@ -1072,3 +1072,40 @@ export const teacherClaimTokens = pgTable(
 
 export type TeacherClaimToken = typeof teacherClaimTokens.$inferSelect;
 export type NewTeacherClaimToken = typeof teacherClaimTokens.$inferInsert;
+
+// ==========================================
+// 11. CERTIFICATES
+// ==========================================
+export const certificates = pgTable(
+  'certificates',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    verificationCode: text('verification_code').notNull(),
+    teacherId: text('teacher_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    studentId: text('student_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    groupId: uuid('group_id').references(() => groups.id, { onDelete: 'set null' }),
+    courseId: uuid('course_id').references(() => courses.id, { onDelete: 'set null' }),
+    studentName: text('student_name').notNull(),
+    teacherName: text('teacher_name').notNull(),
+    courseTitle: text('course_title').notNull(),
+    groupName: text('group_name').notNull(),
+    scoreSummary: text('score_summary'),
+    issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedReason: text('revoked_reason'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('certificates_verification_code_idx').on(t.verificationCode),
+    index('certificates_teacher_idx').on(t.teacherId),
+    index('certificates_student_idx').on(t.studentId),
+    index('certificates_group_idx').on(t.groupId),
+  ],
+);
+
+export type Certificate = typeof certificates.$inferSelect;
+export type NewCertificate = typeof certificates.$inferInsert;

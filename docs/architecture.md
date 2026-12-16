@@ -49,6 +49,7 @@ Docker Compose runs `web`, `api`, `db`, `redis`, and `rustfs`; a one-shot
 | `notifications` | In-app inbox, announcements, enrollment notices, monthly parent summaries, channel settings |
 | `live-sessions` | Group live-session scheduling (Google Meet v1), join logs, UTC auto-attendance |
 | `question-bank` | Private per-teacher question bank CRUD, filtering, and explicit/random quiz import |
+| `certificates` | Single/bulk group certificate issuance with immutable snapshots, revocation, student listing, public verification & `1200×630` OG PNG rendering |
 | `admin-mcp` | Scoped API-key-protected admin onboarding/provisioning endpoints (`/api/admin/mcp/*`, no DELETE routes) and 48h teacher claim link issuance |
 | `redis` | Global `RedisModule` / `RedisService`: single shared `ioredis` connection (fail-open when `REDIS_URL` is unset), atomic Lua throttling/lockout storage, read caching with explicit invalidation (`notification_settings`, taxonomy, `plans`, `/t/:slug`, `sitemap.xml`), session revocation bypass, and entitlements cache |
 | `jobs` | Global `JobsModule` / `JobsService`: BullMQ queue/worker over Redis when `REDIS_URL` is set, with synchronous inline fallback when unset; processes `monthly-summary`, `bulk-enrollment-notify`, and `group-announcement` jobs |
@@ -99,6 +100,7 @@ Core relationships:
 - `lesson_attendance(lesson_id, student_id, is_present)` — unique pair
 - `live_sessions(group_id, teacher_id, lesson_id)` — scheduled live sessions (`timestamptz` UTC + `teacher_timezone`, `source` `'manual' | 'google_calendar'`)
 - `live_session_joins(session_id, student_id)` — unique pair recording student joins for join logs and UTC auto-attendance
+- `certificates(verification_code, teacher_id, student_id, group_id, course_id)` — verifiable certificates with immutable snapshots (`student_name`, `teacher_name`, `course_title`, `group_name`, `score_summary`, `issued_at`) and revocation (`revoked_at`, `revoked_reason`); `group_id` and `course_id` use `ON DELETE SET NULL` to preserve issued certificates
 - `teacher_claim_tokens(user_id, token_hash, expires_at, used_at, created_by_admin_id)` — SHA-256-hashed 48h single-use claim tokens for `POST /api/onboarding/claim-account`
 - `parent_reports(parent_id, student_id, message)` — delivered monthly summaries
 - `manual_grade_columns` + `manual_grade_values` — teacher-entered columns

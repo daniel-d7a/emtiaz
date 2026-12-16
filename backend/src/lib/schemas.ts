@@ -1112,3 +1112,20 @@ export const AdminMcpEnrollStudentDto = z
     },
   );
 
+// ---------- certificates ----------
+export const IssueCertificatesDto = z
+  .object({
+    studentId: z.string().trim().min(1).optional(),
+    studentIds: z.array(z.string().trim().min(1)).min(1).max(200).optional(),
+    scoreSummary: z.string().trim().max(120).nullish(),
+  })
+  .refine((dto) => Boolean(dto.studentId) || Boolean(dto.studentIds?.length), {
+    message: 'Provide studentId or studentIds',
+  });
+
+export const RevokeCertificateDto = z
+  .object({
+    revokedReason: z.string().trim().max(500).nullish(),
+  })
+  .default({});
+
