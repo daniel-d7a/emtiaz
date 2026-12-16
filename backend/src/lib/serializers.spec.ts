@@ -1,5 +1,6 @@
 import {
   serializeInboxItem,
+  serializePlan,
   serializePublicTeacher,
   serializeStudentAttachment,
   serializeTeacherSummary,
@@ -112,5 +113,33 @@ describe('response serializers', () => {
       landingBio: 'Bio',
       isTopTeacher: true,
     });
+  });
+
+  it('serializes billing plans with ISO date strings matching shared Plan contract', () => {
+    const plan = serializePlan({
+      id: 'p1',
+      slug: 'pro',
+      tierRank: 2,
+      nameAr: 'احترافي',
+      nameEn: 'Pro',
+      descriptionAr: null,
+      descriptionEn: null,
+      monthlyPriceOmr: 10,
+      yearlyMonthlyPriceOmr: 8,
+      monthlyPriceEgp: 500,
+      yearlyMonthlyPriceEgp: 400,
+      maxStudents: 100,
+      maxStorageBytes: 5368709120,
+      maxGroups: 10,
+      trialDays: 14,
+      isPublic: true,
+      isDefault: false,
+      displayOrder: 2,
+      createdAt: date,
+      updatedAt: date,
+    });
+    expect(plan.createdAt).toBe(date.toISOString());
+    expect(plan.updatedAt).toBe(date.toISOString());
+    expect(plan.maxStorageBytes).toBe(5368709120);
   });
 });

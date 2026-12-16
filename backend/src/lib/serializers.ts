@@ -30,6 +30,7 @@ import type {
   ManualGradeColumn,
   MeResponse,
   Module,
+  Plan,
   PublicCourseCard,
   PublicCoursePage,
   PublicPlan,
@@ -121,6 +122,31 @@ export function serializeUser(row: UserRow, taughtGrades?: TaughtGrade[]): User 
     monitoringCode: row.monitoringCode ?? null,
     subjectCategoryId: row.subjectCategoryId,
     gradeId: row.gradeId,
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
+}
+
+export function serializePlan(row: PlanRow): Plan {
+  return {
+    id: row.id,
+    slug: row.slug,
+    tierRank: row.tierRank,
+    nameAr: row.nameAr,
+    nameEn: row.nameEn,
+    descriptionAr: row.descriptionAr,
+    descriptionEn: row.descriptionEn,
+    monthlyPriceOmr: row.monthlyPriceOmr,
+    yearlyMonthlyPriceOmr: row.yearlyMonthlyPriceOmr,
+    monthlyPriceEgp: row.monthlyPriceEgp,
+    yearlyMonthlyPriceEgp: row.yearlyMonthlyPriceEgp,
+    maxStudents: row.maxStudents,
+    maxStorageBytes: row.maxStorageBytes != null ? Number(row.maxStorageBytes) : null,
+    maxGroups: row.maxGroups,
+    trialDays: row.trialDays,
+    isPublic: row.isPublic,
+    isDefault: row.isDefault,
+    displayOrder: row.displayOrder,
     createdAt: iso(row.createdAt),
     updatedAt: iso(row.updatedAt),
   };

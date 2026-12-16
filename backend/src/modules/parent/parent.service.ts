@@ -17,7 +17,7 @@ import {
 } from '../../db/schema';
 import { StudentService } from '../student/student.service';
 import { UsageService } from '../analytics/usage.service';
-import type { ParentChildHomeworkDto } from '../../../shared/api';
+import type { ParentChild, ParentChildHomeworkDto } from '../../../shared/api';
 
 @Injectable()
 export class ParentService {
@@ -66,7 +66,7 @@ export class ParentService {
     return student;
   }
 
-  async myStudents(parentId: string) {
+  async myStudents(parentId: string): Promise<ParentChild[]> {
     const rows = await db
       .select({
         id: users.id,
@@ -109,12 +109,12 @@ export class ParentService {
 
     const reportsByStudent = new Map<
       string,
-      Array<{ id: string; message: string; createdAt: Date }>
+      Array<{ id: string; message: string; createdAt: string }>
     >();
     for (const r of reportRows) {
       const list = reportsByStudent.get(r.studentId) ?? [];
       if (list.length < 5) {
-        list.push({ id: r.id, message: r.message, createdAt: r.createdAt });
+        list.push({ id: r.id, message: r.message, createdAt: r.createdAt.toISOString() });
         reportsByStudent.set(r.studentId, list);
       }
     }

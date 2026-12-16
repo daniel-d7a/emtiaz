@@ -40,9 +40,9 @@ Docker Compose runs `web`, `api`, `db`, `redis`, and `rustfs`; a one-shot
 | Module | Responsibility |
 |---|---|
 | `onboarding` | Role signup, `GET/PATCH /api/me`, avatar URL, categories, health |
-| `student` | Groups, join-by-code, curriculum, lesson view/completion, quizzes, grades |
-| `teacher` | Home stats, course/module/lesson CRUD, quizzes, group settings/pacing/visibility, entry codes, roster, announcements, gradebook, group statistics |
-| `admin` | Global metrics, directories, suspend/delete/restore, manual enrollment, taxonomy, notifications, audit |
+| `student` | Groups, join-by-code, curriculum, lesson view/completion, quizzes, grades. Decomposed into `StudentDashboardService`, `StudentCurriculumService`, and `StudentAssessmentsService` (with shared `student-access` guards and `StudentService` facade). |
+| `teacher` | Home stats, course/module/lesson CRUD, quizzes, homework, group settings/pacing/visibility, entry codes, roster, announcements, gradebook, group statistics, and plan entitlements. Decomposed into feature-scoped controllers (`TeacherController`, `TeacherAssessmentsController`, `TeacherGroupsController`, `TeacherGradebookController`) and bounded-context services: `TeacherCoursesService`, `TeacherAssessmentsService`, `TeacherGroupsService`, `TeacherGradebookService` (via `TeacherService` facade & `teacher-access` guards), plus `TeacherUsageService`, `TeacherPlansService`, and `TeacherRewardsService` (via `TeacherEntitlementsService` facade). |
+| `admin` | Global metrics, directories, suspend/delete/restore, manual enrollment, taxonomy, billing/plans/promos, notifications, audit. Decomposed into `AdminController`, `AdminUsersController`, `AdminContentController`, `AdminBillingController`, and `AdminAuditController`, backed by `AdminUsersService`, `AdminContentService`, `AdminBillingService`, `AdminAuditService` (via `AdminService` facade) and `AdminAnalyticsService`. |
 | `parent` | Link/unlink children by student phone, read-only progress, attendance, grades, and delivered reports |
 | `public` | Published course catalogue, teacher storefront/course detail, avatar/banner, branding/support, sitemap, robots |
 | `storage` | Presigned uploads, attachment records/downloads, avatars, banners |
