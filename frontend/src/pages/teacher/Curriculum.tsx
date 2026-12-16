@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useParams } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, ChevronDown, ChevronUp, FileUp, ImagePlus, NotebookPen, Pencil, Plus, Save, Trash2 } from 'lucide-react';
+import { BookMarked, BookOpen, ChevronDown, ChevronUp, FileUp, ImagePlus, NotebookPen, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { api, teacherApi } from '../../lib/api';
+import { api, teacherApi, type QuestionBankItemDto } from '../../lib/api';
 import { teacherCurriculumQuery } from '../../lib/queries';
 import { attachmentIcon, attachmentUrl, homeworkFileUrl } from '../../lib/attachment';
 import { useLang } from '../../lib/i18n';
-import { Button, Card, ConfirmDialog, Dialog, ErrorBox, Input, Loading, Page, Select, StatCard } from '../../components/ui';
+import { Badge, Button, Card, ConfirmDialog, Dialog, ErrorBox, Input, Loading, Page, Select, StatCard } from '../../components/ui';
+import { ImportFromBankDialog } from '../../features/question-bank';
 import type {
   Attachment,
   HomeworkAttachmentType,
@@ -951,6 +952,7 @@ type QuestionForm = {
   correctIndex: number | null;
   correctBool: 'true' | 'false' | '';
   modelAnswer: string;
+  explanation?: string | null;
   points?: number;
 };
 
@@ -963,7 +965,37 @@ const blankQuestion = (): QuestionForm => ({
   correctIndex: null,
   correctBool: '',
   modelAnswer: '',
+  explanation: null,
   points: 1,
+});
+
+const isBlankQuestion = (q: QuestionForm): boolean =>
+  !q.prompt.trim() &&
+  !q.imageKey &&
+  q.options.every((o) => !o.trim()) &&
+  q.correctIndex === null &&
+  !q.correctBool &&
+  !q.modelAnswer.trim();
+
+const bankItemToQuestionForm = (item: QuestionBankItemDto): QuestionForm => ({
+  questionType: item.questionType,
+  prompt: item.prompt,
+  imageKey: null,
+  imageUrl: null,
+  options: item.options?.length ? item.options : ['', ''],
+  correctIndex:
+    item.questionType === 'MCQ' && item.options
+      ? item.options.findIndex((o) => o === item.correctAnswer)
+      : null,
+  correctBool:
+    item.questionType === 'TRUE_FALSE'
+      ? item.correctAnswer.toLowerCase() === 'false'
+        ? 'false'
+        : 'true'
+      : '',
+  modelAnswer: item.questionType === 'WRITTEN' ? item.correctAnswer : '',
+  explanation: item.explanation,
+  points: item.points,
 });
 
 const formQuestion = (q: QuizQuestionData): QuestionForm => ({
@@ -1042,7 +1074,12 @@ function QuizBuilder({ courseId, targetType, targetId, existing }: {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [confirmEdit, setConfirmEdit] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [title, setTitle] = useState('');
+  const [timeLimitMinutes, setTimeLimitMinutes] = useState('');
+  const [maxAttempts, setMaxAttempts] = useState('');
+  const [shuffleQuestions, setShuffleQuestions] = useState(false);
+  const [shuffleOptions, setShuffleOptions] = useState(false);
   const [questions, setQuestions] = useState<QuestionForm[]>([]);
   const [err, setErr] = useState<Error | null>(null);
   const [uploading, setUploading] = useState<number | null>(null);
@@ -1050,6 +1087,10 @@ function QuizBuilder({ courseId, targetType, targetId, existing }: {
 
   const show = () => {
     setTitle(existing?.title ?? t('quiz'));
+    setTimeLimitMinutes(existing?.timeLimitMinutes != null ? String(existing.timeLimitMinutes) : '');
+    setMaxAttempts(existing?.maxAttempts != null ? String(existing.maxAttempts) : '');
+    setShuffleQuestions(Boolean(existing?.shuffleQuestions));
+    setShuffleOptions(Boolean(existing?.shuffleOptions));
     setQuestions(existing?.questions.length ? existing.questions.map(formQuestion) : [blankQuestion()]);
     setErr(null);
     setOpen(true);
@@ -1057,8 +1098,14 @@ function QuizBuilder({ courseId, targetType, targetId, existing }: {
 
   const upsert = useMutation({
     mutationFn: () => {
+      const parsedTimeLimit = timeLimitMinutes.trim() ? parseInt(timeLimitMinutes.trim(), 10) : null;
+      const parsedMaxAttempts = maxAttempts.trim() ? parseInt(maxAttempts.trim(), 10) : null;
       const body = {
         title,
+        timeLimitMinutes: parsedTimeLimit && Number.isFinite(parsedTimeLimit) ? parsedTimeLimit : null,
+        shuffleQuestions,
+        shuffleOptions,
+        maxAttempts: parsedMaxAttempts && Number.isFinite(parsedMaxAttempts) ? parsedMaxAttempts : null,
         questions: questions.map((q) => ({
           questionType: q.questionType,
           prompt: q.prompt,
@@ -1073,6 +1120,7 @@ function QuizBuilder({ courseId, targetType, targetId, existing }: {
               : q.questionType === 'WRITTEN'
                 ? q.modelAnswer.trim()
                 : q.correctBool,
+          ...(q.explanation !== undefined ? { explanation: q.explanation } : {}),
           points: q.points ?? (q.questionType === 'WRITTEN' ? 10 : 1),
         })),
       };
@@ -1106,6 +1154,22 @@ function QuizBuilder({ courseId, targetType, targetId, existing }: {
   });
 
   const save = () => {
+    const parsedTimeLimit = timeLimitMinutes.trim() ? Number(timeLimitMinutes.trim()) : null;
+    if (
+      parsedTimeLimit !== null &&
+      (!Number.isInteger(parsedTimeLimit) || parsedTimeLimit < 1 || parsedTimeLimit > 600)
+    ) {
+      setErr(new Error(t('quizValidation')));
+      return;
+    }
+    const parsedMaxAttempts = maxAttempts.trim() ? Number(maxAttempts.trim()) : null;
+    if (
+      parsedMaxAttempts !== null &&
+      (!Number.isInteger(parsedMaxAttempts) || parsedMaxAttempts < 1 || parsedMaxAttempts > 100)
+    ) {
+      setErr(new Error(t('quizValidation')));
+      return;
+    }
     const valid = questions.length > 0 && questions.every((q) => {
       if (!q.prompt.trim() && !q.imageKey) return false;
       if (q.questionType === 'MCQ') {
@@ -1209,6 +1273,49 @@ function QuizBuilder({ courseId, targetType, targetId, existing }: {
             onChange={(e) => setTitle(e.target.value)}
             placeholder={t('quiz')}
           />
+          <div className="flex flex-col gap-3 rounded-xl border border-line bg-background p-3">
+            <span className="text-sm font-bold text-ink">{t('quizSettings')}</span>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input
+                label={t('timeLimitMinutesLabel')}
+                type="number"
+                min={1}
+                max={600}
+                value={timeLimitMinutes}
+                onChange={(e) => setTimeLimitMinutes(e.target.value)}
+                placeholder="15"
+              />
+              <Input
+                label={t('maxAttemptsLabel')}
+                type="number"
+                min={1}
+                max={100}
+                value={maxAttempts}
+                onChange={(e) => setMaxAttempts(e.target.value)}
+                placeholder="3"
+              />
+            </div>
+            <div className="flex flex-wrap gap-4">
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink">
+                <input
+                  type="checkbox"
+                  checked={shuffleQuestions}
+                  onChange={(e) => setShuffleQuestions(e.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+                {t('shuffleQuestionsLabel')}
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink">
+                <input
+                  type="checkbox"
+                  checked={shuffleOptions}
+                  onChange={(e) => setShuffleOptions(e.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+                {t('shuffleOptionsLabel')}
+              </label>
+            </div>
+          </div>
           {questions.map((q, qi) => (
             <div key={qi} className="flex flex-col gap-3 rounded-xl border border-line bg-white p-3">
               <div className="flex items-center justify-between gap-2">
@@ -1366,12 +1473,43 @@ function QuizBuilder({ courseId, targetType, targetId, existing }: {
               )}
             </div>
           ))}
-          <Button variant="ghost" className="self-start" onClick={() => setQuestions([...questions, blankQuestion()])}>
-            <Plus className="inline" size={16} /> {t('question')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="ghost" className="self-start" onClick={() => setQuestions([...questions, blankQuestion()])}>
+              <Plus className="inline" size={16} /> {t('question')}
+            </Button>
+            <Button variant="ghost" className="self-start" onClick={() => setImportOpen(true)}>
+              <BookMarked className="inline" size={16} /> {t('importFromBank')}
+            </Button>
+          </div>
           {err && <ErrorBox error={err} />}
         </div>
       </Dialog>
+      <ImportFromBankDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        quizId={existing?.id}
+        onImportedQuiz={(updatedQuiz, importedCount) => {
+          if (importedCount > 0) {
+            const added = updatedQuiz.questions
+              .slice(-importedCount)
+              .map(formQuestion);
+            setQuestions((current) =>
+              current.length === 1 && isBlankQuestion(current[0])
+                ? added
+                : [...current, ...added],
+            );
+          }
+          invalidate();
+        }}
+        onImportedItems={(bankItems) => {
+          const added = bankItems.map(bankItemToQuestionForm);
+          setQuestions((current) =>
+            current.length === 1 && isBlankQuestion(current[0])
+              ? added
+              : [...current, ...added],
+          );
+        }}
+      />
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}

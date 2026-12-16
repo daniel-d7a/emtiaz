@@ -1254,6 +1254,107 @@ const dict = {
   demoResetDone: { ar: 'تمت إعادة ضبط البيانات التجريبية', en: 'Demo data reset' },
   demoStartFree: { ar: 'ابدأ مجاناً', en: 'Start free' },
   demoBlocked: { ar: 'غير متاح في الوضع التجريبي', en: 'Not available in demo' },
+  // Question Bank & Timed/Randomized Quizzes
+  questionBank: { ar: 'بنك الأسئلة', en: 'Question bank' },
+  questionBankSubtitle: {
+    ar: 'مكتبتك الخاصة من الأسئلة المصنّفة لاستخدامها بسرعة في أي اختبار',
+    en: 'Your private library of tagged questions ready to reuse across quizzes',
+  },
+  addQuestionToBank: { ar: 'إضافة سؤال للبنك', en: 'Add question' },
+  editQuestionBankItem: { ar: 'تعديل السؤال', en: 'Edit question' },
+  deleteQuestionBankConfirm: {
+    ar: 'هل تريد حذف هذا السؤال من بنك الأسئلة نهائياً؟',
+    en: 'Delete this question from your question bank?',
+  },
+  noQuestionBankItems: {
+    ar: 'لا توجد أسئلة في بنك الأسئلة بعد.',
+    en: 'No questions in your question bank yet.',
+  },
+  noMatchingQuestions: {
+    ar: 'لا توجد أسئلة تطابق خيارات البحث والتصفية الحالية.',
+    en: 'No questions match the current filters.',
+  },
+  searchQuestionsPlaceholder: {
+    ar: 'ابحث في نص السؤال أو المادة أو الشرح…',
+    en: 'Search prompt, subject, or explanation…',
+  },
+  filterByTag: { ar: 'تصفية بالوسم', en: 'Filter by tag' },
+  allDifficulties: { ar: 'كل المستويات', en: 'All difficulties' },
+  allGrades: { ar: 'كل الصفوف', en: 'All grades' },
+  allSubjects: { ar: 'كل المواد', en: 'All subjects' },
+  difficulty: { ar: 'الصعوبة', en: 'Difficulty' },
+  difficultyEasy: { ar: 'سهل', en: 'Easy' },
+  difficultyMedium: { ar: 'متوسط', en: 'Medium' },
+  difficultyHard: { ar: 'صعب', en: 'Hard' },
+  questionTypeLabel: { ar: 'نوع السؤال', en: 'Question type' },
+  questionPrompt: { ar: 'نص السؤال', en: 'Question prompt' },
+  questionExplanation: { ar: 'الشرح / التوضيح (اختياري)', en: 'Explanation (optional)' },
+  questionExplanationPlaceholder: {
+    ar: 'يظهر للطالب بعد التسليم لتوضيح الإجابة الصحيحة…',
+    en: 'Shown to students after submission to explain the answer…',
+  },
+  tagsLabel: { ar: 'الوسوم (مفصولة بفاصلة)', en: 'Tags (comma-separated)' },
+  tagsPlaceholder: { ar: 'مثال: الوحدة_الأولى, مراجعة', en: 'e.g. unit-1, review' },
+  subjectPlaceholderShort: { ar: 'مثال: الفيزياء', en: 'e.g. Physics' },
+  importFromBank: { ar: 'استيراد من بنك الأسئلة', en: 'Import from bank' },
+  importSpecificQuestions: { ar: 'اختيار أسئلة محددة', en: 'Select specific questions' },
+  pickNRandom: { ar: 'سحب عدد عشوائي', en: 'Pick N random' },
+  randomQuestionCount: { ar: 'عدد الأسئلة العشوائية', en: 'Number of random questions' },
+  importSelectedCount: { ar: 'استيراد ({count})', en: 'Import ({count})' },
+  importRandomAction: { ar: 'سحب وإضافة للاختبار', en: 'Pick & import' },
+  importedQuestionsCount: {
+    ar: 'تم استيراد {count} سؤالاً إلى الاختبار بنجاح',
+    en: 'Imported {count} question(s) into the quiz',
+  },
+  selectAtLeastOneQuestion: {
+    ar: 'اختر سؤالاً واحداً على الأقل للاستيراد.',
+    en: 'Select at least one question to import.',
+  },
+  quizSettings: { ar: 'إعدادات الاختبار', en: 'Quiz settings' },
+  timeLimitMinutesLabel: {
+    ar: 'المدة الزمنية (بالدقائق — اتركه فارغاً بدون حد)',
+    en: 'Time limit (minutes — leave blank for untimed)',
+  },
+  timeLimitMinutesShort: { ar: '{minutes} دقيقة', en: '{minutes} min' },
+  maxAttemptsLabel: {
+    ar: 'الحد الأقصى للمحاولات (اتركه فارغاً لمحاولات مفتوحة)',
+    en: 'Max attempts (leave blank for unlimited)',
+  },
+  shuffleQuestionsLabel: { ar: 'ترتيب عشوائي للأسئلة', en: 'Shuffle questions' },
+  shuffleOptionsLabel: { ar: 'ترتيب عشوائي للخيارات', en: 'Shuffle options' },
+  shuffledBadge: { ar: 'مرتب عشوائياً', en: 'Shuffled' },
+  timedQuizReadyTitle: { ar: 'معلومات الاختبار قبل البدء', en: 'Before you start' },
+  timedQuizReadyNotice: {
+    ar: 'سيبدأ احتساب الوقت فور الضغط على «بدء الاختبار»، ولن تتوقف المؤقتة حتى التسليم.',
+    en: 'The countdown begins as soon as you press “Start quiz” and cannot be paused.',
+  },
+  quizQuestionCountLabel: { ar: 'عدد الأسئلة', en: 'Questions' },
+  quizDurationLabel: { ar: 'المدة المحددة', en: 'Time limit' },
+  quizUntimedLabel: { ar: 'غير موقوت', en: 'Untimed' },
+  attemptsRemainingLabel: {
+    ar: 'المحاولات المتبقية: {remaining} من {max}',
+    en: 'Attempts remaining: {remaining} of {max}',
+  },
+  attemptsUsedLabel: {
+    ar: 'المحاولات المستخدمة: {used} من {max}',
+    en: 'Attempts used: {used} of {max}',
+  },
+  unlimitedAttemptsLabel: { ar: 'محاولات غير محدودة', en: 'Unlimited attempts' },
+  maxAttemptsReached: {
+    ar: 'استنفدت جميع المحاولات المتاحة لهذا الاختبار.',
+    en: 'You have used all available attempts for this quiz.',
+  },
+  timeRemainingLabel: { ar: 'الوقت المتبقي', en: 'Time remaining' },
+  timeExpiringSoon: {
+    ar: 'تبقى أقل من دقيقة — سيتم التسليم تلقائياً عند انتهاء الوقت',
+    en: 'Less than a minute left — quiz will auto-submit at 00:00',
+  },
+  autoSubmittingQuiz: {
+    ar: 'انتهى الوقت — جاري إرسال إجاباتك تلقائياً…',
+    en: 'Time is up — submitting your answers automatically…',
+  },
+  startNewAttempt: { ar: 'بدء محاولة جديدة', en: 'Start new attempt' },
+  resumeAttempt: { ar: 'متابعة المحاولة الحالية', en: 'Resume active attempt' },
 } as const;
 
 export type Key = keyof typeof dict;

@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   BarChart3,
-  BookOpen, Globe, GraduationCap, HeartHandshake, Home, LayoutDashboard, LogOut,
+  BookMarked, BookOpen, Globe, GraduationCap, HeartHandshake, Home, LayoutDashboard, LogOut,
   ScrollText, Settings, UserRound, Users,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -24,6 +24,7 @@ type NavTarget =
   | '/student/my-courses'
   | '/student/courses'
   | '/teacher/dashboard'
+  | '/teacher/question-bank'
   | '/parent/children'
   | '/admin/dashboard'
   | '/admin/analytics'
@@ -57,7 +58,10 @@ const ROLE_NAV: Record<SessionUser['role'], NavItem[]> = {
     { to: '/student/my-courses', label: 'myCourses', icon: BookOpen },
     { to: '/student/courses', label: 'browseCourses', icon: BookOpen },
   ],
-  TEACHER: [{ to: '/teacher/dashboard', label: 'myWorkspace', icon: LayoutDashboard }],
+  TEACHER: [
+    { to: '/teacher/dashboard', label: 'myWorkspace', icon: LayoutDashboard },
+    { to: '/teacher/question-bank', label: 'questionBank', icon: BookMarked },
+  ],
   PARENT: [{ to: '/parent/children', label: 'myChildren', icon: Users }],
   ADMIN: [
     { to: '/admin/dashboard', label: 'overview', icon: LayoutDashboard, permissions: ['overview'] },

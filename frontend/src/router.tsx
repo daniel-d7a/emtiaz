@@ -241,6 +241,13 @@ const teacherUpgradeGateRoute = createRoute({
   component: lazyRouteComponent(() => import('./pages/teacher/UpgradeGate')),
 });
 
+const teacherQuestionBankRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/teacher/question-bank',
+  beforeLoad: () => requireRole('TEACHER'),
+  component: lazyRouteComponent(() => import('./features/question-bank/QuestionBankPage')),
+});
+
 const adminLoginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/login',
@@ -409,6 +416,7 @@ const routeTree = rootRoute.addChildren([
   teacherCurriculumRoute,
   teacherGroupRoute,
   teacherUpgradeGateRoute,
+  teacherQuestionBankRoute,
   adminLoginRoute,
   adminDashboardRoute,
   adminAnalyticsRoute,

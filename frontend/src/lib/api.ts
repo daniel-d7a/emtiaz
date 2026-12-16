@@ -79,6 +79,22 @@ import type {
   JoinLiveSessionResponse,
   ClaimAccountDto,
   ClaimAccountResponse,
+  QuestionType,
+  QuestionDifficulty,
+  QuestionBankItemDto,
+  CreateQuestionBankItemDto,
+  UpdateQuestionBankItemDto,
+  ImportFromQuestionBankDto,
+  ImportFromQuestionBankResponse,
+  Quiz,
+  QuizPayload,
+  QuizQuestion,
+  QuizSubmission,
+  QuizAttemptSessionDto,
+  StartQuizDto,
+  StartQuizResponse,
+  TeacherQuiz,
+  TeacherQuizQuestion,
 } from '../../../shared/api';
 import { normalizePhone } from './phone';
 import { localizeError } from './errors';
@@ -186,6 +202,22 @@ export type {
   JoinLiveSessionResponse,
   ClaimAccountDto,
   ClaimAccountResponse,
+  QuestionType,
+  QuestionDifficulty,
+  QuestionBankItemDto,
+  CreateQuestionBankItemDto,
+  UpdateQuestionBankItemDto,
+  ImportFromQuestionBankDto,
+  ImportFromQuestionBankResponse,
+  Quiz,
+  QuizPayload,
+  QuizQuestion,
+  QuizSubmission,
+  QuizAttemptSessionDto,
+  StartQuizDto,
+  StartQuizResponse,
+  TeacherQuiz,
+  TeacherQuizQuestion,
 } from '../../../shared/api';
 
 const BASE = import.meta.env.VITE_API_URL ?? '';
@@ -382,6 +414,40 @@ export const studentApi = {
     api<HomeworkSubmissionDto>(`/api/student/groups/${groupId}/homework/${homeworkId}/submit`, { method: 'POST', body: dto }),
   getGradebook: (groupId: string) =>
     api<StudentGradebook>(`/api/student/groups/${groupId}/gradebook`),
+  startQuiz: (quizId: string, body: StartQuizDto) =>
+    api<StartQuizResponse>(`/api/student/quizzes/${quizId}/start`, { method: 'POST', body }),
+};
+
+export interface QuestionBankFilters {
+  search?: string;
+  subject?: string;
+  gradeId?: string;
+  difficulty?: QuestionDifficulty | '';
+  tag?: string;
+}
+
+export const questionBankApi = {
+  list: (filters?: QuestionBankFilters) => {
+    const qs = new URLSearchParams();
+    if (filters?.search?.trim()) qs.set('search', filters.search.trim());
+    if (filters?.subject?.trim()) qs.set('subject', filters.subject.trim());
+    if (filters?.gradeId?.trim()) qs.set('gradeId', filters.gradeId.trim());
+    if (filters?.difficulty?.trim()) qs.set('difficulty', filters.difficulty.trim());
+    if (filters?.tag?.trim()) qs.set('tag', filters.tag.trim());
+    const q = qs.toString();
+    return api<QuestionBankItemDto[]>(`/api/teacher/question-bank${q ? `?${q}` : ''}`);
+  },
+  create: (dto: CreateQuestionBankItemDto) =>
+    api<QuestionBankItemDto>('/api/teacher/question-bank', { method: 'POST', body: dto }),
+  update: (id: string, dto: UpdateQuestionBankItemDto) =>
+    api<QuestionBankItemDto>(`/api/teacher/question-bank/${id}`, { method: 'PATCH', body: dto }),
+  remove: (id: string) =>
+    api<{ ok: true }>(`/api/teacher/question-bank/${id}`, { method: 'DELETE' }),
+  importIntoQuiz: (quizId: string, dto: ImportFromQuestionBankDto) =>
+    api<ImportFromQuestionBankResponse>(`/api/teacher/quizzes/${quizId}/import-from-bank`, {
+      method: 'POST',
+      body: dto,
+    }),
 };
 
 export const parentApi = {

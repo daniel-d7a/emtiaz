@@ -249,6 +249,44 @@ const EXACT_MESSAGES: Record<string, { ar: string; en: string }> = {
     en: 'Failed to copy',
   },
 
+  // Question bank & timed quizzes
+  'question bank item not found': {
+    ar: 'السؤال غير موجود في بنك الأسئلة',
+    en: 'Question bank item not found',
+  },
+  'not your question bank item': {
+    ar: 'ليس لديك صلاحية تعديل هذا السؤال',
+    en: 'You do not own this question bank item',
+  },
+  'no matching questions found in your question bank': {
+    ar: 'لا توجد أسئلة مطابقة للتصفية المحددة في بنك الأسئلة',
+    en: 'No matching questions found in your question bank',
+  },
+  'maximum number of attempts reached': {
+    ar: 'لقد استنفدت الحد الأقصى لعدد المحاولات المسموح بها',
+    en: 'Maximum number of attempts reached',
+  },
+  'you must start this timed quiz before submitting': {
+    ar: 'يجب بدء الاختبار الموقوت قبل إرسال الإجابات',
+    en: 'You must start this timed quiz before submitting',
+  },
+  'quiz time limit has expired': {
+    ar: 'انتهى الوقت المحدد للاختبار',
+    en: 'Quiz time limit has expired',
+  },
+  'this quiz attempt has already been submitted': {
+    ar: 'تم إرسال هذه المحاولة بالفعل',
+    en: 'This quiz attempt has already been submitted',
+  },
+  'quiz attempt session not found': {
+    ar: 'جلسة الاختبار غير موجودة',
+    en: 'Quiz attempt session not found',
+  },
+  'invalid quiz attempt session': {
+    ar: 'جلسة الاختبار غير صالحة',
+    en: 'Invalid quiz attempt session',
+  },
+
   // Network & generic
   'failed to fetch': {
     ar: 'تعذر الاتصال بالخادم، تحقق من الإنترنت وحاول مجدداً',
