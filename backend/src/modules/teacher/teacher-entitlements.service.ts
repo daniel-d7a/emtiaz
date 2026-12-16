@@ -1,5 +1,5 @@
-import { BadRequestException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { BadRequestException, HttpException, HttpStatus, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { and, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import {
   groupStudents,
@@ -12,6 +12,8 @@ import {
   users,
 } from '../../db/schema';
 import { NotificationSettingsService } from '../notifications/notification-settings.service';
+import { EntitlementsCache } from '../../auth/entitlements-cache';
+import { RedisService } from '../redis/redis.service';
 import type {
   ActivateGiftResponse,
   Country,
@@ -30,7 +32,23 @@ import type {
 
 @Injectable()
 export class TeacherEntitlementsService {
-  constructor(private readonly notificationSettings: NotificationSettingsService) {}
+  private readonly cache: EntitlementsCache;
+
+  constructor(
+    private readonly notificationSettings: NotificationSettingsService,
+    @Optional() cache?: EntitlementsCache,
+    @Optional() redisService?: RedisService,
+  ) {
+    this.cache = cache ?? new EntitlementsCache({ redis: redisService ? redisService.getClient() : undefined });
+  }
+
+  async invalidateCache(teacherId: string): Promise<void> {
+    await this.cache.invalidate(teacherId);
+  }
+
+  async invalidateAllCache(): Promise<void> {
+    await this.cache.invalidateAll();
+  }
 
   /**
    * Generates a unique 8-character uppercase referral code (e.g. REF-XXXX).
@@ -178,6 +196,11 @@ export class TeacherEntitlementsService {
    * Resolves active entitlements and limits for a teacher.
    */
   async getEntitlements(teacherId: string): Promise<TeacherEntitlementsResponse> {
+    const cached = await this.cache.get(teacherId);
+    if (cached) {
+      return cached;
+    }
+
     const [teacherUser] = await db
       .select({ country: users.country, referralCode: users.referralCode })
       .from(users)
@@ -339,7 +362,7 @@ export class TeacherEntitlementsService {
       })),
     };
 
-    return {
+    const result: TeacherEntitlementsResponse = {
       activePlan,
       usage: {
         activeStudentCount,
@@ -355,6 +378,9 @@ export class TeacherEntitlementsService {
       savedGifts,
       referral,
     };
+
+    await this.cache.set(teacherId, result);
+    return result;
   }
 
   occasionForLimitCross(slug: string): string {
@@ -612,7 +638,7 @@ export class TeacherEntitlementsService {
       throw new BadRequestException('Code is required');
     }
 
-    return await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       // 1. Look up code in promo_codes
       const [promo] = await tx
         .select()
@@ -783,13 +809,25 @@ export class TeacherEntitlementsService {
           });
         }
 
-        // Increment promo used count
-        await tx
+        // Increment promo used count atomically inside transaction
+        const [updatedPromo] = await tx
           .update(promoCodes)
           .set({
-            usedCount: promo.usedCount + 1,
+            usedCount: sql`${promoCodes.usedCount} + 1`,
           })
-          .where(eq(promoCodes.id, promo.id));
+          .where(
+            and(
+              eq(promoCodes.id, promo.id),
+              eq(promoCodes.isActive, true),
+              or(isNull(promoCodes.expiresAt), gt(promoCodes.expiresAt, sql`now()`)),
+              or(isNull(promoCodes.maxUses), lt(promoCodes.usedCount, promoCodes.maxUses)),
+            ),
+          )
+          .returning();
+
+        if (!updatedPromo) {
+          throw new BadRequestException('Promo code has reached maximum uses');
+        }
 
         // Record in teacher_discounts
         await tx.insert(teacherDiscounts).values({
@@ -1054,13 +1092,16 @@ export class TeacherEntitlementsService {
         durationDays,
       };
     });
+
+    await this.invalidateCache(teacherId);
+    return result;
   }
 
   /**
    * Activates a saved gift from teacher_gifts inventory.
    */
   async activateSavedGift(teacherId: string, giftId: string): Promise<ActivateGiftResponse> {
-    return await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       const [gift] = await tx
         .select()
         .from(teacherGifts)
@@ -1207,6 +1248,9 @@ export class TeacherEntitlementsService {
         planNameEn: gift.planNameEn,
       };
     });
+
+    await this.invalidateCache(teacherId);
+    return result;
   }
 
   /**
@@ -1229,6 +1273,7 @@ export class TeacherEntitlementsService {
     }
 
     await db.delete(teacherGifts).where(eq(teacherGifts.id, gift.id));
+    await this.invalidateCache(teacherId);
 
     return { success: true };
   }
@@ -1413,6 +1458,8 @@ export class TeacherEntitlementsService {
           .where(eq(teacherReferrals.id, pendingReferral.id));
       }
     }
+
+    await this.invalidateCache(giverId);
   }
 }
 

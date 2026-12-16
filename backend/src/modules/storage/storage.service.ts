@@ -1,7 +1,9 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
+  type HeadObjectCommandOutput,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -9,6 +11,62 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'crypto';
 import { logger } from '../../lib/logger';
 import { AppConfig, config as defaultConfig } from '../../config/env';
+
+export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+export const MAX_BANNER_BYTES = 2 * 1024 * 1024;
+export const MAX_COURSE_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_QUIZ_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
+export const MAX_HOMEWORK_SUBMISSION_BYTES = 10 * 1024 * 1024;
+
+export const ALLOWED_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+]);
+
+export const ALLOWED_ATTACHMENT_MIME_TYPES: ReadonlySet<string> = new Set([
+  ...ALLOWED_IMAGE_MIME_TYPES,
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/plain',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/mp4',
+  'audio/wav',
+  'audio/ogg',
+  'audio/webm',
+  'audio/aac',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'application/zip',
+  'application/x-zip-compressed',
+  'application/x-rar-compressed',
+  'application/vnd.rar',
+  'application/x-7z-compressed',
+]);
+
+export interface PresignedPutOptions {
+  expiresIn?: number;
+  contentType?: string;
+  contentLength?: number;
+  maxSizeBytes?: number;
+  allowedMimeTypes?: ReadonlySet<string>;
+}
+
+export interface VerifiedUploadMetadata {
+  contentLength?: number;
+  contentType?: string;
+}
 
 @Injectable()
 export class StorageService {
@@ -96,12 +154,61 @@ export class StorageService {
     return 'PDF';
   }
 
+  static normalizeMimeType(mimeType: string): string {
+    return mimeType.split(';')[0].trim().toLowerCase();
+  }
+
+  static validateUploadSpec(opts: {
+    mimeType?: string | null;
+    fileSizeBytes?: number | null;
+    maxSizeBytes?: number;
+    allowedMimeTypes?: ReadonlySet<string>;
+  }): string | undefined {
+    const maxBytes = opts.maxSizeBytes ?? MAX_ATTACHMENT_BYTES;
+    if (opts.fileSizeBytes !== undefined && opts.fileSizeBytes !== null) {
+      if (!Number.isFinite(opts.fileSizeBytes) || opts.fileSizeBytes <= 0) {
+        throw new BadRequestException('File size must be a positive integer');
+      }
+      if (opts.fileSizeBytes > maxBytes) {
+        throw new BadRequestException(
+          `File size exceeds maximum allowed limit of ${Math.round(maxBytes / (1024 * 1024))}MB`,
+        );
+      }
+    }
+    if (opts.mimeType !== undefined && opts.mimeType !== null) {
+      const normalized = StorageService.normalizeMimeType(opts.mimeType);
+      const allowlist = opts.allowedMimeTypes ?? ALLOWED_ATTACHMENT_MIME_TYPES;
+      if (!normalized || !allowlist.has(normalized)) {
+        throw new BadRequestException(`Unsupported file type: ${normalized || 'unknown'}`);
+      }
+      return normalized;
+    }
+    return undefined;
+  }
+
   /** Endpoint embedded in presigned URLs — must be reachable from the user's browser, not just this process. */
-  async presignedPut(objectKey: string, expiresIn = 900): Promise<string> {
+  async presignedPut(
+    objectKey: string,
+    optionsOrExpiresIn: number | PresignedPutOptions = 900,
+  ): Promise<string> {
+    const opts: PresignedPutOptions =
+      typeof optionsOrExpiresIn === 'number'
+        ? { expiresIn: optionsOrExpiresIn }
+        : optionsOrExpiresIn;
+    const expiresIn = opts.expiresIn ?? 900;
+    const normalizedContentType = StorageService.validateUploadSpec({
+      mimeType: opts.contentType,
+      fileSizeBytes: opts.contentLength,
+      maxSizeBytes: opts.maxSizeBytes,
+      allowedMimeTypes: opts.allowedMimeTypes,
+    });
+
     this.assertConfigured();
     const cmd = new PutObjectCommand({
       Bucket: this.config.env.R2_BUCKET_NAME,
       Key: objectKey,
+      ...(normalizedContentType ? { ContentType: normalizedContentType } : {}),
+      ...(opts.contentLength !== undefined ? { ContentLength: opts.contentLength } : {}),
     });
     return getSignedUrl(this.getPresignClient(), cmd, { expiresIn });
   }
@@ -130,17 +237,47 @@ export class StorageService {
     }
   }
 
-  /** Verifies an object exists after the client claims to have PUT it. */
-  async objectExists(objectKey: string): Promise<boolean> {
-    if (!this.isConfigured()) return false;
+  /**
+   * Verifies an uploaded object exists in R2/S3 via HeadObjectCommand and enforces
+   * server-side size and MIME type limits when object storage is configured.
+   * Returns null when object storage is not configured (local/test fallback).
+   */
+  async verifyUploadedObject(
+    objectKey: string,
+    opts: { maxSizeBytes?: number; allowedMimeTypes?: ReadonlySet<string> } = {},
+  ): Promise<VerifiedUploadMetadata | null> {
+    if (!this.isConfigured()) return null;
+    let head: HeadObjectCommandOutput;
     try {
-      await this.getClient().send(
-        new GetObjectCommand({ Bucket: this.config.env.R2_BUCKET_NAME, Key: objectKey }),
+      head = await this.getClient().send(
+        new HeadObjectCommand({ Bucket: this.config.env.R2_BUCKET_NAME, Key: objectKey }),
       );
-      return true;
-    } catch {
-      return false;
+    } catch (err: any) {
+      const status = err?.$metadata?.httpStatusCode;
+      const name = err?.name;
+      if (status === 404 || name === 'NotFound' || name === 'NoSuchKey') {
+        throw new BadRequestException('Uploaded object not found in storage');
+      }
+      logger.warn({ err, objectKey }, 'storage headObject failed');
+      throw new ServiceUnavailableException('Unable to verify uploaded file');
     }
+
+    const contentLength = head.ContentLength;
+    if (contentLength !== undefined) {
+      StorageService.validateUploadSpec({
+        fileSizeBytes: contentLength,
+        maxSizeBytes: opts.maxSizeBytes,
+      });
+    }
+
+    const contentType = head.ContentType
+      ? StorageService.validateUploadSpec({
+          mimeType: head.ContentType,
+          allowedMimeTypes: opts.allowedMimeTypes,
+        })
+      : undefined;
+
+    return { contentLength, contentType };
   }
 
   private assertConfigured() {

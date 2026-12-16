@@ -1,15 +1,32 @@
 import {
   Injectable,
+  SetMetadata,
   type CallHandler,
   type ExecutionContext,
   type NestInterceptor,
 } from '@nestjs/common';
-import { catchError, from, mergeMap, throwError, type Observable } from 'rxjs';
+import { Reflector } from '@nestjs/core';
+import { tap, type Observable } from 'rxjs';
 import type { Request } from 'express';
+import { logger } from '../../lib/logger';
 import { AdminService } from './admin.service';
 
 const MUTATING = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 const SENSITIVE = /password|token|secret|authorization|cookie|api[-_]?key/i;
+
+export const AUDIT_ACTION_KEY = 'audit_action';
+
+export type AuditActionOptions = {
+  action: string;
+  targetType: string;
+  targetIdParam?: string;
+  targetIdBodyField?: string;
+  staticTargetId?: string;
+  extraParams?: Record<string, string>;
+};
+
+export const AuditAction = (opts: AuditActionOptions) =>
+  SetMetadata(AUDIT_ACTION_KEY, opts);
 
 function sanitize(value: unknown, depth = 0): unknown {
   if (depth > 6) return '[depth limit]';
@@ -25,37 +42,95 @@ function sanitize(value: unknown, depth = 0): unknown {
 
 @Injectable()
 export class AuditInterceptor implements NestInterceptor {
+  private readonly reflector = new Reflector();
+
   constructor(private readonly admin: AdminService) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const req = context.switchToHttp().getRequest<Request>();
     if (!req.user?.id || !MUTATING.has(req.method)) return next.handle();
+
     const res = context.switchToHttp().getResponse();
     const endpoint = req.route?.path ?? req.path;
-    const action = `${req.method} ${endpoint}`;
-    const write = (responseType: 'success' | 'error', httpStatus: number) =>
-      this.admin.audit(
+    const defaultAction = `${req.method} ${endpoint}`;
+    const auditMeta = this.reflector.getAllAndOverride<AuditActionOptions | undefined>(
+      AUDIT_ACTION_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+
+    const write = (responseType: 'success' | 'error', httpStatus: number) => {
+      const sanitizedQuery = sanitize(req.query);
+      const sanitizedBody = sanitize(req.body);
+
+      if (responseType === 'success' && auditMeta) {
+        const rawTargetId =
+          auditMeta.staticTargetId ??
+          (auditMeta.targetIdParam
+            ? (req.params?.[auditMeta.targetIdParam] as string | undefined)
+            : undefined) ??
+          (auditMeta.targetIdBodyField
+            ? ((req.body as Record<string, unknown> | undefined)?.[
+                auditMeta.targetIdBodyField
+              ] as string | undefined)
+            : undefined) ??
+          null;
+
+        const extra: Record<string, unknown> = {};
+        if (auditMeta.extraParams) {
+          for (const [metaKey, paramName] of Object.entries(auditMeta.extraParams)) {
+            if (req.params?.[paramName] !== undefined) {
+              extra[metaKey] = req.params[paramName];
+            }
+          }
+        }
+
+        const bodyFields =
+          sanitizedBody && typeof sanitizedBody === 'object' && !Array.isArray(sanitizedBody)
+            ? (sanitizedBody as Record<string, unknown>)
+            : {};
+
+        return this.admin.audit(
+          req.user!.id,
+          auditMeta.action,
+          auditMeta.targetType,
+          rawTargetId,
+          {
+            ...bodyFields,
+            ...extra,
+            httpStatus,
+            query: sanitizedQuery,
+          },
+          { endpoint, responseType },
+        );
+      }
+
+      return this.admin.audit(
         req.user!.id,
-        action,
+        defaultAction,
         'endpoint',
         null,
         {
           httpStatus,
-          query: sanitize(req.query),
-          body: sanitize(req.body),
+          query: sanitizedQuery,
+          body: sanitizedBody,
         },
         { endpoint, responseType },
       );
+    };
+
     return next.handle().pipe(
-      mergeMap(async (value) => {
-        await write('success', res.statusCode);
-        return value;
+      tap({
+        next: () => {
+          void write('success', res.statusCode).catch((err) => {
+            logger.error({ err, action: defaultAction, endpoint }, 'audit interceptor write failed');
+          });
+        },
+        error: (error) => {
+          void write('error', error?.status ?? 500).catch((err) => {
+            logger.error({ err, action: defaultAction, endpoint }, 'audit interceptor write failed');
+          });
+        },
       }),
-      catchError((error) =>
-        from(write('error', error?.status ?? 500)).pipe(
-          mergeMap(() => throwError(() => error)),
-        ),
-      ),
     );
   }
 }

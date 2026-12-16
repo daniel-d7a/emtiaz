@@ -46,5 +46,19 @@ describe('AppConfig / parseEnv', () => {
     expect(() => parseEnv({ PORT: 'not-a-number' })).toThrow(/Invalid environment configuration/);
     expect(() => parseEnv({ NODE_ENV: 'staging' })).toThrow(/NODE_ENV/);
     expect(() => parseEnv({ SENTRY_TRACES_SAMPLE_RATE: '2' })).toThrow(/SENTRY_TRACES_SAMPLE_RATE/);
+    expect(() => parseEnv({ ADMIN_MCP_API_KEY: 'too-short' })).toThrow(/ADMIN_MCP_API_KEY/);
+    expect(() => parseEnv({ ADMIN_MCP_ACTOR_EMAIL: 'not-an-email' })).toThrow(/ADMIN_MCP_ACTOR_EMAIL/);
+  });
+
+  it('accepts valid ADMIN_MCP_API_KEY, ADMIN_MCP_ACTOR_EMAIL, and APP_URL', () => {
+    const key = 'a'.repeat(64);
+    const cfg = new AppConfig({
+      ADMIN_MCP_API_KEY: key,
+      ADMIN_MCP_ACTOR_EMAIL: 'ops@emtyazapp.com',
+      APP_URL: 'https://app.emtyazapp.com/',
+    });
+    expect(cfg.env.ADMIN_MCP_API_KEY).toBe(key);
+    expect(cfg.env.ADMIN_MCP_ACTOR_EMAIL).toBe('ops@emtyazapp.com');
+    expect(cfg.appUrl).toBe('https://app.emtyazapp.com');
   });
 });

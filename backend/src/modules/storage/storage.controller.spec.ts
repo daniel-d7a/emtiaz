@@ -1,5 +1,8 @@
 import 'dotenv/config';
+import type { INestApplication } from '@nestjs/common';
+import { S3Client } from '@aws-sdk/client-s3';
 import request from 'supertest';
+import { StorageService } from './storage.service';
 import {
   ADMIN,
   STUDENT1,
@@ -16,6 +19,7 @@ import {
 jest.setTimeout(120000);
 
 describe('StorageController & Path Integrity', () => {
+  let app: INestApplication;
   let server: any;
   let world: Awaited<ReturnType<typeof seedWorld>>;
 
@@ -64,6 +68,7 @@ describe('StorageController & Path Integrity', () => {
 
   beforeAll(async () => {
     const got = await getApp();
+    app = got.app;
     server = got.server;
     world = await seedWorld();
 
@@ -170,15 +175,23 @@ describe('StorageController & Path Integrity', () => {
     });
 
     it('accepts student homework submission with valid submissions prefix', async () => {
+      const spy = jest.spyOn(S3Client.prototype, 'send').mockResolvedValue({
+        ContentLength: 2048,
+        ContentType: 'application/pdf',
+      } as never);
       const validSubKey = `submissions/${hwWithFileId}/s1-solution.pdf`;
-      const submitRes = await student1Session
-        .post(`/api/student/groups/${world.group1}/homework/${hwWithFileId}/submit`)
-        .send({
-          content: 'My completed homework',
-          r2ObjectKey: validSubKey,
-        });
-      expect(submitRes.status).toBe(201);
-      expect(submitRes.body.r2ObjectKey).toBe(validSubKey);
+      try {
+        const submitRes = await student1Session
+          .post(`/api/student/groups/${world.group1}/homework/${hwWithFileId}/submit`)
+          .send({
+            content: 'My completed homework',
+            r2ObjectKey: validSubKey,
+          });
+        expect(submitRes.status).toBe(201);
+        expect(submitRes.body.r2ObjectKey).toBe(validSubKey);
+      } finally {
+        spy.mockRestore();
+      }
 
       // Fetch submission ID
       const { rows } = await testPool.query(
@@ -345,6 +358,101 @@ describe('StorageController & Path Integrity', () => {
       const res = await adminSession.get(`/api/storage/homework-submissions/${submissionWithFileId}/file`).redirects(0);
       expect(res.status).toBe(302);
       expect(res.headers.location).toContain('s1-solution.pdf');
+    });
+  });
+
+  describe('Server-side upload and HeadObject validation rejections', () => {
+    it('rejects disallowed MIME types on presigned upload and avatar endpoints', async () => {
+      const badSvg = await teacherSession.post('/api/storage/avatar').send({
+        fileName: 'xss.svg',
+        mimeType: 'image/svg+xml',
+        fileSizeBytes: 512,
+      });
+      expect(badSvg.status).toBe(400);
+
+      const badHtml = await teacherSession.post('/api/storage/presigned-upload').send({
+        courseId: world.courseId,
+        lessonId: world.lesson1,
+        fileName: 'payload.html',
+        mimeType: 'text/html',
+        fileSizeBytes: 512,
+      });
+      expect(badHtml.status).toBe(400);
+    });
+
+    it('rejects attach() when uploaded object is missing, oversized, or has disallowed MIME type', async () => {
+      const storage = app.get(StorageService);
+      const sendSpy = jest.spyOn(S3Client.prototype, 'send');
+      const configSpy = jest.spyOn(storage, 'isConfigured').mockReturnValue(true);
+      const key = `courses/${world.courseId}/lessons/${world.lesson1}/test.pdf`;
+
+      try {
+        sendSpy.mockRejectedValueOnce({ name: 'NotFound', $metadata: { httpStatusCode: 404 } } as never);
+        const missing = await teacherSession.post('/api/storage/attachments').send({
+          lessonId: world.lesson1,
+          title: 'Missing file',
+          objectKey: key,
+          mimeType: 'application/pdf',
+          fileSizeBytes: 1024,
+        });
+        expect(missing.status).toBe(400);
+
+        sendSpy.mockResolvedValueOnce({
+          ContentLength: 200 * 1024 * 1024,
+          ContentType: 'application/pdf',
+        } as never);
+        const oversized = await teacherSession.post('/api/storage/attachments').send({
+          lessonId: world.lesson1,
+          title: 'Oversized file',
+          objectKey: key,
+          mimeType: 'application/pdf',
+          fileSizeBytes: 1024,
+        });
+        expect(oversized.status).toBe(400);
+
+        sendSpy.mockResolvedValueOnce({
+          ContentLength: 1024,
+          ContentType: 'text/html',
+        } as never);
+        const badType = await teacherSession.post('/api/storage/attachments').send({
+          lessonId: world.lesson1,
+          title: 'Bad type',
+          objectKey: key,
+          mimeType: 'application/pdf',
+          fileSizeBytes: 1024,
+        });
+        expect(badType.status).toBe(400);
+      } finally {
+        sendSpy.mockRestore();
+        configSpy.mockRestore();
+      }
+    });
+
+    it('rejects submitHomework() when uploaded object is missing or oversized in storage', async () => {
+      const storage = app.get(StorageService);
+      const sendSpy = jest.spyOn(S3Client.prototype, 'send');
+      const configSpy = jest.spyOn(storage, 'isConfigured').mockReturnValue(true);
+      const subKey = `submissions/${hwWithFileId}/s2-upload.pdf`;
+
+      try {
+        sendSpy.mockRejectedValueOnce({ name: 'NoSuchKey', $metadata: { httpStatusCode: 404 } } as never);
+        const missing = await student2Session
+          .post(`/api/student/groups/${world.group1}/homework/${hwWithFileId}/submit`)
+          .send({ r2ObjectKey: subKey });
+        expect(missing.status).toBe(400);
+
+        sendSpy.mockResolvedValueOnce({
+          ContentLength: 15 * 1024 * 1024,
+          ContentType: 'application/pdf',
+        } as never);
+        const oversized = await student2Session
+          .post(`/api/student/groups/${world.group1}/homework/${hwWithFileId}/submit`)
+          .send({ r2ObjectKey: subKey });
+        expect(oversized.status).toBe(400);
+      } finally {
+        sendSpy.mockRestore();
+        configSpy.mockRestore();
+      }
     });
   });
 });

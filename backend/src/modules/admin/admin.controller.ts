@@ -49,6 +49,7 @@ import {
 } from '../../lib/schemas';
 import { z } from 'zod';
 import { AdminService } from './admin.service';
+import { AuditAction } from './audit.interceptor';
 import { AdminAnalyticsService } from './admin-analytics.service';
 import { NotificationSettingsService } from '../notifications/notification-settings.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -134,6 +135,8 @@ export class AdminController {
     @Query('days') days?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
     @Query('export') exportFmt?: string,
     @Res({ passthrough: true }) res?: Response,
   ) {
@@ -143,6 +146,8 @@ export class AdminController {
       days: days ? Number(days) : undefined,
       from,
       to,
+      page,
+      limit,
     };
     if (exportFmt === 'csv') {
       const csv = await this.analytics.teachersCsv(query);
@@ -150,7 +155,7 @@ export class AdminController {
       res?.setHeader('Content-Disposition', 'attachment; filename="teachers-usage.csv"');
       return csv;
     }
-    return this.analytics.teachers(query);
+    return this.analytics.teachers(query, res);
   }
 
   @Patch('api/admin/analytics/teachers/:id/followup')
@@ -177,10 +182,12 @@ export class AdminController {
       phone?: string;
       subjectId?: string;
       deleted?: string;
+      page?: string;
       limit?: string;
     },
+    @Res({ passthrough: true }) res?: Response,
   ) {
-    return this.admin.listTeachers(q);
+    return this.admin.listTeachers(q, res);
   }
 
   @Post('api/admin/teachers')
@@ -198,12 +205,11 @@ export class AdminController {
   @Patch('api/admin/teachers/:teacherId')
   @Roles('ADMIN')
   @RequirePermission('teachers')
-  async updateTeacher(
-    @Req() req: Request,
+  @AuditAction({ action: 'teacher.update', targetType: 'user', targetIdParam: 'teacherId' })
+  updateTeacher(
     @Param('teacherId') teacherId: string,
     @Body(new ZodBodyPipe(UpdateTeacherDto)) dto: z.infer<typeof UpdateTeacherDto>,
   ) {
-    await this.admin.audit(req.user!.id, 'teacher.update', 'user', teacherId, dto);
     return this.admin.updateTeacher(teacherId, dto);
   }
 
@@ -221,10 +227,12 @@ export class AdminController {
       name?: string;
       phone?: string;
       deleted?: string;
+      page?: string;
       limit?: string;
     },
+    @Res({ passthrough: true }) res?: Response,
   ) {
-    return this.admin.listStudents(q);
+    return this.admin.listStudents(q, res);
   }
 
   @Post('api/admin/students')
@@ -249,43 +257,45 @@ export class AdminController {
   @Patch('api/admin/students/:studentId')
   @Roles('ADMIN')
   @RequirePermission('students')
-  async updateStudent(
-    @Req() req: Request,
+  @AuditAction({ action: 'student.update', targetType: 'user', targetIdParam: 'studentId' })
+  updateStudent(
     @Param('studentId') studentId: string,
     @Body(new ZodBodyPipe(UpdateStudentDto)) dto: z.infer<typeof UpdateStudentDto>,
   ) {
-    await this.admin.audit(req.user!.id, 'student.update', 'user', studentId, dto);
     return this.admin.updateStudent(studentId, dto);
   }
 
   @Delete('api/admin/students/:studentId/groups/:groupId')
   @Roles('ADMIN')
   @RequirePermission('students')
-  async removeStudentFromGroup(
-    @Req() req: Request,
+  @AuditAction({
+    action: 'student.group.remove',
+    targetType: 'group',
+    targetIdParam: 'groupId',
+    extraParams: { studentId: 'studentId' },
+  })
+  removeStudentFromGroup(
     @Param('studentId') studentId: string,
     @Param('groupId') groupId: string,
   ) {
-    await this.admin.audit(req.user!.id, 'student.group.remove', 'group', groupId, {
-      studentId,
-    });
     return this.admin.removeStudentFromGroup(studentId, groupId);
   }
 
   @Patch('api/admin/students/:studentId/groups/:groupId/move')
   @Roles('ADMIN')
   @RequirePermission('students')
-  async moveStudentGroup(
-    @Req() req: Request,
+  @AuditAction({
+    action: 'student.group.move',
+    targetType: 'group',
+    targetIdBodyField: 'targetGroupId',
+    extraParams: { studentId: 'studentId', fromGroupId: 'groupId' },
+  })
+  moveStudentGroup(
     @Param('studentId') studentId: string,
     @Param('groupId') groupId: string,
     @Body(new ZodBodyPipe(AdminMoveStudentDto))
     dto: z.infer<typeof AdminMoveStudentDto>,
   ) {
-    await this.admin.audit(req.user!.id, 'student.group.move', 'group', dto.targetGroupId, {
-      studentId,
-      fromGroupId: groupId,
-    });
     return this.admin.moveStudentGroup(studentId, groupId, dto.targetGroupId);
   }
 
@@ -300,10 +310,12 @@ export class AdminController {
       name?: string;
       phone?: string;
       deleted?: string;
+      page?: string;
       limit?: string;
     },
+    @Res({ passthrough: true }) res?: Response,
   ) {
-    return this.admin.listParents(q);
+    return this.admin.listParents(q, res);
   }
 
   @Post('api/admin/parents')
@@ -328,25 +340,25 @@ export class AdminController {
   @Patch('api/admin/parents/:parentId')
   @Roles('ADMIN')
   @RequirePermission('parents')
-  async updateParent(
-    @Req() req: Request,
+  @AuditAction({ action: 'parent.update', targetType: 'user', targetIdParam: 'parentId' })
+  updateParent(
     @Param('parentId') parentId: string,
     @Body(new ZodBodyPipe(UpdateParentDto)) dto: z.infer<typeof UpdateParentDto>,
   ) {
-    await this.admin.audit(req.user!.id, 'parent.update', 'user', parentId, dto);
     return this.admin.updateParent(parentId, dto);
   }
 
   @Post('api/admin/parent-links')
   @Roles('ADMIN')
   @RequirePermission('parents')
-  async linkParentChild(
-    @Req() req: Request,
+  @AuditAction({
+    action: 'parent.link.create',
+    targetType: 'parent_link',
+    targetIdBodyField: 'studentId',
+  })
+  linkParentChild(
     @Body(new ZodBodyPipe(AdminParentLinkDto)) dto: z.infer<typeof AdminParentLinkDto>,
   ) {
-    await this.admin.audit(req.user!.id, 'parent.link.create', 'parent_link', dto.studentId, {
-      parentId: dto.parentId,
-    });
     return this.admin.linkParentChild(dto.parentId, dto.studentId);
   }
 
@@ -362,10 +374,12 @@ export class AdminController {
       categoryId?: string;
       teacherId?: string;
       deleted?: string;
+      page?: string;
       limit?: string;
     },
+    @Res({ passthrough: true }) res?: Response,
   ) {
-    return this.admin.listCourses(q);
+    return this.admin.listCourses(q, res);
   }
 
   @Post('api/admin/courses')
@@ -384,28 +398,33 @@ export class AdminController {
   @Patch('api/admin/courses/:courseId')
   @Roles('ADMIN')
   @RequirePermission('courses')
-  async updateCourse(
-    @Req() req: Request,
+  @AuditAction({ action: 'course.update', targetType: 'course', targetIdParam: 'courseId' })
+  updateCourse(
     @Param('courseId') courseId: string,
     @Body(new ZodBodyPipe(AdminUpdateCourseDto))
     dto: z.infer<typeof AdminUpdateCourseDto>,
   ) {
-    await this.admin.audit(req.user!.id, 'course.update', 'course', courseId, dto);
     return this.admin.updateCourse(courseId, dto);
   }
 
   @Get('api/admin/groups')
   @Roles('ADMIN')
   @RequirePermission('courses', 'students')
-  groups(@Query() q: { deleted?: string; courseId?: string }) {
-    return this.admin.listGroups(q);
+  groups(
+    @Query() q: { deleted?: string; courseId?: string; page?: string; limit?: string },
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    return this.admin.listGroups(q, res);
   }
 
   @Get('api/admin/parent-links')
   @Roles('ADMIN')
   @RequirePermission('parents')
-  parentLinks(@Query() q: { deleted?: string }) {
-    return this.admin.listParentLinks(q);
+  parentLinks(
+    @Query() q: { deleted?: string; page?: string; limit?: string },
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    return this.admin.listParentLinks(q, res);
   }
 
   @Post('api/admin/users/:id/reset-password')
@@ -423,106 +442,109 @@ export class AdminController {
   @Patch('api/admin/users/:userId/status')
   @Roles('ADMIN')
   @RequirePermission('users')
-  async setUserStatus(
-    @Req() req: Request,
+  @AuditAction({ action: 'user.status', targetType: 'user', targetIdParam: 'userId' })
+  setUserStatus(
     @Param('userId') userId: string,
     @Body(new ZodBodyPipe(SetUserStatusDto))
     dto: z.infer<typeof SetUserStatusDto>,
   ) {
-    await this.admin.audit(req.user!.id, 'user.status', 'user', userId, {
-      isActive: dto.isActive,
-    });
     return this.admin.setUserStatus(userId, dto.isActive, dto);
   }
 
   @Delete('api/admin/users/:userId')
   @Roles('ADMIN')
   @RequirePermission('users')
-  async deleteUser(@Req() req: Request, @Param('userId') userId: string) {
-    await this.admin.audit(req.user!.id, 'user.delete', 'user', userId);
+  @AuditAction({ action: 'user.delete', targetType: 'user', targetIdParam: 'userId' })
+  deleteUser(@Param('userId') userId: string) {
     return this.admin.deleteUser(userId);
   }
 
   @Post('api/admin/users/:userId/restore')
   @Roles('ADMIN')
   @RequirePermission('users')
-  async restoreUser(@Req() req: Request, @Param('userId') userId: string) {
-    await this.admin.audit(req.user!.id, 'user.restore', 'user', userId);
+  @AuditAction({ action: 'user.restore', targetType: 'user', targetIdParam: 'userId' })
+  restoreUser(@Param('userId') userId: string) {
     return this.admin.restoreUser(userId);
   }
 
   @Delete('api/admin/courses/:courseId')
   @Roles('ADMIN')
   @RequirePermission('courses')
-  async deleteCourse(@Req() req: Request, @Param('courseId') courseId: string) {
-    await this.admin.audit(req.user!.id, 'course.delete', 'course', courseId);
+  @AuditAction({ action: 'course.delete', targetType: 'course', targetIdParam: 'courseId' })
+  deleteCourse(@Param('courseId') courseId: string) {
     return this.admin.deleteCourse(courseId);
   }
 
   @Post('api/admin/courses/:courseId/restore')
   @Roles('ADMIN')
   @RequirePermission('courses')
-  async restoreCourse(@Req() req: Request, @Param('courseId') courseId: string) {
-    await this.admin.audit(req.user!.id, 'course.restore', 'course', courseId);
+  @AuditAction({ action: 'course.restore', targetType: 'course', targetIdParam: 'courseId' })
+  restoreCourse(@Param('courseId') courseId: string) {
     return this.admin.restoreCourse(courseId);
   }
 
   @Delete('api/admin/groups/:groupId')
   @Roles('ADMIN')
   @RequirePermission('courses')
-  async deleteGroup(@Req() req: Request, @Param('groupId') groupId: string) {
-    await this.admin.audit(req.user!.id, 'group.delete', 'group', groupId);
+  @AuditAction({ action: 'group.delete', targetType: 'group', targetIdParam: 'groupId' })
+  deleteGroup(@Param('groupId') groupId: string) {
     return this.admin.deleteGroup(groupId);
   }
 
   @Post('api/admin/groups/:groupId/restore')
   @Roles('ADMIN')
   @RequirePermission('courses')
-  async restoreGroup(@Req() req: Request, @Param('groupId') groupId: string) {
-    await this.admin.audit(req.user!.id, 'group.restore', 'group', groupId);
+  @AuditAction({ action: 'group.restore', targetType: 'group', targetIdParam: 'groupId' })
+  restoreGroup(@Param('groupId') groupId: string) {
     return this.admin.restoreGroup(groupId);
   }
 
   @Delete('api/admin/parent-links/:parentId/:studentId')
   @Roles('ADMIN')
   @RequirePermission('parents')
-  async deleteParentLink(
-    @Req() req: Request,
+  @AuditAction({
+    action: 'parent.link.delete',
+    targetType: 'parent_link',
+    targetIdParam: 'studentId',
+    extraParams: { parentId: 'parentId' },
+  })
+  deleteParentLink(
     @Param('parentId') parentId: string,
     @Param('studentId') studentId: string,
   ) {
-    await this.admin.audit(req.user!.id, 'parent.link.delete', 'parent_link', studentId, {
-      parentId,
-    });
     return this.admin.deleteParentLink(parentId, studentId);
   }
 
   @Post('api/admin/parent-links/:parentId/:studentId/restore')
   @Roles('ADMIN')
   @RequirePermission('parents')
-  async restoreParentLink(
-    @Req() req: Request,
+  @AuditAction({
+    action: 'parent.link.restore',
+    targetType: 'parent_link',
+    targetIdParam: 'studentId',
+    extraParams: { parentId: 'parentId' },
+  })
+  restoreParentLink(
     @Param('parentId') parentId: string,
     @Param('studentId') studentId: string,
   ) {
-    await this.admin.audit(req.user!.id, 'parent.link.restore', 'parent_link', studentId, {
-      parentId,
-    });
     return this.admin.restoreParentLink(parentId, studentId);
   }
 
   @Post('api/admin/students/:studentId/enroll')
   @Roles('ADMIN')
   @RequirePermission('students')
-  async enroll(
-    @Req() req: Request,
+  @AuditAction({
+    action: 'student.enroll',
+    targetType: 'group',
+    targetIdBodyField: 'groupId',
+    extraParams: { studentId: 'studentId' },
+  })
+  enroll(
     @Param('studentId') studentId: string,
     @Body(new ZodBodyPipe(AdminEnrollDto))
     dto: z.infer<typeof AdminEnrollDto>,
   ) {
-    await this.admin.audit(req.user!.id, 'student.enroll', 'group', dto.groupId, {
-      studentId,
-    });
     return this.admin.adminEnroll(studentId, dto.groupId);
   }
 
@@ -531,6 +553,7 @@ export class AdminController {
   @RequirePermission('audit')
   auditLog(
     @Query('limit') limit?: string,
+    @Query('page') page?: string,
     @Query('action') action?: string,
     @Query('actorId') actorId?: string,
     @Query('userId') userId?: string,
@@ -540,18 +563,24 @@ export class AdminController {
     @Query('actorRole') actorRole?: string,
     @Query('endpoint') endpoint?: string,
     @Query('responseType') responseType?: string,
+    @Res({ passthrough: true }) res?: Response,
   ) {
-    return this.admin.listAudit(Number(limit) || 100, {
-      action,
-      actorId,
-      userId,
-      category,
-      actor,
-      target,
-      actorRole,
-      endpoint,
-      responseType,
-    });
+    return this.admin.listAudit(
+      Number(limit) || 100,
+      {
+        action,
+        actorId,
+        userId,
+        category,
+        actor,
+        target,
+        actorRole,
+        endpoint,
+        responseType,
+        page,
+      },
+      res,
+    );
   }
 
   @Get('api/admin/errors/tail')
@@ -564,8 +593,11 @@ export class AdminController {
   @Get('api/admin/roles')
   @Roles('ADMIN')
   @RequirePermission('roles')
-  roles() {
-    return this.admin.listAdminRoles();
+  roles(
+    @Query() q: { page?: string; limit?: string },
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    return this.admin.listAdminRoles(q, res);
   }
 
   @Post('api/admin/roles')
@@ -596,8 +628,11 @@ export class AdminController {
   @Get('api/admin/admins')
   @Roles('ADMIN')
   @RequirePermission('roles')
-  admins() {
-    return this.admin.listAdmins();
+  admins(
+    @Query() q: { page?: string; limit?: string },
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    return this.admin.listAdmins(q, res);
   }
 
   @Patch('api/admin/admins/:userId/role')
@@ -637,13 +672,14 @@ export class AdminController {
   @Patch('api/admin/notification-settings')
   @Roles('ADMIN')
   @RequirePermission('notifications', 'settings')
+  @AuditAction({ action: 'settings.notifications', targetType: 'settings', staticTargetId: 'global' })
   async updateNotificationSettings(
-    @Req() req: Request,
     @Body(new ZodBodyPipe(NotificationSettingsDto))
     dto: z.infer<typeof NotificationSettingsDto>,
   ) {
-    await this.admin.audit(req.user!.id, 'settings.notifications', 'settings', 'global', dto);
-    return this.notificationSettings.update(dto);
+    const updated = await this.notificationSettings.update(dto);
+    await this.admin.invalidateAllEntitlementsCache();
+    return updated;
   }
 
   // ---------- Taxonomy ----------
@@ -802,8 +838,11 @@ export class AdminController {
   @Get('api/admin/promo-codes')
   @Roles('ADMIN')
   @RequirePermission('settings')
-  listPromoCodes() {
-    return this.admin.listPromoCodes();
+  listPromoCodes(
+    @Query() q: { page?: string; limit?: string },
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    return this.admin.listPromoCodes(q, res);
   }
 
   @Post('api/admin/promo-codes')

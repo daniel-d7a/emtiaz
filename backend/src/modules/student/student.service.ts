@@ -31,7 +31,11 @@ import {
   users,
 } from '../../db/schema';
 import { joinGroupByCode } from '../../lib/group-join';
-import { StorageService } from '../storage/storage.service';
+import {
+  ALLOWED_ATTACHMENT_MIME_TYPES,
+  MAX_HOMEWORK_SUBMISSION_BYTES,
+  StorageService,
+} from '../storage/storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AdminService } from '../admin/admin.service';
 import { UsageService } from '../analytics/usage.service';
@@ -86,7 +90,7 @@ export class StudentService {
 
   private async assertEnrolled(studentId: string, groupId: string) {
     const rows = await db
-      .select({ membership: groupStudents, group: groups })
+      .select({ membership: groupStudents, group: groups, course: courses })
       .from(groupStudents)
       .innerJoin(groups, eq(groupStudents.groupId, groups.id))
       .innerJoin(courses, eq(groups.courseId, courses.id))
@@ -158,8 +162,33 @@ export class StudentService {
   }
 
   async myGroups(studentId: string) {
+    return (await this.myGroupsForStudents([studentId])).get(studentId) ?? [];
+  }
+
+  async myGroupsForStudents(studentIds: string[]) {
+    const byStudent = new Map<
+      string,
+      Array<{
+        group: ReturnType<typeof serializeGroup>;
+        course: ReturnType<typeof serializeCourse>;
+        teacher: {
+          name: string;
+          subject: string | null;
+          theme: typeof users.$inferSelect.landingTheme;
+          bannerUrl: string | null;
+          isTopTeacher: boolean;
+        };
+        joinedAt: string;
+        progress: number;
+        completedLessons: number;
+        totalLessons: number;
+      }>
+    >();
+    if (!studentIds.length) return byStudent;
+
     const enrolled = await db
       .select({
+        studentId: groupStudents.studentId,
         group: groups,
         course: courses,
         joinedAt: groupStudents.joinedAt,
@@ -178,7 +207,7 @@ export class StudentService {
       .leftJoin(categories, eq(users.subjectCategoryId, categories.id))
       .where(
         and(
-          eq(groupStudents.studentId, studentId),
+          inArray(groupStudents.studentId, studentIds),
           isNull(groups.deletedAt),
           isNull(courses.deletedAt),
           isNull(users.deletedAt),
@@ -186,62 +215,82 @@ export class StudentService {
         ),
       );
 
-    if (!enrolled.length) return [];
+    if (!enrolled.length) return byStudent;
 
-    const groupIds = enrolled.map((r) => r.group.id);
+    const groupIds = [...new Set(enrolled.map((r) => r.group.id))];
     const coursesIds = [...new Set(enrolled.map((r) => r.course.id))];
-    const bannerKeys = [...new Set(enrolled.map((r) => r.teacher.banner).filter((k): k is string => !!k))];
-    const bannerUrls = new Map(
-      await Promise.all(bannerKeys.map(async (key) => [key, await this.signedBanner(key)] as const)),
-    );
-    const lessonRows = await db
-      .select({ lessonId: lessons.id, courseId: modules.courseId })
-      .from(lessons)
-      .innerJoin(modules, eq(lessons.moduleId, modules.id))
-      .where(inArray(modules.courseId, coursesIds));
+    const bannerKeys = [
+      ...new Set(enrolled.map((r) => r.teacher.banner).filter((k): k is string => !!k)),
+    ];
 
-    const accessRows = await db
-      .select()
-      .from(groupLessonAccess)
-      .where(inArray(groupLessonAccess.groupId, groupIds));
+    const [bannerEntries, lessonRows, accessRows] = await Promise.all([
+      Promise.all(
+        bannerKeys.map(async (key) => [key, await this.signedBanner(key)] as const),
+      ),
+      db
+        .select({ lessonId: lessons.id, courseId: modules.courseId })
+        .from(lessons)
+        .innerJoin(modules, eq(lessons.moduleId, modules.id))
+        .where(inArray(modules.courseId, coursesIds)),
+      db
+        .select()
+        .from(groupLessonAccess)
+        .where(inArray(groupLessonAccess.groupId, groupIds)),
+    ]);
 
-    const completions = await db
-      .select()
-      .from(lessonCompletions)
-      .where(
-        and(
-          eq(lessonCompletions.studentId, studentId),
-          inArray(
-            lessonCompletions.lessonId,
-            lessonRows.map((r) => r.lessonId),
-          ),
-        ),
-      );
+    const bannerUrls = new Map(bannerEntries);
+    const lessonIds = [...new Set(lessonRows.map((r) => r.lessonId))];
+    const completions = lessonIds.length
+      ? await db
+          .select({
+            studentId: lessonCompletions.studentId,
+            lessonId: lessonCompletions.lessonId,
+          })
+          .from(lessonCompletions)
+          .where(
+            and(
+              inArray(lessonCompletions.studentId, studentIds),
+              inArray(lessonCompletions.lessonId, lessonIds),
+            ),
+          )
+      : [];
 
-    return enrolled.map((r) => {
-      const courseLessons = lessonRows.filter(
-        (lesson) =>
-          lesson.courseId === r.course.id &&
-          !accessRows.some(
-            (access) =>
-              access.groupId === r.group.id &&
-              access.lessonId === lesson.lessonId &&
-              access.isHidden,
-          ),
-      );
-      const isUnlocked = (lessonId: string) => {
-        const row = accessRows.find(
-          (a) => a.groupId === r.group.id && a.lessonId === lessonId,
-        );
-        return row ? row.isUnlocked : r.group.unlockAllByDefault;
-      };
-      const unlockedIds = new Set(
-        courseLessons.filter((l) => isUnlocked(l.lessonId)).map((l) => l.lessonId),
-      );
-      const total = unlockedIds.size;
-      const done = completions.filter((c) => unlockedIds.has(c.lessonId)).length;
+    const completedByStudent = new Map<string, Set<string>>();
+    for (const c of completions) {
+      let set = completedByStudent.get(c.studentId);
+      if (!set) {
+        set = new Set();
+        completedByStudent.set(c.studentId, set);
+      }
+      set.add(c.lessonId);
+    }
+
+    const accessByGroup = new Map<string, Map<string, (typeof accessRows)[number]>>();
+    for (const a of accessRows) {
+      let map = accessByGroup.get(a.groupId);
+      if (!map) {
+        map = new Map();
+        accessByGroup.set(a.groupId, map);
+      }
+      map.set(a.lessonId, a);
+    }
+
+    for (const r of enrolled) {
+      const groupAccess = accessByGroup.get(r.group.id);
+      const studentCompleted = completedByStudent.get(r.studentId);
+      let total = 0;
+      let done = 0;
+      for (const lesson of lessonRows) {
+        if (lesson.courseId !== r.course.id) continue;
+        const access = groupAccess?.get(lesson.lessonId);
+        if (access?.isHidden) continue;
+        const unlocked = access ? access.isUnlocked : r.group.unlockAllByDefault;
+        if (!unlocked) continue;
+        total++;
+        if (studentCompleted?.has(lesson.lessonId)) done++;
+      }
       const { teacher } = r;
-      return {
+      const item = {
         group: serializeGroup(r.group),
         course: serializeCourse(r.course),
         teacher: {
@@ -256,25 +305,159 @@ export class StudentService {
         completedLessons: done,
         totalLessons: total,
       };
-    });
+      const list = byStudent.get(r.studentId) ?? [];
+      list.push(item);
+      byStudent.set(r.studentId, list);
+    }
+
+    return byStudent;
+  }
+
+  /**
+   * Computes earned and max points (quizzes + manual grades) across many
+   * (studentId, groupId) pairs in a single batched round-trip.
+   */
+  async batchGradeTotals(
+    studentIds: string[],
+    groupIds: string[],
+  ): Promise<Map<string, { earned: number; max: number }>> {
+    const totals = new Map<string, { earned: number; max: number }>();
+    if (!studentIds.length || !groupIds.length) return totals;
+
+    const [attempts, hiddenQuizRows, cols, vals] = await Promise.all([
+      db
+        .select({
+          studentId: quizAttempts.studentId,
+          groupId: quizAttempts.groupId,
+          quizId: quizAttempts.quizId,
+          score: quizAttempts.score,
+          maxScore: quizAttempts.maxScore,
+          pending: quizAttempts.pending,
+          submittedAt: quizAttempts.submittedAt,
+        })
+        .from(quizAttempts)
+        .where(
+          and(
+            inArray(quizAttempts.studentId, studentIds),
+            inArray(quizAttempts.groupId, groupIds),
+          ),
+        ),
+      db
+        .select({
+          groupId: groupQuizAccess.groupId,
+          quizId: groupQuizAccess.quizId,
+        })
+        .from(groupQuizAccess)
+        .where(
+          and(
+            inArray(groupQuizAccess.groupId, groupIds),
+            eq(groupQuizAccess.isHidden, true),
+          ),
+        ),
+      db
+        .select({
+          id: manualGradeColumns.id,
+          groupId: manualGradeColumns.groupId,
+          maxScore: manualGradeColumns.maxScore,
+        })
+        .from(manualGradeColumns)
+        .where(inArray(manualGradeColumns.groupId, groupIds)),
+      db
+        .select({
+          studentId: manualGradeValues.studentId,
+          columnId: manualGradeValues.columnId,
+          score: manualGradeValues.score,
+        })
+        .from(manualGradeValues)
+        .where(inArray(manualGradeValues.studentId, studentIds)),
+    ]);
+
+    const uniqueQuizIds = [...new Set(attempts.map((a) => a.quizId))];
+    const questions = uniqueQuizIds.length
+      ? await db
+          .select({
+            quizId: quizQuestions.quizId,
+            points: quizQuestions.points,
+            questionType: quizQuestions.questionType,
+          })
+          .from(quizQuestions)
+          .where(inArray(quizQuestions.quizId, uniqueQuizIds))
+      : [];
+
+    const questionTotals: Record<string, number> = {};
+    for (const q of questions) {
+      questionTotals[q.quizId] =
+        (questionTotals[q.quizId] ?? 0) +
+        (q.points ?? (q.questionType === 'WRITTEN' ? 10 : 1));
+    }
+
+    const hiddenByGroup = new Map<string, Set<string>>();
+    for (const row of hiddenQuizRows) {
+      let set = hiddenByGroup.get(row.groupId);
+      if (!set) {
+        set = new Set();
+        hiddenByGroup.set(row.groupId, set);
+      }
+      set.add(row.quizId);
+    }
+
+    const attemptsByPairQuiz = new Map<string, Map<string, typeof attempts>>();
+    for (const a of attempts) {
+      if (hiddenByGroup.get(a.groupId)?.has(a.quizId)) continue;
+      const pairKey = `${a.studentId}:${a.groupId}`;
+      let byQuiz = attemptsByPairQuiz.get(pairKey);
+      if (!byQuiz) {
+        byQuiz = new Map();
+        attemptsByPairQuiz.set(pairKey, byQuiz);
+      }
+      const list = byQuiz.get(a.quizId) ?? [];
+      list.push(a);
+      byQuiz.set(a.quizId, list);
+    }
+
+    const addPoints = (pairKey: string, earned: number, max: number) => {
+      const entry = totals.get(pairKey) ?? { earned: 0, max: 0 };
+      entry.earned += earned;
+      entry.max += max;
+      totals.set(pairKey, entry);
+    };
+
+    for (const [pairKey, byQuiz] of attemptsByPairQuiz.entries()) {
+      for (const atts of byQuiz.values()) {
+        const graded = atts.filter((a) => !a.pending).sort((a, b) => b.score - a.score);
+        const best = graded[0];
+        if (best) {
+          const quizMax = questionTotals[best.quizId] ?? best.maxScore;
+          addPoints(pairKey, Math.min(best.score, quizMax), quizMax);
+        }
+      }
+    }
+
+    const colMap = new Map(cols.map((c) => [c.id, c]));
+    for (const v of vals) {
+      if (v.score === null) continue;
+      const col = colMap.get(v.columnId);
+      if (!col) continue;
+      addPoints(`${v.studentId}:${col.groupId}`, v.score, col.maxScore);
+    }
+
+    return totals;
   }
 
   async home(studentId: string) {
     const groups = await this.myGroups(studentId);
-    const grades = await Promise.all(
-      groups.map((g) => this.myGrades(studentId, g.group.id)),
-    );
+    const gradeTotals = groups.length
+      ? await this.batchGradeTotals(
+          [studentId],
+          groups.map((g) => g.group.id),
+        )
+      : new Map<string, { earned: number; max: number }>();
+
     let totalEarned = 0;
     let totalMax = 0;
-    for (const g of grades) {
-      const gradedQuizzes = g.quizzes.filter((q) => !q.pending);
-      const nonNullManual = g.manual.filter((m) => m.score !== null);
-      totalEarned +=
-        gradedQuizzes.reduce((sum, q) => sum + q.score, 0) +
-        nonNullManual.reduce((sum, m) => sum + (m.score ?? 0), 0);
-      totalMax +=
-        gradedQuizzes.reduce((sum, q) => sum + q.maxScore, 0) +
-        nonNullManual.reduce((sum, m) => sum + m.maxScore, 0);
+    for (const t of gradeTotals.values()) {
+      totalEarned += t.earned;
+      totalMax += t.max;
     }
     const latestCourses = [...groups]
       .sort((a, b) => new Date(b.joinedAt).getTime() - new Date(a.joinedAt).getTime())
@@ -333,15 +516,48 @@ export class StudentService {
   }
 
   async curriculum(studentId: string, groupId: string) {
-    await this.assertEnrolled(studentId, groupId);
-    const [group] = await db.select().from(groups).where(eq(groups.id, groupId));
-    if (!group) throw new NotFoundException('Group not found');
+    const { group, course } = await this.assertEnrolled(studentId, groupId);
 
-    const mods = await db
-      .select()
-      .from(modules)
-      .where(eq(modules.courseId, group.courseId))
-      .orderBy(asc(modules.displayOrder));
+    const [mods, accessRows, hiddenQuizRows, attemptRows, teacherRows] = await Promise.all([
+      db
+        .select()
+        .from(modules)
+        .where(eq(modules.courseId, group.courseId))
+        .orderBy(asc(modules.displayOrder)),
+      db
+        .select()
+        .from(groupLessonAccess)
+        .where(eq(groupLessonAccess.groupId, groupId)),
+      db
+        .select({ quizId: groupQuizAccess.quizId })
+        .from(groupQuizAccess)
+        .where(
+          and(
+            eq(groupQuizAccess.groupId, groupId),
+            eq(groupQuizAccess.isHidden, true),
+          ),
+        ),
+      db
+        .select()
+        .from(quizAttempts)
+        .where(
+          and(eq(quizAttempts.studentId, studentId), eq(quizAttempts.groupId, groupId)),
+        ),
+      db
+        .select({
+          name: users.name,
+          theme: users.landingTheme,
+          banner: users.landingBanner,
+          avatar: users.image,
+          slug: users.landingSlug,
+          published: users.landingPublished,
+          isTopTeacher: users.isTopTeacher,
+        })
+        .from(users)
+        .where(eq(users.id, course.teacherId)),
+    ]);
+
+    const teacher = teacherRows[0];
 
     const allLessons = mods.length
       ? await db
@@ -351,19 +567,6 @@ export class StudentService {
           .orderBy(asc(lessons.displayOrder))
       : [];
 
-    const accessRows = await db
-      .select()
-      .from(groupLessonAccess)
-      .where(eq(groupLessonAccess.groupId, groupId));
-    const hiddenQuizRows = await db
-      .select({ quizId: groupQuizAccess.quizId })
-      .from(groupQuizAccess)
-      .where(
-        and(
-          eq(groupQuizAccess.groupId, groupId),
-          eq(groupQuizAccess.isHidden, true),
-        ),
-      );
     const hiddenQuizIds = new Set(hiddenQuizRows.map((row) => row.quizId));
     const visibleLessons = allLessons.filter(
       (lesson) =>
@@ -373,35 +576,34 @@ export class StudentService {
     );
 
     const lessonIds = visibleLessons.map((l) => l.id);
-    const attachments = lessonIds.length
-      ? await db
-          .select()
-          .from(lessonAttachments)
-          .where(inArray(lessonAttachments.lessonId, lessonIds))
-      : [];
-    const completions = lessonIds.length
-      ? await db
-          .select()
-          .from(lessonCompletions)
-          .where(
-            and(
-              eq(lessonCompletions.studentId, studentId),
-              inArray(lessonCompletions.lessonId, lessonIds),
-            ),
-          )
-      : [];
     const quizTargets = [
       eq(quizzes.courseId, group.courseId),
       ...(mods.length ? [inArray(quizzes.moduleId, mods.map((m) => m.id))] : []),
       ...(lessonIds.length ? [inArray(quizzes.lessonId, lessonIds)] : []),
     ];
-    const quizRows = await db.select().from(quizzes).where(or(...quizTargets));
-    const attemptRows = await db
-      .select()
-      .from(quizAttempts)
-      .where(
-        and(eq(quizAttempts.studentId, studentId), eq(quizAttempts.groupId, groupId)),
-      );
+
+    const [attachments, completions, quizRows, bannerUrl, avatarUrl] = await Promise.all([
+      lessonIds.length
+        ? db
+            .select()
+            .from(lessonAttachments)
+            .where(inArray(lessonAttachments.lessonId, lessonIds))
+        : Promise.resolve([]),
+      lessonIds.length
+        ? db
+            .select()
+            .from(lessonCompletions)
+            .where(
+              and(
+                eq(lessonCompletions.studentId, studentId),
+                inArray(lessonCompletions.lessonId, lessonIds),
+              ),
+            )
+        : Promise.resolve([]),
+      db.select().from(quizzes).where(or(...quizTargets)),
+      this.signedBanner(teacher?.banner ?? null),
+      this.signedAvatar(teacher?.avatar ?? null),
+    ]);
 
     const isUnlocked = (lessonId: string) => {
       const row = accessRows.find((a) => a.lessonId === lessonId);
@@ -430,30 +632,14 @@ export class StudentService {
       ...serializeQuiz(quiz),
       bestAttempt: bestFor(quiz.id),
     });
-    const [course] = await db
-      .select()
-      .from(courses)
-      .where(eq(courses.id, group.courseId));
-    const [teacher] = await db
-      .select({
-        name: users.name,
-        theme: users.landingTheme,
-        banner: users.landingBanner,
-        avatar: users.image,
-        slug: users.landingSlug,
-        published: users.landingPublished,
-        isTopTeacher: users.isTopTeacher,
-      })
-      .from(users)
-      .where(eq(users.id, course.teacherId));
 
     return {
       course: serializeCourse(course),
       teacher: {
         name: teacher?.name ?? '',
         theme: teacher?.theme ?? null,
-        bannerUrl: await this.signedBanner(teacher?.banner ?? null),
-        avatarUrl: await this.signedAvatar(teacher?.avatar ?? null),
+        bannerUrl,
+        avatarUrl,
         slug: teacher?.published ? teacher.slug : null,
         isTopTeacher: teacher?.isTopTeacher ?? false,
       },
@@ -690,16 +876,22 @@ export class StudentService {
     dto: SubmitHomeworkDto,
   ): Promise<HomeworkSubmissionDto> {
     if (dto.fileSizeBytes !== undefined && dto.fileSizeBytes !== null) {
-      if (dto.fileSizeBytes > 10 * 1024 * 1024) {
+      if (dto.fileSizeBytes > MAX_HOMEWORK_SUBMISSION_BYTES) {
         throw new BadRequestException('File size exceeds maximum allowed limit of 10MB');
       }
     }
 
-    if (dto.r2ObjectKey) {
-      const trimmedKey = dto.r2ObjectKey.trim();
+    const trimmedKey = dto.r2ObjectKey?.trim() || undefined;
+    if (trimmedKey) {
       const validPrefix = `submissions/${homeworkId}/`;
       if (!trimmedKey.startsWith(validPrefix)) {
         throw new ForbiddenException('Invalid storage key prefix');
+      }
+      if (dto.mimeType) {
+        StorageService.validateUploadSpec({
+          mimeType: dto.mimeType,
+          allowedMimeTypes: ALLOWED_ATTACHMENT_MIME_TYPES,
+        });
       }
     }
 
@@ -756,10 +948,27 @@ export class StudentService {
         throw new BadRequestException('Cannot resubmit a graded assignment');
       }
 
+      const verified = trimmedKey
+        ? await this.storage.verifyUploadedObject(trimmedKey, {
+            maxSizeBytes: MAX_HOMEWORK_SUBMISSION_BYTES,
+            allowedMimeTypes: ALLOWED_ATTACHMENT_MIME_TYPES,
+          })
+        : null;
+      const resolvedFileSizeBytes =
+        verified?.contentLength !== undefined
+          ? verified.contentLength
+          : dto.fileSizeBytes !== undefined
+            ? dto.fileSizeBytes
+            : existing.fileSizeBytes;
+      const resolvedMimeType =
+        dto.mimeType !== undefined
+          ? dto.mimeType?.trim() || verified?.contentType || null
+          : verified?.contentType ?? existing.mimeType;
+
       if (
         existing.r2ObjectKey &&
-        dto.r2ObjectKey &&
-        existing.r2ObjectKey !== dto.r2ObjectKey &&
+        trimmedKey &&
+        existing.r2ObjectKey !== trimmedKey &&
         existing.r2ObjectKey.startsWith(`submissions/${homeworkId}/`)
       ) {
         try {
@@ -774,10 +983,10 @@ export class StudentService {
         .set({
           content: dto.content !== undefined ? (dto.content?.trim() || null) : existing.content,
           attachmentType: dto.attachmentType ?? existing.attachmentType,
-          r2ObjectKey: dto.r2ObjectKey !== undefined ? (dto.r2ObjectKey?.trim() || null) : existing.r2ObjectKey,
+          r2ObjectKey: dto.r2ObjectKey !== undefined ? (trimmedKey ?? null) : existing.r2ObjectKey,
           url: dto.url !== undefined ? (dto.url?.trim() || null) : existing.url,
-          fileSizeBytes: dto.fileSizeBytes !== undefined ? dto.fileSizeBytes : existing.fileSizeBytes,
-          mimeType: dto.mimeType !== undefined ? (dto.mimeType?.trim() || null) : existing.mimeType,
+          fileSizeBytes: resolvedFileSizeBytes,
+          mimeType: resolvedMimeType,
           status: 'SUBMITTED',
           isLate,
           revisionCount: existing.revisionCount + 1,
@@ -795,6 +1004,13 @@ export class StudentService {
       return serializeHomeworkSubmission(updated, { maxScore: hw.maxScore });
     }
 
+    const verified = trimmedKey
+      ? await this.storage.verifyUploadedObject(trimmedKey, {
+          maxSizeBytes: MAX_HOMEWORK_SUBMISSION_BYTES,
+          allowedMimeTypes: ALLOWED_ATTACHMENT_MIME_TYPES,
+        })
+      : null;
+
     const [inserted] = await db
       .insert(homeworkSubmissions)
       .values({
@@ -803,10 +1019,10 @@ export class StudentService {
         studentId,
         content: dto.content?.trim() || null,
         attachmentType: dto.attachmentType ?? 'NONE',
-        r2ObjectKey: dto.r2ObjectKey?.trim() || null,
+        r2ObjectKey: trimmedKey ?? null,
         url: dto.url?.trim() || null,
-        fileSizeBytes: dto.fileSizeBytes ?? null,
-        mimeType: dto.mimeType?.trim() || null,
+        fileSizeBytes: verified?.contentLength ?? dto.fileSizeBytes ?? null,
+        mimeType: dto.mimeType?.trim() || verified?.contentType || null,
         status: 'SUBMITTED',
         isLate,
         revisionCount: 0,

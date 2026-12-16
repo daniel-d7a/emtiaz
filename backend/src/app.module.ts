@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { Logger, Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { SentryModule } from '@sentry/nestjs/setup';
@@ -10,7 +10,9 @@ import { TeacherEntitlementsGuard } from './auth/teacher-entitlements.guard';
 import { AdminPermissionGuard } from './modules/admin/admin-permission.guard';
 import { AppThrottlerGuard } from './auth/throttler.guard';
 import { RedisThrottlerStorage } from './auth/redis-throttler.storage';
-import { Redis } from 'ioredis';
+import { RedisModule } from './modules/redis/redis.module';
+import { RedisService } from './modules/redis/redis.service';
+import { JobsModule } from './modules/jobs/jobs.module';
 import { OnboardingModule } from './modules/onboarding/onboarding.module';
 import { StudentModule } from './modules/student/student.module';
 import { TeacherModule } from './modules/teacher/teacher.module';
@@ -20,21 +22,23 @@ import { ParentModule } from './modules/parent/parent.module';
 import { PublicModule } from './modules/public/public.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { LiveSessionsModule } from './modules/live-sessions/live-sessions.module';
+import { AdminMcpModule } from './modules/admin-mcp/admin-mcp.module';
 import { DatabaseLifecycle } from './db';
 import { ConfigModule } from './config/config.module';
-import { AppConfig } from './config/env';
 
 @Module({
   imports: [
     ConfigModule,
+    RedisModule,
+    JobsModule,
     SentryModule.forRoot(),
     ThrottlerModule.forRootAsync({
-      inject: [AppConfig],
-      useFactory: (cfg: AppConfig) => {
+      inject: [RedisService],
+      useFactory: (redisService: RedisService) => {
         const throttlers = [{ ttl: 60_000, limit: 300 }];
-        if (!cfg.env.REDIS_URL) return { throttlers };
-        const redis = new Redis(cfg.env.REDIS_URL, { maxRetriesPerRequest: 1 });
-        redis.on('error', (err) => new Logger('ThrottlerRedis').error(err.message));
+        const redis = redisService.getClient();
+        if (!redis) return { throttlers };
         return { throttlers, storage: new RedisThrottlerStorage(redis) };
       },
     }),
@@ -47,6 +51,8 @@ import { AppConfig } from './config/env';
     AdminModule,
     ParentModule,
     PublicModule,
+    LiveSessionsModule,
+    AdminMcpModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },

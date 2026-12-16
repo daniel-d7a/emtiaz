@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import {
   STUDENT1,
@@ -11,16 +12,20 @@ import {
   seedWorld,
   testPool,
 } from '../../db/test-helpers';
+import { S3Client } from '@aws-sdk/client-s3';
 import { config } from '../../config/env';
+import { StorageService } from '../storage/storage.service';
 
 jest.setTimeout(120000);
 
+let app: INestApplication;
 let server: any;
 let world: Awaited<ReturnType<typeof seedWorld>>;
 let t: Awaited<ReturnType<typeof login>>['session'];
 
 beforeAll(async () => {
   const got = await getApp();
+  app = got.app;
   server = got.server;
   world = await seedWorld();
   t = (await login(server, TEACHER.email, TEACHER.password)).session;
@@ -1311,6 +1316,7 @@ describe('Phase 4: teacher endpoints', () => {
 
   describe('storage', () => {
     const saved: Record<string, string | undefined> = {};
+    let clientSpy: jest.SpyInstance;
     beforeAll(() => {
       // Presigning is offline; dummy config exercises the real (non-stub) code path.
       saved.endpoint = process.env.R2_ENDPOINT;
@@ -1322,8 +1328,15 @@ describe('Phase 4: teacher endpoints', () => {
       process.env.R2_SECRET_ACCESS_KEY = 'test-secret';
       process.env.R2_BUCKET_NAME = 'test-bucket';
       config.reload();
+      const storage = app.get(StorageService);
+      void storage;
+      clientSpy = jest.spyOn(S3Client.prototype, 'send').mockResolvedValue({
+        ContentLength: 1200,
+        ContentType: 'application/pdf',
+      } as never);
     });
     afterAll(() => {
+      clientSpy?.mockRestore();
       for (const [k, v] of Object.entries({
         R2_ENDPOINT: saved.endpoint,
         R2_ACCESS_KEY_ID: saved.key,

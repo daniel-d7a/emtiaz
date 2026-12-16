@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import request from 'supertest';
 import { STUDENT1, TEACHER, closeApp, getApp, getUserByEmail, login, seedWorld, testPool } from '../../db/test-helpers';
+import { PublicController } from './public.controller';
+import { OnboardingController } from '../onboarding/onboarding.controller';
 
 jest.setTimeout(120000);
 
@@ -221,6 +223,59 @@ describe('public teacher landing', () => {
         `UPDATE "user" SET is_top_teacher = false, landing_published = false WHERE id = $1`,
         [teacherUser.id],
       );
+    });
+  });
+
+  describe('catalogue pagination & strict throttling', () => {
+    it('supports page/limit pagination and exposes X-Total-Count, X-Page, X-Limit headers', async () => {
+      const teacher = (await login(server, TEACHER.email, TEACHER.password)).session;
+      await teacher.patch('/api/me').send({
+        landingSlug: 'salim-paginated',
+        landingPublished: true,
+      });
+
+      const secondCourse = await teacher.post('/api/teacher/courses').send({
+        title: 'Zeta Chemistry 10',
+        courseType: 'ACADEMIC',
+        gradeId: (
+          await testPool.query(`SELECT id FROM grades WHERE country='OM' LIMIT 1`)
+        ).rows[0].id,
+      });
+      expect(secondCourse.status).toBe(201);
+
+      const page1 = await request(server).get('/api/public/courses?page=1&limit=1');
+      expect(page1.status).toBe(200);
+      expect(page1.body.courses).toHaveLength(1);
+      expect(page1.body.pagination).toEqual({
+        page: 1,
+        limit: 1,
+        total: 2,
+        totalPages: 2,
+      });
+      expect(page1.headers['x-total-count']).toBe('2');
+      expect(page1.headers['x-page']).toBe('1');
+      expect(page1.headers['x-limit']).toBe('1');
+
+      const page2 = await request(server).get('/api/public/courses?page=2&limit=1');
+      expect(page2.status).toBe(200);
+      expect(page2.body.courses).toHaveLength(1);
+      expect(page2.body.courses[0].id).not.toBe(page1.body.courses[0].id);
+
+      await testPool.query(`DELETE FROM courses WHERE id = $1`, [secondCourse.body.id]);
+      await teacher.patch('/api/me').send({ landingPublished: false });
+    });
+
+    it('applies strict @Throttle limits on check-availability and public courses', () => {
+      const checkAvailLimit = Reflect.getMetadata(
+        'THROTTLER:LIMITdefault',
+        OnboardingController.prototype.checkAvailability,
+      );
+      const publicCoursesLimit = Reflect.getMetadata(
+        'THROTTLER:LIMITdefault',
+        PublicController.prototype.catalogue,
+      );
+      expect(checkAvailLimit).toBeLessThanOrEqual(30);
+      expect(publicCoursesLimit).toBeLessThanOrEqual(100);
     });
   });
 });

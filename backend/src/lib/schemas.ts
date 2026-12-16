@@ -834,3 +834,196 @@ export const RedeemCodeSchema = z.object({
   code: safeText(50),
 });
 export type RedeemCodeDto = z.infer<typeof RedeemCodeSchema>;
+
+// ---------- live sessions (Google Meet v1) ----------
+export const safeHttpsUrl = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2000)
+  .refine(
+    (val) => {
+      if (/\s/.test(val)) return false;
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === 'https:' && parsed.hostname.length > 0;
+      } catch {
+        return false;
+      }
+    },
+    { message: 'Must be a valid https:// URL' },
+  );
+
+export const ianaTimezone = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .refine(
+    (tz) => {
+      try {
+        new Intl.DateTimeFormat(undefined, { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: 'Must be a valid IANA timezone' },
+  );
+
+const isoDateTimeOffset = z.iso.datetime({ offset: true });
+
+export const CreateLiveSessionDto = z
+  .object({
+    title: safeText(200),
+    meetingUrl: safeHttpsUrl,
+    lessonId: uuid.nullable().optional(),
+    startsAt: isoDateTimeOffset,
+    endsAt: isoDateTimeOffset,
+    teacherTimezone: ianaTimezone.optional(),
+    autoMarkAttendance: z.boolean().optional(),
+  })
+  .refine(
+    (dto) => new Date(dto.endsAt).getTime() > new Date(dto.startsAt).getTime(),
+    { message: 'endsAt must be after startsAt', path: ['endsAt'] },
+  );
+
+export const UpdateLiveSessionDto = z
+  .object({
+    title: safeText(200).optional(),
+    meetingUrl: safeHttpsUrl.optional(),
+    lessonId: uuid.nullable().optional(),
+    startsAt: isoDateTimeOffset.optional(),
+    endsAt: isoDateTimeOffset.optional(),
+    teacherTimezone: ianaTimezone.optional(),
+    autoMarkAttendance: z.boolean().optional(),
+  })
+  .refine((dto) => Object.keys(dto).length > 0, {
+    message: 'At least one field to update is required',
+  })
+  .refine(
+    (dto) =>
+      !dto.startsAt ||
+      !dto.endsAt ||
+      new Date(dto.endsAt).getTime() > new Date(dto.startsAt).getTime(),
+    { message: 'endsAt must be after startsAt', path: ['endsAt'] },
+  );
+
+// ---------- admin mcp & claim account ----------
+export const ClaimAccountDto = z.object({
+  token: z.string().trim().min(1).max(256),
+});
+
+const mcpSlugSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/, {
+    message: 'slug must be 3-40 lowercase letters, numbers, or hyphens',
+  });
+
+export const AdminMcpCreateTeacherDto = z
+  .object({
+    name: safeText(120),
+    phoneNumber: z.string().trim().min(1),
+    email: z.email().optional(),
+    country: countrySchema,
+    courseFocus: z.enum(['ACADEMIC', 'GENERAL']).default('ACADEMIC'),
+    subject: optText(80),
+    gradeIds: z.array(uuid).max(24).optional(),
+    customGrades: z.array(safeText(80)).max(20).optional(),
+    slug: mcpSlugSchema.optional(),
+    bio: optText(500),
+    landingPublished: z.boolean().optional(),
+    password: z.string().min(8).max(200).optional(),
+  })
+  .transform((dto) => ({
+    ...dto,
+    phoneNumber: normalizePhone(dto.phoneNumber, dto.country),
+  }))
+  .refine((dto) => isValidPhoneForCountry(dto.phoneNumber, dto.country), {
+    message: 'phone must be a valid number for selected country',
+    path: ['phoneNumber'],
+  });
+
+export const AdminMcpPublishTeacherDto = z.object({
+  published: z.boolean(),
+  slug: mcpSlugSchema.optional(),
+  bio: optText(500),
+});
+
+export const AdminMcpCreateCourseDto = z.object({
+  title: safeText(160),
+  description: optText(2000),
+  courseType: z.enum(['ACADEMIC', 'GENERAL']).default('ACADEMIC'),
+  gradeId: uuid.optional(),
+  gradeName: optText(80),
+  semester: optText(40),
+  categoryId: uuid.optional(),
+  categoryName: optText(80),
+  previewUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((v) => v === '' || /^https?:\/\//i.test(v), 'must be an http(s) URL')
+    .nullable()
+    .optional(),
+  isPublished: z.boolean().optional().default(true),
+  modules: z
+    .array(
+      z.object({
+        title: safeText(160),
+        lessons: z
+          .array(
+            z.object({
+              title: safeText(160),
+              content: optText(20000),
+            }),
+          )
+          .max(100)
+          .default([]),
+      }),
+    )
+    .max(50)
+    .default([]),
+});
+
+export const AdminMcpCreateGroupDto = z.object({
+  courseId: uuid,
+  name: safeText(120),
+  days: groupDays,
+  time: z.string().trim().max(120).nullable().optional(),
+  requiresEntryCode: z.boolean().optional().default(true),
+  unlockAllByDefault: z.boolean().optional().default(true),
+  whatsappMessage: z.string().trim().max(500).nullable().optional(),
+});
+
+export const AdminMcpCreateExamDto = UpsertQuizDto.extend({
+  targetType: z.enum(['course', 'module', 'lesson']),
+  targetId: uuid,
+});
+
+export const AdminMcpEnrollStudentDto = z
+  .object({
+    studentId: z.string().trim().min(1).optional(),
+    name: safeText(120).optional(),
+    phoneNumber: z.string().trim().min(1).optional(),
+    country: countrySchema,
+    email: z.email().optional(),
+    gradeId: uuid.optional(),
+  })
+  .transform((dto) => ({
+    ...dto,
+    phoneNumber: dto.phoneNumber ? normalizePhone(dto.phoneNumber, dto.country) : undefined,
+  }))
+  .refine((dto) => Boolean(dto.studentId || dto.phoneNumber), {
+    message: 'studentId or phoneNumber is required',
+  })
+  .refine(
+    (dto) => !dto.phoneNumber || isValidPhoneForCountry(dto.phoneNumber, dto.country),
+    {
+      message: 'phone must be a valid number for selected country',
+      path: ['phoneNumber'],
+    },
+  );
+

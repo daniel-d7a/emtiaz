@@ -1,14 +1,18 @@
-import { Controller, Get, Headers, NotFoundException, Param, Query, Res } from '@nestjs/common';
+import { Controller, Get, Headers, NotFoundException, Optional, Param, Query, Res } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
-import { and, asc, eq, ilike, inArray, isNull, isNotNull, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, inArray, isNull, isNotNull, type SQL } from 'drizzle-orm';
 import { Public } from '../../auth/public.decorator';
 import { db } from '../../db';
 import { StorageService } from '../storage/storage.service';
 import { NotificationSettingsService } from '../notifications/notification-settings.service';
+import { RedisService } from '../redis/redis.service';
+import { CACHE_KEYS, CACHE_TTL_SEC } from '../redis/cache-keys';
 import { AppConfig, config as defaultConfig } from '../../config/env';
 import { isSyntheticEmail } from '../../lib/synthetic-email';
+import { parsePagination, setPaginationHeaders } from '../../lib/pagination';
 import { categories, courses, grades, lessons, modules, plans, users } from '../../db/schema';
-import type { PublicPlansResponse, TeacherSummary } from '../../../shared/api';
+import type { CourseCatalogue, PublicPlan, PublicPlansResponse, PublicTeacherPage, TeacherSummary } from '../../../shared/api';
 import {
   serializePublicCourseCard,
   serializePublicCourseDetail,
@@ -24,6 +28,7 @@ export class PublicController {
     private readonly storage: StorageService,
     private readonly settings: NotificationSettingsService,
     private readonly config: AppConfig = defaultConfig,
+    @Optional() private readonly redis?: RedisService,
   ) {}
 
   private async publishedTeacher(slug: string) {
@@ -66,8 +71,10 @@ export class PublicController {
     }
   }
 
-  private async publicTeacher(slug: string) {
-    const teacher = await this.publishedTeacher(slug);
+  private async publicTeacherFromRow(
+    slug: string,
+    teacher: Awaited<ReturnType<PublicController['publishedTeacher']>>,
+  ) {
     const { id: _id, image, banner, email, ...rest } = teacher;
     return serializePublicTeacher({
       ...rest,
@@ -78,13 +85,17 @@ export class PublicController {
     });
   }
 
-  private async support() {
-    const settings = await this.settings.get();
+  private supportFromSettings(settings: Awaited<ReturnType<NotificationSettingsService['get']>>) {
     return serializePublicSupport({
       email: settings.supportEmail,
       phone: settings.supportPhone,
       whatsapp: settings.supportWhatsapp,
     });
+  }
+
+  private async support() {
+    const settings = await this.settings.get();
+    return this.supportFromSettings(settings);
   }
 
   @Public()
@@ -107,25 +118,34 @@ export class PublicController {
         secondaryColor: settings.secondaryColor,
         logoUrl: settings.logoUrl,
       },
-      support: await this.support(),
+      support: this.supportFromSettings(settings),
     };
   }
 
   @Public()
   @Get('api/public/plans')
   async listPublicPlans(@Headers('cf-ipcountry') countryHeader?: string | string[]): Promise<PublicPlansResponse> {
-    const settings = await this.settings.get();
-    const rows = await db
-      .select()
-      .from(plans)
-      .where(eq(plans.isPublic, true))
-      .orderBy(asc(plans.displayOrder));
+    const [settings, cachedPlans] = await Promise.all([
+      this.settings.get(),
+      this.redis?.getJson<PublicPlan[]>(CACHE_KEYS.publicPlans) ?? Promise.resolve(null),
+    ]);
+
+    let publicPlans = cachedPlans;
+    if (!publicPlans) {
+      const rows = await db
+        .select()
+        .from(plans)
+        .where(eq(plans.isPublic, true))
+        .orderBy(asc(plans.displayOrder));
+      publicPlans = rows.map(serializePublicPlan);
+      await this.redis?.setJson(CACHE_KEYS.publicPlans, publicPlans, CACHE_TTL_SEC.plans);
+    }
 
     const country = (Array.isArray(countryHeader) ? countryHeader[0] : countryHeader)?.trim().toUpperCase();
     const defaultCurrency = country ? (country === 'EG' ? 'EGP' : 'OMR') : undefined;
 
     return {
-      plans: rows.map(serializePublicPlan),
+      plans: publicPlans,
       yearlyPlanDiscountEnabled: settings.yearlyPlanDiscountEnabled,
       supportWhatsapp: settings.supportWhatsapp,
       ...(defaultCurrency ? { defaultCurrency } : {}),
@@ -201,32 +221,40 @@ export class PublicController {
   @Public()
   @Get('sitemap.xml')
   async sitemap(@Res() res: Response) {
-    const teachers = await db
-      .select({ slug: users.landingSlug })
-      .from(users)
-      .where(
-        and(
-          eq(users.role, 'TEACHER'),
-          eq(users.landingPublished, true),
-          eq(users.isActive, true),
-          isNull(users.deletedAt),
+    const cachedXml = await this.redis?.getString(CACHE_KEYS.sitemap);
+    if (cachedXml) {
+      res.type('application/xml').send(cachedXml);
+      return;
+    }
+
+    const [teachers, publishedCourses] = await Promise.all([
+      db
+        .select({ slug: users.landingSlug })
+        .from(users)
+        .where(
+          and(
+            eq(users.role, 'TEACHER'),
+            eq(users.landingPublished, true),
+            eq(users.isActive, true),
+            isNull(users.deletedAt),
+          ),
         ),
-      );
+      db
+        .select({ courseId: courses.id, slug: users.landingSlug })
+        .from(courses)
+        .innerJoin(users, eq(courses.teacherId, users.id))
+        .where(
+          and(
+            eq(courses.isPublished, true),
+            isNull(courses.deletedAt),
+            eq(users.role, 'TEACHER'),
+            eq(users.landingPublished, true),
+            eq(users.isActive, true),
+            isNull(users.deletedAt),
+          ),
+        ),
+    ]);
     const base = this.config.publicBaseUrl;
-    const publishedCourses = await db
-      .select({ courseId: courses.id, slug: users.landingSlug })
-      .from(courses)
-      .innerJoin(users, eq(courses.teacherId, users.id))
-      .where(
-        and(
-          eq(courses.isPublished, true),
-          isNull(courses.deletedAt),
-          eq(users.role, 'TEACHER'),
-          eq(users.landingPublished, true),
-          eq(users.isActive, true),
-          isNull(users.deletedAt),
-        ),
-      );
     const urls = [
       `${base}/`,
       `${base}/teachers`,
@@ -254,6 +282,7 @@ export class PublicController {
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
       .map((url) => `  <url><loc>${url.replace(/&/g, '&amp;')}</loc></url>`)
       .join('\n')}\n</urlset>\n`;
+    await this.redis?.setString(CACHE_KEYS.sitemap, xml, CACHE_TTL_SEC.sitemap);
     res.type('application/xml').send(xml);
   }
 
@@ -287,6 +316,7 @@ export class PublicController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Get('api/public/courses')
   async catalogue(
     @Query()
@@ -297,9 +327,13 @@ export class PublicController {
       gradeId?: string;
       courseType?: string;
       semester?: string;
+      page?: string;
+      limit?: string;
     },
-  ) {
+    @Res({ passthrough: true }) res?: Response,
+  ): Promise<CourseCatalogue> {
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const { page, limit, offset } = parsePagination(q, 24, 100);
     const visible = [
       eq(courses.isPublished, true),
       isNull(courses.deletedAt),
@@ -320,7 +354,15 @@ export class PublicController {
     }
     if (q.semester) filters.push(eq(courses.semester, q.semester));
 
-    const rows = await db
+    const hasExtraFilters = filters.length > visible.length;
+
+    const totalQuery = db
+      .select({ total: count() })
+      .from(courses)
+      .innerJoin(users, eq(courses.teacherId, users.id))
+      .where(and(...filters));
+
+    const rowsQuery = db
       .select({
         id: courses.id,
         title: courses.title,
@@ -333,7 +375,9 @@ export class PublicController {
         teacherSlug: users.landingSlug,
         teacherTheme: users.landingTheme,
         teacherIsTopTeacher: users.isTopTeacher,
+        subjectId: categories.id,
         subject: categories.name,
+        gradeId: grades.id,
         grade: grades.name,
       })
       .from(courses)
@@ -341,25 +385,46 @@ export class PublicController {
       .leftJoin(categories, eq(users.subjectCategoryId, categories.id))
       .leftJoin(grades, eq(courses.gradeId, grades.id))
       .where(and(...filters))
-      .orderBy(asc(courses.title));
+      .orderBy(asc(courses.title))
+      .limit(limit)
+      .offset(offset);
 
-    const all = await db
-      .select({
-        teacherId: users.id,
-        teacherName: users.name,
-        teacherSlug: users.landingSlug,
-        subjectId: categories.id,
-        subjectName: categories.name,
-        gradeId: grades.id,
-        gradeName: grades.name,
-        semester: courses.semester,
-      })
-      .from(courses)
-      .innerJoin(users, eq(courses.teacherId, users.id))
-      .leftJoin(categories, eq(users.subjectCategoryId, categories.id))
-      .leftJoin(grades, eq(courses.gradeId, grades.id))
-      .where(and(...visible))
-      .orderBy(asc(users.name), asc(courses.title));
+    const [[totalRow], rows] = await Promise.all([totalQuery, rowsQuery]);
+    const total = Number(totalRow?.total ?? 0);
+
+    const needsFullFilterFacets = hasExtraFilters || page > 1 || total > rows.length;
+    const all = needsFullFilterFacets
+      ? await db
+          .select({
+            teacherId: users.id,
+            teacherName: users.name,
+            teacherSlug: users.landingSlug,
+            subjectId: categories.id,
+            subjectName: categories.name,
+            gradeId: grades.id,
+            gradeName: grades.name,
+            semester: courses.semester,
+          })
+          .from(courses)
+          .innerJoin(users, eq(courses.teacherId, users.id))
+          .leftJoin(categories, eq(users.subjectCategoryId, categories.id))
+          .leftJoin(grades, eq(courses.gradeId, grades.id))
+          .where(and(...visible))
+          .orderBy(asc(users.name), asc(courses.title))
+      : null;
+
+    const filterRows =
+      all ??
+      rows.map((r) => ({
+        teacherId: r.teacherId,
+        teacherName: r.teacherName,
+        teacherSlug: r.teacherSlug,
+        subjectId: r.subjectId,
+        subjectName: r.subject,
+        gradeId: r.gradeId,
+        gradeName: r.grade,
+        semester: r.semester,
+      }));
 
     const uniq = <T,>(items: T[], key: (item: T) => string | null) => {
       const seen = new Map<string, T>();
@@ -370,76 +435,114 @@ export class PublicController {
       return [...seen.values()];
     };
 
+    setPaginationHeaders(res, { total, page, limit });
+
     return {
       courses: await Promise.all(
-        rows.map(async ({ image, teacherId, teacherName, teacherSlug, teacherTheme, teacherIsTopTeacher, ...course }) => ({
-          id: course.id,
-          title: course.title,
-          description: course.description,
-          courseType: course.courseType,
-          semester: course.semester,
-          teacher: {
-            id: teacherId,
-            name: teacherName,
-            slug: teacherSlug!,
-            theme: teacherTheme,
-            isTopTeacher: teacherIsTopTeacher,
-          },
-          subject: course.subject,
-          grade: course.grade,
-          imageUrl: await this.signed(image),
-        })),
+        rows.map(
+          async ({
+            image,
+            teacherId,
+            teacherName,
+            teacherSlug,
+            teacherTheme,
+            teacherIsTopTeacher,
+            subjectId: _subjectId,
+            gradeId: _gradeId,
+            ...course
+          }) => ({
+            id: course.id,
+            title: course.title,
+            description: course.description,
+            courseType: course.courseType,
+            semester: course.semester,
+            teacher: {
+              id: teacherId,
+              name: teacherName,
+              slug: teacherSlug!,
+              theme: teacherTheme,
+              isTopTeacher: teacherIsTopTeacher,
+            },
+            subject: course.subject,
+            grade: course.grade,
+            imageUrl: await this.signed(image),
+          }),
+        ),
       ),
       filters: {
         teachers: uniq(
-          all.map((r) => ({ id: r.teacherId, name: r.teacherName, slug: r.teacherSlug! })),
+          filterRows.map((r) => ({ id: r.teacherId, name: r.teacherName, slug: r.teacherSlug! })),
           (r) => r.id,
         ),
         subjects: uniq(
-          all.map((r) => ({ id: r.subjectId, name: r.subjectName })),
+          filterRows
+            .filter((r): r is typeof r & { subjectId: string; subjectName: string } =>
+              Boolean(r.subjectId && r.subjectName),
+            )
+            .map((r) => ({ id: r.subjectId, name: r.subjectName })),
           (r) => r.id,
         ),
         grades: uniq(
-          all.map((r) => ({ id: r.gradeId, name: r.gradeName })),
+          filterRows
+            .filter((r): r is typeof r & { gradeId: string; gradeName: string } =>
+              Boolean(r.gradeId && r.gradeName),
+            )
+            .map((r) => ({ id: r.gradeId, name: r.gradeName })),
           (r) => r.id,
         ),
-        semesters: [...new Set(all.map((r) => r.semester).filter((s): s is string => !!s))],
+        semesters: [...new Set(filterRows.map((r) => r.semester).filter((s): s is string => !!s))],
+      },
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
       },
     };
   }
 
   @Public()
   @Get('api/public/teachers/:slug')
-  async teacher(@Param('slug') slug: string) {
+  async teacher(@Param('slug') slug: string): Promise<PublicTeacherPage> {
+    const cacheKey = CACHE_KEYS.publicTeacher(slug);
+    const cached = await this.redis?.getJson<PublicTeacherPage>(cacheKey);
+    if (cached) return cached;
+
     const teacher = await this.publishedTeacher(slug);
-    const list = await db
-      .select({
-        id: courses.id,
-        title: courses.title,
-        description: courses.description,
-        courseType: courses.courseType,
-        image: courses.image,
-      })
-      .from(courses)
-      .where(
-        and(
-          eq(courses.teacherId, teacher.id),
-          eq(courses.isPublished, true),
-          isNull(courses.deletedAt),
-        ),
-      )
-      .orderBy(asc(courses.title));
+    const [list, publicTeacher, support] = await Promise.all([
+      db
+        .select({
+          id: courses.id,
+          title: courses.title,
+          description: courses.description,
+          courseType: courses.courseType,
+          image: courses.image,
+        })
+        .from(courses)
+        .where(
+          and(
+            eq(courses.teacherId, teacher.id),
+            eq(courses.isPublished, true),
+            isNull(courses.deletedAt),
+          ),
+        )
+        .orderBy(asc(courses.title)),
+      this.publicTeacherFromRow(slug, teacher),
+      this.support(),
+    ]);
 
     const publicCourses = await Promise.all(
       list.map(async ({ image, ...course }) =>
         serializePublicCourseCard(course, await this.signed(image)),
       ),
     );
-    return {
-      teacher: await this.publicTeacher(slug),
+    const payload: PublicTeacherPage = {
+      teacher: publicTeacher,
       courses: publicCourses,
-      support: await this.support(),
+      support,
     };
+    await this.redis?.setJson(cacheKey, payload, CACHE_TTL_SEC.publicTeacher);
+    return payload;
   }
 
   @Public()
@@ -467,11 +570,16 @@ export class PublicController {
     if (!row) throw new NotFoundException('Course not found');
     const { course, gradeName, categoryName } = row;
 
-    const mods = await db
-      .select({ id: modules.id, title: modules.title })
-      .from(modules)
-      .where(eq(modules.courseId, course.id))
-      .orderBy(asc(modules.displayOrder));
+    const [mods, publicTeacher, courseImageUrl, support] = await Promise.all([
+      db
+        .select({ id: modules.id, title: modules.title })
+        .from(modules)
+        .where(eq(modules.courseId, course.id))
+        .orderBy(asc(modules.displayOrder)),
+      this.publicTeacherFromRow(slug, teacher),
+      this.signed(course.image),
+      this.support(),
+    ]);
     const allLessons = mods.length
       ? await db
           .select({ moduleId: lessons.moduleId, title: lessons.title })
@@ -481,9 +589,9 @@ export class PublicController {
       : [];
 
     return {
-      teacher: await this.publicTeacher(slug),
+      teacher: publicTeacher,
       course: serializePublicCourseDetail(course, {
-        imageUrl: await this.signed(course.image),
+        imageUrl: courseImageUrl,
         gradeName,
         categoryName,
       }),
@@ -491,7 +599,7 @@ export class PublicController {
         ...m,
         lessons: allLessons.filter((l) => l.moduleId === m.id).map((l) => l.title),
       })),
-      support: await this.support(),
+      support,
     };
   }
 }

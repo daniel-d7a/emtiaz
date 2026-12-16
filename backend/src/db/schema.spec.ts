@@ -29,6 +29,7 @@ describe('Phase 1: database schema', () => {
       'manual_grade_columns', 'manual_grade_values',
       'plans', 'teacher_subscriptions', 'teacher_discounts',
       'promo_codes', 'teacher_gifts', 'teacher_referrals',
+      'teacher_claim_tokens',
     ]) {
       expect(names).toContain(t);
     }
@@ -118,5 +119,35 @@ describe('Phase 1: database schema', () => {
       `SELECT column_default FROM information_schema.columns WHERE table_name = 'groups' AND column_name = 'requires_entry_code'`,
     );
     expect(rows[0].column_default).toBe('true');
+  });
+
+  it('uses timestamp with time zone across core tables and partial unique indexes for soft deletes', async () => {
+    const { rows: tzRows } = await pool.query<{ table_name: string; column_name: string; data_type: string }>(
+      `SELECT table_name, column_name, data_type
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND data_type = 'timestamp without time zone'`,
+    );
+    expect(tzRows).toEqual([]);
+
+    // Soft-deleted user allows reuse of email, phone, and landing_slug by a new active user
+    await pool.query(
+      `INSERT INTO "user" (id, name, email, phone_number, landing_slug, deleted_at)
+       VALUES ('soft1', 'Soft User', 'reuse@test.om', '+96891119901', 'reuse-slug', now())`,
+    );
+    await expect(
+      pool.query(
+        `INSERT INTO "user" (id, name, email, phone_number, landing_slug)
+         VALUES ('active1', 'Active User', 'reuse@test.om', '+96891119901', 'reuse-slug')`,
+      ),
+    ).resolves.toBeTruthy();
+
+    // Duplicate active email is still rejected
+    await expect(
+      pool.query(
+        `INSERT INTO "user" (id, name, email)
+         VALUES ('active2', 'Dup User', 'reuse@test.om')`,
+      ),
+    ).rejects.toThrow();
   });
 });

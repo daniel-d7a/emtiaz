@@ -670,6 +670,13 @@ export type CatalogueCourse = Pick<
   grade: string | null;
 };
 
+export type PaginationMeta = {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+};
+
 export type CourseCatalogue = {
   courses: CatalogueCourse[];
   filters: {
@@ -678,6 +685,7 @@ export type CourseCatalogue = {
     grades: TaxonomyItem[];
     semesters: string[];
   };
+  pagination?: PaginationMeta;
 };
 
 export type PublicCoursePage = {
@@ -1411,5 +1419,251 @@ export interface CompleteProfileDto {
   monitoringCode?: string;
 }
 
+// ==========================================
+// LIVE SESSIONS (GOOGLE MEET V1)
+// ==========================================
+
+export type LiveSessionSource = 'manual' | 'google_calendar';
+
+export interface LiveSessionDto {
+  id: string;
+  groupId: string;
+  teacherId: string;
+  lessonId: string | null;
+  lessonTitle?: string | null;
+  groupName?: string;
+  courseId?: string;
+  courseTitle?: string;
+  teacherName?: string;
+  title: string;
+  meetingUrl: string;
+  source: LiveSessionSource;
+  startsAt: string;
+  endsAt: string;
+  teacherTimezone: string;
+  autoMarkAttendance: boolean;
+  joinCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateLiveSessionDto {
+  title: string;
+  meetingUrl: string;
+  lessonId?: string | null;
+  startsAt: string;
+  endsAt: string;
+  teacherTimezone?: string;
+  autoMarkAttendance?: boolean;
+}
+
+export interface UpdateLiveSessionDto {
+  title?: string;
+  meetingUrl?: string;
+  lessonId?: string | null;
+  startsAt?: string;
+  endsAt?: string;
+  teacherTimezone?: string;
+  autoMarkAttendance?: boolean;
+}
+
+export interface LiveSessionJoinDto {
+  id: string;
+  sessionId: string;
+  studentId: string;
+  studentName: string;
+  studentPhone: string | null;
+  joinedAt: string;
+}
+
+export interface LiveSessionJoinsResponse {
+  sessionId: string;
+  title: string;
+  joins: LiveSessionJoinDto[];
+}
+
+export interface StudentLiveSessionDto {
+  id: string;
+  groupId: string;
+  groupName: string;
+  courseId: string;
+  courseTitle: string;
+  teacherId: string;
+  teacherName: string;
+  lessonId: string | null;
+  lessonTitle: string | null;
+  title: string;
+  meetingUrl: string;
+  source: LiveSessionSource;
+  startsAt: string;
+  endsAt: string;
+  teacherTimezone: string;
+  autoMarkAttendance: boolean;
+  joinedAt: string | null;
+  createdAt: string;
+}
+
+export interface JoinLiveSessionResponse {
+  meetingUrl: string;
+  attendanceMarked: boolean;
+}
+
+// ==========================================
+// ADMIN MCP & ACCOUNT CLAIMING
+// ==========================================
+
+export interface ClaimAccountDto {
+  token: string;
+}
+
+export interface ClaimAccountResponse {
+  ok: true;
+  mustChangePassword: true;
+  user: User;
+}
+
+export interface AdminMcpTeachersResponse {
+  teachers: AdminTeacherRow[];
+}
+
+export interface AdminMcpTeacherGroupSummary {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  name: string;
+  joinCode: string;
+  days: string | null;
+  time: string | null;
+  isActive: boolean;
+  requiresEntryCode: boolean;
+  unlockAllByDefault: boolean;
+  studentCount: number;
+  createdAt: string;
+}
+
+export interface AdminMcpTeacherSummaryResponse {
+  profile: User;
+  subject: { id: string; name: string; nameAr: string; nameEn: string } | null;
+  published: boolean;
+  publicUrl: string | null;
+  courses: Course[];
+  groups: AdminMcpTeacherGroupSummary[];
+  studentCount: number;
+}
+
+export interface AdminMcpCreateTeacherDto {
+  name: string;
+  phoneNumber: string;
+  email?: string;
+  country?: Country;
+  courseFocus?: CourseType;
+  subject?: string;
+  gradeIds?: string[];
+  customGrades?: string[];
+  slug?: string;
+  bio?: string;
+  landingPublished?: boolean;
+  password?: string;
+}
+
+export interface AdminMcpCreateTeacherResponse {
+  teacher: User;
+  claimUrl: string;
+  expiresAt: string;
+}
+
+export interface AdminMcpLoginLinkResponse {
+  teacherId: string;
+  claimUrl: string;
+  expiresAt: string;
+}
+
+export interface AdminMcpPublishTeacherDto {
+  published: boolean;
+  slug?: string;
+  bio?: string;
+}
+
+export interface AdminMcpPublishTeacherResponse {
+  teacher: User;
+  publicUrl: string | null;
+}
+
+export interface AdminMcpCreateCourseDto {
+  title: string;
+  description?: string;
+  courseType?: CourseType;
+  gradeId?: string;
+  gradeName?: string;
+  semester?: string;
+  categoryId?: string;
+  categoryName?: string;
+  previewUrl?: string | null;
+  isPublished?: boolean;
+  modules?: Array<{
+    title: string;
+    lessons?: Array<{
+      title: string;
+      content?: string;
+    }>;
+  }>;
+}
+
+export interface AdminMcpCreateCourseResponse {
+  course: Course;
+  modules: Array<Module & { lessons: Lesson[] }>;
+}
+
+export interface AdminMcpCreateGroupDto {
+  courseId: string;
+  name: string;
+  days?: string | null;
+  time?: string | null;
+  requiresEntryCode?: boolean;
+  unlockAllByDefault?: boolean;
+  whatsappMessage?: string | null;
+}
+
+export interface AdminMcpCreateGroupResponse {
+  group: Group;
+  joinCode: string;
+  joinUrl: string;
+  whatsappInviteUrl: string;
+}
+
+export interface AdminMcpCreateExamDto {
+  title: string;
+  targetType: 'course' | 'module' | 'lesson';
+  targetId: string;
+  questions: Array<{
+    questionType: QuestionType;
+    prompt: string;
+    imageKey?: string | null;
+    options?: string[] | null;
+    correctAnswer: string;
+    explanation?: string | null;
+    points?: number;
+    displayOrder?: number;
+  }>;
+}
+
+export type AdminMcpCreateExamResponse = TeacherQuiz;
+
+export interface AdminMcpEnrollStudentDto {
+  studentId?: string;
+  name?: string;
+  phoneNumber?: string;
+  country?: Country;
+  email?: string;
+  gradeId?: string;
+}
+
+export interface AdminMcpEnrollStudentResponse {
+  ok: true;
+  groupId: string;
+  student: User;
+  created: boolean;
+  enrolled: boolean;
+}
 
 

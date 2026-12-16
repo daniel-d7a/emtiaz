@@ -1,8 +1,10 @@
-import { Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
-import { and, asc, eq, ilike, inArray, isNull, ne, or } from 'drizzle-orm';
+import { Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException, Optional, UnauthorizedException, type OnApplicationBootstrap } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { makeSignature } from 'better-auth/crypto';
+import { and, asc, eq, gt, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { auth } from '../../auth/auth';
-import { categories, courses, grades, groupStudents, groups, parentStudents, teacherGrades, users } from '../../db/schema';
+import { auditLogs, categories, courses, grades, groupStudents, groups, parentStudents, teacherClaimTokens, teacherGrades, users } from '../../db/schema';
 import * as schema from '../../db/schema';
 import { normalizePhone, isValidPhoneForCountry } from '../../lib/phone';
 import { buildSyntheticEmail, isSyntheticEmail } from '../../lib/synthetic-email';
@@ -13,6 +15,10 @@ import { ParentService } from '../parent/parent.service';
 import { UsageService } from '../analytics/usage.service';
 import { serializeCategory, serializeCourse, serializeGrade, serializeGroup, serializeMe, serializeUser } from '../../lib/serializers';
 import { seedTaxonomy } from '../../db/seed-taxonomy';
+import { sessionRevocationStore } from '../../auth/session-revocation';
+import { RedisService } from '../redis/redis.service';
+import { CACHE_KEYS, CACHE_TTL_SEC, invalidatePublicTeacherCaches } from '../redis/cache-keys';
+import type { CategoryItem, GradeItem } from '../../../shared/api';
 
 export { genJoinCode };
 
@@ -23,6 +29,7 @@ export class OnboardingService implements OnApplicationBootstrap {
     private readonly storage: StorageService,
     private readonly parents: ParentService,
     private readonly usage: UsageService,
+    @Optional() private readonly redis?: RedisService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -50,7 +57,7 @@ export class OnboardingService implements OnApplicationBootstrap {
       const [taken] = await db
         .select({ id: users.id })
         .from(users)
-        .where(eq(users.email, email))
+        .where(and(eq(users.email, email), isNull(users.deletedAt)))
         .limit(1);
       if (taken) {
         return {
@@ -76,9 +83,12 @@ export class OnboardingService implements OnApplicationBootstrap {
         .select({ id: users.id })
         .from(users)
         .where(
-          or(
-            eq(users.phoneNumber, normalized),
-            eq(users.email, syntheticEmail),
+          and(
+            isNull(users.deletedAt),
+            or(
+              eq(users.phoneNumber, normalized),
+              eq(users.email, syntheticEmail),
+            ),
           ),
         )
         .limit(1);
@@ -149,14 +159,19 @@ export class OnboardingService implements OnApplicationBootstrap {
       .insert(categories)
       .values({ name: trimmed, nameAr: trimmed, nameEn: trimmed })
       .returning();
+    await this.redis?.del(CACHE_KEYS.categories);
     return created;
   }
 
   /** Free-text grade from signup/profile forms normalizes into country-scoped grades. */
-  async ensureGrade(name: string, country: schema.Country = 'OM') {
+  async ensureGrade(
+    name: string,
+    country: schema.Country = 'OM',
+    txOrDb: Pick<typeof db, 'select' | 'insert'> = db,
+  ) {
     const trimmed = name.trim();
     if (!trimmed) throw new BadRequestException('grade name is required');
-    const [existing] = await db
+    const [existing] = await txOrDb
       .select()
       .from(grades)
       .where(
@@ -171,7 +186,7 @@ export class OnboardingService implements OnApplicationBootstrap {
       )
       .limit(1);
     if (existing) return existing;
-    const [created] = await db
+    const [created] = await txOrDb
       .insert(grades)
       .values({
         country,
@@ -181,6 +196,7 @@ export class OnboardingService implements OnApplicationBootstrap {
         displayOrder: 99,
       })
       .returning();
+    await this.redis?.del(...CACHE_KEYS.allGradeKeys);
     return created;
   }
 
@@ -190,31 +206,33 @@ export class OnboardingService implements OnApplicationBootstrap {
     gradeIds?: string[],
     customGrades?: string[],
   ) {
-    const resolvedIds = new Set<string>();
-    if (gradeIds?.length) {
-      const validRows = await db
-        .select({ id: grades.id })
-        .from(grades)
-        .where(inArray(grades.id, gradeIds));
-      for (const row of validRows) {
-        resolvedIds.add(row.id);
-      }
-    }
-    if (customGrades?.length) {
-      for (const custom of customGrades) {
-        if (custom.trim()) {
-          const grade = await this.ensureGrade(custom, country);
-          resolvedIds.add(grade.id);
+    await db.transaction(async (tx) => {
+      const resolvedIds = new Set<string>();
+      if (gradeIds?.length) {
+        const validRows = await tx
+          .select({ id: grades.id })
+          .from(grades)
+          .where(inArray(grades.id, gradeIds));
+        for (const row of validRows) {
+          resolvedIds.add(row.id);
         }
       }
-    }
-    await db.delete(teacherGrades).where(eq(teacherGrades.teacherId, teacherId));
-    if (resolvedIds.size > 0) {
-      await db
-        .insert(teacherGrades)
-        .values([...resolvedIds].map((gradeId) => ({ teacherId, gradeId })))
-        .onConflictDoNothing();
-    }
+      if (customGrades?.length) {
+        for (const custom of customGrades) {
+          if (custom.trim()) {
+            const grade = await this.ensureGrade(custom, country, tx);
+            resolvedIds.add(grade.id);
+          }
+        }
+      }
+      await tx.delete(teacherGrades).where(eq(teacherGrades.teacherId, teacherId));
+      if (resolvedIds.size > 0) {
+        await tx
+          .insert(teacherGrades)
+          .values([...resolvedIds].map((gradeId) => ({ teacherId, gradeId })))
+          .onConflictDoNothing();
+      }
+    });
   }
 
   async getTeacherGrades(teacherId: string) {
@@ -386,16 +404,24 @@ export class OnboardingService implements OnApplicationBootstrap {
       .update(users)
       .set({ mustChangePassword: false })
       .where(eq(users.id, userId));
+    await sessionRevocationStore.markBypass(userId);
     return { ok: true, headers: res.headers };
   }
 
-  async listCategories() {
+  async listCategories(): Promise<CategoryItem[]> {
+    const cached = await this.redis?.getJson<CategoryItem[]>(CACHE_KEYS.categories);
+    if (cached) return cached;
     const rows = await db.select().from(categories).orderBy(asc(categories.name));
-    return rows.map(serializeCategory);
+    const serialized = rows.map(serializeCategory);
+    await this.redis?.setJson(CACHE_KEYS.categories, serialized, CACHE_TTL_SEC.taxonomy);
+    return serialized;
   }
 
-  async listGrades(country?: string) {
+  async listGrades(country?: string): Promise<GradeItem[]> {
     const validCountry = country === 'OM' || country === 'EG' ? country : undefined;
+    const cacheKey = CACHE_KEYS.grades(validCountry);
+    const cached = await this.redis?.getJson<GradeItem[]>(cacheKey);
+    if (cached) return cached;
     const rows = validCountry
       ? await db
           .select()
@@ -406,7 +432,9 @@ export class OnboardingService implements OnApplicationBootstrap {
           .select()
           .from(grades)
           .orderBy(asc(grades.country), asc(grades.displayOrder), asc(grades.nameEn));
-    return rows.map(serializeGrade);
+    const serialized = rows.map(serializeGrade);
+    await this.redis?.setJson(cacheKey, serialized, CACHE_TTL_SEC.taxonomy);
+    return serialized;
   }
 
   async updateMe(
@@ -497,7 +525,7 @@ export class OnboardingService implements OnApplicationBootstrap {
         const [taken] = await db
           .select({ id: users.id })
           .from(users)
-          .where(and(eq(users.landingSlug, slug), ne(users.id, userId)))
+          .where(and(eq(users.landingSlug, slug), ne(users.id, userId), isNull(users.deletedAt)))
           .limit(1);
         if (taken) throw new ConflictException('Landing link already taken');
       }
@@ -545,6 +573,10 @@ export class OnboardingService implements OnApplicationBootstrap {
       await this.storage.deleteObject(oldBanner);
     }
     const taughtGrades = updated.role === 'TEACHER' ? await this.getTeacherGrades(userId) : undefined;
+    await sessionRevocationStore.markBypass(userId);
+    if (updated.role === 'TEACHER') {
+      await invalidatePublicTeacherCaches(this.redis, user.landingSlug, updated.landingSlug);
+    }
     if (!user.onboardingCompletedAt && updated.onboardingCompletedAt) {
       await this.usage.track({ userId: updated.id, role: updated.role, event: 'onboarding.completed' });
     }
@@ -554,13 +586,12 @@ export class OnboardingService implements OnApplicationBootstrap {
   async me(userId: string) {
     const [user] = await db.select().from(users).where(eq(users.id, userId));
     if (!user) throw new NotFoundException('User not found');
-    const taughtGrades = user.role === 'TEACHER' ? await this.getTeacherGrades(userId) : [];
-    return serializeMe(
-      user,
-      await this.avatarUrl(userId),
-      await this.bannerUrl(userId),
-      taughtGrades,
-    );
+    const [taughtGrades, avatar, banner] = await Promise.all([
+      user.role === 'TEACHER' ? this.getTeacherGrades(userId) : Promise.resolve([]),
+      this.presignAvatarKey(user.image),
+      this.presignBannerKey(user.landingBanner),
+    ]);
+    return serializeMe(user, avatar, banner, taughtGrades);
   }
 
   async completeProfile(
@@ -642,30 +673,146 @@ export class OnboardingService implements OnApplicationBootstrap {
       metadata: { provider: 'google' },
     });
 
+    await sessionRevocationStore.markBypass(userId);
     const taughtGrades = dto.role === 'TEACHER' ? await this.getTeacherGrades(userId) : undefined;
     return serializeUser(updated, taughtGrades);
   }
 
-  /** Signed URL for the caller's public banner, or null when unset/unconfigured. */
-  async bannerUrl(userId: string): Promise<string | null> {
-    const [user] = await db.select().from(users).where(eq(users.id, userId));
-    if (!user?.landingBanner) return null;
+  /** Atomically consumes a 48h teacher claim token, sets mustChangePassword, and issues a Better Auth session cookie. */
+  async claimAccount(
+    rawToken: string,
+    meta: { ipAddress?: string; userAgent?: string } = {},
+  ) {
+    const trimmed = rawToken.trim();
+    if (!trimmed) {
+      throw new UnauthorizedException('Invalid, expired, or already used claim token');
+    }
+    const tokenHash = createHash('sha256').update(trimmed, 'utf8').digest('hex');
+
+    const updatedUser = await db.transaction(async (tx) => {
+      const [consumed] = await tx
+        .update(teacherClaimTokens)
+        .set({ usedAt: sql`now()` })
+        .where(
+          and(
+            eq(teacherClaimTokens.tokenHash, tokenHash),
+            isNull(teacherClaimTokens.usedAt),
+            gt(teacherClaimTokens.expiresAt, sql`now()`),
+          ),
+        )
+        .returning();
+
+      if (!consumed) {
+        throw new UnauthorizedException('Invalid, expired, or already used claim token');
+      }
+
+      const [user] = await tx
+        .select()
+        .from(users)
+        .where(and(eq(users.id, consumed.userId), isNull(users.deletedAt)))
+        .limit(1);
+
+      if (!user) {
+        throw new UnauthorizedException('Account not found');
+      }
+      if (!user.isActive) {
+        throw new ForbiddenException('Account suspended');
+      }
+
+      const [updated] = await tx
+        .update(users)
+        .set({ mustChangePassword: true, updatedAt: new Date() })
+        .where(eq(users.id, user.id))
+        .returning();
+
+      return updated;
+    });
+
+    await sessionRevocationStore.markBypass(updatedUser.id);
+
+    const authCtx = await auth.$context;
+    const session = await authCtx.internalAdapter.createSession(updatedUser.id, false, {
+      ipAddress: meta.ipAddress ?? '',
+      userAgent: meta.userAgent ?? '',
+    });
+    const signature = await makeSignature(session.token, authCtx.secret);
+    const signedToken = `${session.token}.${signature}`;
+    const attrs = authCtx.authCookies.sessionToken.attributes;
+
+    await db
+      .insert(auditLogs)
+      .values({
+        actorId: updatedUser.id,
+        action: 'auth.claim_account',
+        targetType: 'user',
+        targetId: updatedUser.id,
+        endpoint: '/api/onboarding/claim-account',
+        responseType: 'success',
+        metadata: {
+          httpStatus: 200,
+          ip: meta.ipAddress ?? null,
+          userAgent: meta.userAgent ?? null,
+        },
+      })
+      .catch(() => {});
+
+    const taughtGrades =
+      updatedUser.role === 'TEACHER'
+        ? await this.getTeacherGrades(updatedUser.id)
+        : undefined;
+
+    return {
+      user: serializeUser(updatedUser, taughtGrades),
+      cookie: {
+        name: authCtx.authCookies.sessionToken.name,
+        value: signedToken,
+        sessionDataName: authCtx.authCookies.sessionData.name,
+        options: {
+          httpOnly: attrs.httpOnly,
+          secure: attrs.secure,
+          sameSite: (attrs.sameSite?.toLowerCase() ?? 'lax') as 'lax' | 'strict' | 'none',
+          path: attrs.path,
+          domain: attrs.domain,
+          maxAge: (attrs.maxAge ?? authCtx.sessionConfig.expiresIn) * 1000,
+        },
+      },
+    };
+  }
+
+  private async presignBannerKey(landingBanner: string | null): Promise<string | null> {
+    if (!landingBanner) return null;
     try {
-      return await this.storage.presignedGet(user.landingBanner);
+      return await this.storage.presignedGet(landingBanner);
     } catch {
       return null;
     }
   }
 
-  /** Signed URL for the caller's avatar, or null when unset/unconfigured. */
-  async avatarUrl(userId: string): Promise<string | null> {
-    const [user] = await db.select().from(users).where(eq(users.id, userId));
-    if (!user?.image) return null;
-    if (/^https?:\/\//i.test(user.image)) return user.image;
+  private async presignAvatarKey(image: string | null): Promise<string | null> {
+    if (!image) return null;
+    if (/^https?:\/\//i.test(image)) return image;
     try {
-      return await this.storage.presignedGet(user.image);
+      return await this.storage.presignedGet(image);
     } catch {
       return null;
     }
+  }
+
+  /** Signed URL for the caller's public banner, or null when unset/unconfigured. */
+  async bannerUrl(userId: string): Promise<string | null> {
+    const [user] = await db
+      .select({ landingBanner: users.landingBanner })
+      .from(users)
+      .where(eq(users.id, userId));
+    return this.presignBannerKey(user?.landingBanner ?? null);
+  }
+
+  /** Signed URL for the caller's avatar, or null when unset/unconfigured. */
+  async avatarUrl(userId: string): Promise<string | null> {
+    const [user] = await db
+      .select({ image: users.image })
+      .from(users)
+      .where(eq(users.id, userId));
+    return this.presignAvatarKey(user?.image ?? null);
   }
 }

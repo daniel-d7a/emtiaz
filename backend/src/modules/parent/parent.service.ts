@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db } from '../../db';
 import {
   groupHomeworkAccess,
@@ -85,110 +85,143 @@ export class ParentService {
         ),
       );
 
-    return Promise.all(
-      rows.map(async (student) => {
-        const groups = await this.students.myGroups(student.id);
-        const [reports, withAttendance] = await Promise.all([
-          db
-            .select({
-              id: parentReports.id,
-              message: parentReports.message,
-              createdAt: parentReports.createdAt,
-            })
-            .from(parentReports)
-            .where(
-              and(
-                eq(parentReports.parentId, parentId),
-                eq(parentReports.studentId, student.id),
-              ),
-            )
-            .orderBy(desc(parentReports.createdAt))
-            .limit(5),
-          Promise.all(
-            groups.map(async (group) => ({
-              ...group,
-              attendance: await this.attendance(
-                student.id,
-                group.course.id,
-                group.group.id,
-              ),
-              averageGrade: await this.averageGrade(student.id, group.group.id),
-            })),
+    if (!rows.length) return [];
+
+    const studentIds = rows.map((r) => r.id);
+    const [groupsByStudent, reportRows] = await Promise.all([
+      this.students.myGroupsForStudents(studentIds),
+      db
+        .select({
+          id: parentReports.id,
+          studentId: parentReports.studentId,
+          message: parentReports.message,
+          createdAt: parentReports.createdAt,
+        })
+        .from(parentReports)
+        .where(
+          and(
+            eq(parentReports.parentId, parentId),
+            inArray(parentReports.studentId, studentIds),
           ),
-        ]);
-        return { ...student, groups: withAttendance, reports };
-      }),
-    );
-  }
+        )
+        .orderBy(desc(parentReports.createdAt)),
+    ]);
 
-  private async averageGrade(studentId: string, groupId: string) {
-    const grades = await this.students.myGrades(studentId, groupId);
-    const gradedQuizzes = grades.quizzes.filter((quiz) => !quiz.pending);
-    const nonNullManual = grades.manual.filter((grade) => grade.score !== null);
-    const totalEarned =
-      gradedQuizzes.reduce((sum, q) => sum + q.score, 0) +
-      nonNullManual.reduce((sum, m) => sum + (m.score ?? 0), 0);
-    const totalMax =
-      gradedQuizzes.reduce((sum, q) => sum + q.maxScore, 0) +
-      nonNullManual.reduce((sum, m) => sum + m.maxScore, 0);
-    if (!totalMax) return 0;
-    return Math.round((totalEarned / totalMax) * 100);
-  }
-
-  private async attendance(
-    studentId: string,
-    courseId: string,
-    groupId: string,
-  ) {
-    const courseLessons = await db
-      .select({ id: lessons.id })
-      .from(lessons)
-      .innerJoin(modules, eq(lessons.moduleId, modules.id))
-      .where(eq(modules.courseId, courseId));
-
-    if (!courseLessons.length) {
-      return { present: 0, total: 0, percent: 0 };
+    const reportsByStudent = new Map<
+      string,
+      Array<{ id: string; message: string; createdAt: Date }>
+    >();
+    for (const r of reportRows) {
+      const list = reportsByStudent.get(r.studentId) ?? [];
+      if (list.length < 5) {
+        list.push({ id: r.id, message: r.message, createdAt: r.createdAt });
+        reportsByStudent.set(r.studentId, list);
+      }
     }
 
-    const hiddenLessonRows = await db
-      .select({ lessonId: groupLessonAccess.lessonId })
-      .from(groupLessonAccess)
-      .where(
-        and(
-          eq(groupLessonAccess.groupId, groupId),
-          eq(groupLessonAccess.isHidden, true),
-          inArray(
-            groupLessonAccess.lessonId,
-            courseLessons.map((l) => l.id),
-          ),
-        ),
-      );
-    const hiddenLessonIds = new Set(hiddenLessonRows.map((r) => r.lessonId));
-    const visibleLessonIds = courseLessons
-      .map((l) => l.id)
-      .filter((id) => !hiddenLessonIds.has(id));
+    const allGroups = [...groupsByStudent.values()].flat();
+    const groupIds = [...new Set(allGroups.map((g) => g.group.id))];
+    const courseIds = [...new Set(allGroups.map((g) => g.course.id))];
 
-    if (!visibleLessonIds.length) {
-      return { present: 0, total: 0, percent: 0 };
+    let gradeTotals = new Map<string, { earned: number; max: number }>();
+    let courseLessons: Array<{ id: string; courseId: string }> = [];
+    let hiddenLessonRows: Array<{ groupId: string; lessonId: string }> = [];
+
+    if (groupIds.length) {
+      [gradeTotals, courseLessons, hiddenLessonRows] = await Promise.all([
+        this.students.batchGradeTotals(studentIds, groupIds),
+        db
+          .select({ id: lessons.id, courseId: modules.courseId })
+          .from(lessons)
+          .innerJoin(modules, eq(lessons.moduleId, modules.id))
+          .where(inArray(modules.courseId, courseIds)),
+        db
+          .select({
+            groupId: groupLessonAccess.groupId,
+            lessonId: groupLessonAccess.lessonId,
+          })
+          .from(groupLessonAccess)
+          .where(
+            and(
+              inArray(groupLessonAccess.groupId, groupIds),
+              eq(groupLessonAccess.isHidden, true),
+            ),
+          ),
+      ]);
     }
 
-    const records = await db
-      .select({ isPresent: lessonAttendance.isPresent })
-      .from(lessonAttendance)
-      .where(
-        and(
-          eq(lessonAttendance.studentId, studentId),
-          inArray(lessonAttendance.lessonId, visibleLessonIds),
-        ),
-      );
+    const lessonIds = [...new Set(courseLessons.map((l) => l.id))];
+    const attendanceRows = lessonIds.length
+      ? await db
+          .select({
+            studentId: lessonAttendance.studentId,
+            lessonId: lessonAttendance.lessonId,
+            isPresent: lessonAttendance.isPresent,
+          })
+          .from(lessonAttendance)
+          .where(
+            and(
+              inArray(lessonAttendance.studentId, studentIds),
+              inArray(lessonAttendance.lessonId, lessonIds),
+            ),
+          )
+      : [];
 
-    const marked = records.length;
-    const present = records.filter((r) => r.isPresent).length;
-    return {
-      present,
-      total: marked,
-      percent: marked === 0 ? 0 : Math.round((present / marked) * 100),
-    };
+    const lessonsByCourse = new Map<string, string[]>();
+    for (const l of courseLessons) {
+      const list = lessonsByCourse.get(l.courseId) ?? [];
+      list.push(l.id);
+      lessonsByCourse.set(l.courseId, list);
+    }
+
+    const hiddenByGroup = new Map<string, Set<string>>();
+    for (const h of hiddenLessonRows) {
+      let set = hiddenByGroup.get(h.groupId);
+      if (!set) {
+        set = new Set();
+        hiddenByGroup.set(h.groupId, set);
+      }
+      set.add(h.lessonId);
+    }
+
+    const attendanceByStudentLesson = new Map<string, boolean>();
+    for (const a of attendanceRows) {
+      attendanceByStudentLesson.set(`${a.studentId}:${a.lessonId}`, a.isPresent);
+    }
+
+    return rows.map((student) => {
+      const studentGroups = groupsByStudent.get(student.id) ?? [];
+      const withAttendance = studentGroups.map((group) => {
+        const cLessons = lessonsByCourse.get(group.course.id) ?? [];
+        const hiddenSet = hiddenByGroup.get(group.group.id);
+        let marked = 0;
+        let present = 0;
+        for (const lessonId of cLessons) {
+          if (hiddenSet?.has(lessonId)) continue;
+          const isPresent = attendanceByStudentLesson.get(`${student.id}:${lessonId}`);
+          if (isPresent !== undefined) {
+            marked++;
+            if (isPresent) present++;
+          }
+        }
+        const totals = gradeTotals.get(`${student.id}:${group.group.id}`);
+        return {
+          ...group,
+          attendance: {
+            present,
+            total: marked,
+            percent: marked === 0 ? 0 : Math.round((present / marked) * 100),
+          },
+          averageGrade:
+            totals && totals.max ? Math.round((totals.earned / totals.max) * 100) : 0,
+        };
+      });
+      return {
+        ...student,
+        groups: withAttendance,
+        reports: reportsByStudent.get(student.id) ?? [],
+      };
+    });
   }
 
   async unlink(parentId: string, studentId: string) {
@@ -233,74 +266,98 @@ export class ParentService {
       return [];
     }
 
-    const results: ParentChildHomeworkDto[] = [];
-    const now = new Date();
+    const courseIds = [...new Set(studentGroups.map((g) => g.courseId))];
+    const groupIds = studentGroups.map((g) => g.id);
 
-    for (const group of studentGroups) {
-      const mods = await db.select().from(modules).where(eq(modules.courseId, group.courseId));
-      if (!mods.length) continue;
-
-      const rawLessons = await db
-        .select()
-        .from(lessons)
-        .where(inArray(lessons.moduleId, mods.map((m) => m.id)));
-      if (!rawLessons.length) continue;
-
-      const hiddenLessonRows = await db
-        .select({ lessonId: groupLessonAccess.lessonId })
+    const [mods, hiddenLessonRows] = await Promise.all([
+      db.select({ id: modules.id, courseId: modules.courseId }).from(modules).where(inArray(modules.courseId, courseIds)),
+      db
+        .select({ groupId: groupLessonAccess.groupId, lessonId: groupLessonAccess.lessonId })
         .from(groupLessonAccess)
         .where(
           and(
-            eq(groupLessonAccess.groupId, group.id),
+            inArray(groupLessonAccess.groupId, groupIds),
             eq(groupLessonAccess.isHidden, true),
-            inArray(groupLessonAccess.lessonId, rawLessons.map((l) => l.id)),
           ),
-        );
-      const hiddenLessonIds = new Set(hiddenLessonRows.map((r) => r.lessonId));
-      const visibleLessons = rawLessons.filter((l) => !hiddenLessonIds.has(l.id));
-      if (!visibleLessons.length) continue;
-      const lessonIds = visibleLessons.map((l) => l.id);
+        ),
+    ]);
+    if (!mods.length) return [];
 
-      const homeworkRows = await db
-        .select()
-        .from(homework)
-        .where(
-          and(
-            inArray(homework.lessonId, lessonIds),
-            or(isNull(homework.groupId), eq(homework.groupId, group.id)),
-          ),
-        )
-        .orderBy(asc(homework.displayOrder), asc(homework.createdAt));
-      if (!homeworkRows.length) continue;
+    const modCourseMap = new Map(mods.map((m) => [m.id, m.courseId]));
+    const rawLessons = await db
+      .select({ id: lessons.id, moduleId: lessons.moduleId })
+      .from(lessons)
+      .where(inArray(lessons.moduleId, mods.map((m) => m.id)));
+    if (!rawLessons.length) return [];
 
-      const accessRows = await db
+    const lessonCourseMap = new Map<string, string>();
+    for (const l of rawLessons) {
+      const courseId = modCourseMap.get(l.moduleId);
+      if (courseId) lessonCourseMap.set(l.id, courseId);
+    }
+
+    const homeworkRows = await db
+      .select()
+      .from(homework)
+      .where(
+        and(
+          inArray(homework.lessonId, rawLessons.map((l) => l.id)),
+          or(isNull(homework.groupId), inArray(homework.groupId, groupIds)),
+        ),
+      )
+      .orderBy(asc(homework.displayOrder), asc(homework.createdAt));
+    if (!homeworkRows.length) return [];
+
+    const hwIds = homeworkRows.map((h) => h.id);
+    const [accessRows, submissionRows] = await Promise.all([
+      db
         .select()
         .from(groupHomeworkAccess)
         .where(
           and(
-            eq(groupHomeworkAccess.groupId, group.id),
-            inArray(groupHomeworkAccess.homeworkId, homeworkRows.map((h) => h.id)),
+            inArray(groupHomeworkAccess.groupId, groupIds),
+            inArray(groupHomeworkAccess.homeworkId, hwIds),
           ),
-        );
-      const accessMap = new Map(accessRows.map((a) => [a.homeworkId, a]));
-      const visibleHomework = homeworkRows.filter((h) => !accessMap.get(h.id)?.isHidden);
-      if (!visibleHomework.length) continue;
-
-      const submissionRows = await db
+        ),
+      db
         .select()
         .from(homeworkSubmissions)
         .where(
           and(
-            eq(homeworkSubmissions.groupId, group.id),
+            inArray(homeworkSubmissions.groupId, groupIds),
             eq(homeworkSubmissions.studentId, studentId),
-            inArray(homeworkSubmissions.homeworkId, visibleHomework.map((h) => h.id)),
+            inArray(homeworkSubmissions.homeworkId, hwIds),
           ),
-        );
-      const submissionMap = new Map(submissionRows.map((s) => [s.homeworkId, s]));
+        ),
+    ]);
 
-      for (const hw of visibleHomework) {
-        const access = accessMap.get(hw.id);
-        const sub = submissionMap.get(hw.id);
+    const hiddenLessonsByGroup = new Map<string, Set<string>>();
+    for (const row of hiddenLessonRows) {
+      let set = hiddenLessonsByGroup.get(row.groupId);
+      if (!set) {
+        set = new Set();
+        hiddenLessonsByGroup.set(row.groupId, set);
+      }
+      set.add(row.lessonId);
+    }
+
+    const accessMap = new Map(accessRows.map((a) => [`${a.groupId}:${a.homeworkId}`, a]));
+    const submissionMap = new Map(submissionRows.map((s) => [`${s.groupId}:${s.homeworkId}`, s]));
+
+    const results: ParentChildHomeworkDto[] = [];
+    const now = new Date();
+
+    for (const group of studentGroups) {
+      const hiddenSet = hiddenLessonsByGroup.get(group.id);
+      for (const hw of homeworkRows) {
+        if (lessonCourseMap.get(hw.lessonId) !== group.courseId) continue;
+        if (hiddenSet?.has(hw.lessonId)) continue;
+        if (hw.groupId && hw.groupId !== group.id) continue;
+
+        const access = accessMap.get(`${group.id}:${hw.id}`);
+        if (access?.isHidden) continue;
+
+        const sub = submissionMap.get(`${group.id}:${hw.id}`);
         const due = access?.dueDate ? new Date(access.dueDate) : null;
         let isUrgent = false;
         if ((!sub || sub.status !== 'GRADED') && due) {

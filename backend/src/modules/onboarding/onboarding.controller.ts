@@ -1,11 +1,12 @@
-import { Body, Controller, Get, NotFoundException, Param, Patch, Post, Query, Req, Res, ServiceUnavailableException } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, Patch, Post, Query, Req, Res, ServiceUnavailableException } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import type { Request } from 'express';
 import { auth } from '../../auth/auth';
 import { Public } from '../../auth/public.decorator';
 import { Roles } from '../../auth/roles.decorator';
 import { OnboardingService } from './onboarding.service';
-import { ZodBodyPipe, CheckAvailabilityDto, CompleteProfileDto, TeacherSignupDto, StudentSignupDto, ParentSignupDto, UpdateMeDto, ChangePasswordDto, JoinEntryDto } from '../../lib/schemas';
+import { ZodBodyPipe, CheckAvailabilityDto, ClaimAccountDto, CompleteProfileDto, TeacherSignupDto, StudentSignupDto, ParentSignupDto, UpdateMeDto, ChangePasswordDto, JoinEntryDto } from '../../lib/schemas';
 import { toWebHeaders } from '../../auth/web-headers';
 import { z } from 'zod';
 import { sql } from 'drizzle-orm';
@@ -31,6 +32,7 @@ export class OnboardingController {
     return this.onboarding.joinByCode(req.user.id, joinCode, dto.entryCode);
   }
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post('api/onboarding/check-availability')
   async checkAvailability(
     @Body(new ZodBodyPipe(CheckAvailabilityDto))
@@ -67,6 +69,25 @@ export class OnboardingController {
   ) {
     const user = await this.onboarding.createParent(dto);
     return { user, status: 'ok' };
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('api/onboarding/claim-account')
+  @HttpCode(HttpStatus.OK)
+  async claimAccount(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body(new ZodBodyPipe(ClaimAccountDto))
+    dto: z.infer<typeof ClaimAccountDto>,
+  ) {
+    const { cookie, user } = await this.onboarding.claimAccount(dto.token, {
+      ipAddress: req.ip ?? '',
+      userAgent: req.get('user-agent') ?? '',
+    });
+    res.cookie(cookie.name, cookie.value, cookie.options);
+    res.clearCookie(cookie.sessionDataName, { path: cookie.options.path });
+    return { ok: true as const, mustChangePassword: true as const, user };
   }
 
   @Get('api/me')

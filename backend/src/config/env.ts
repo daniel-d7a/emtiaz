@@ -24,6 +24,9 @@ export const envSchema = z.object({
   DATABASE_URL: optionalString(),
   TEST_DATABASE_URL: optionalString(),
   MIGRATIONS_DIR: optionalString(),
+  DB_POOL_MAX: emptyToUndefined(z.coerce.number().int().positive().default(20)),
+  DB_POOL_IDLE_TIMEOUT_MS: emptyToUndefined(z.coerce.number().int().nonnegative().default(30_000)),
+  DB_POOL_CONNECTION_TIMEOUT_MS: emptyToUndefined(z.coerce.number().int().positive().default(5_000)),
 
   FRONTEND_URL: optionalString(),
   BETTER_AUTH_SECRET: optionalString(),
@@ -68,6 +71,10 @@ export const envSchema = z.object({
   ADMIN_EMAIL: optionalString(),
   ADMIN_PASSWORD: optionalString(),
   ADMIN_NAME: emptyToUndefined(z.string().trim().default('Platform Admin')),
+
+  APP_URL: optionalString(),
+  ADMIN_MCP_API_KEY: emptyToUndefined(z.string().trim().min(32).optional()),
+  ADMIN_MCP_ACTOR_EMAIL: emptyToUndefined(z.string().trim().email().optional()),
 
   SEED_DEMO_PASSWORD: emptyToUndefined(z.string().default('demo-password')),
   SEED_ADMIN_PASSWORD: emptyToUndefined(z.string().default('admin-password-123')),
@@ -140,6 +147,11 @@ export class AppConfig {
   get publicBaseUrl(): string {
     const fallback = this.isProd ? 'https://emtyazapp.com' : 'http://localhost:8088';
     return (this.env.FRONTEND_URL ?? fallback).replace(/\/$/, '');
+  }
+
+  /** Base URL used for generated account-claim and join links. */
+  get appUrl(): string {
+    return (this.env.APP_URL ?? this.env.FRONTEND_URL ?? this.publicBaseUrl).replace(/\/$/, '');
   }
 
   get sentryEnvironment() {

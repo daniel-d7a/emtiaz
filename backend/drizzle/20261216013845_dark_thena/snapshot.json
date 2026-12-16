@@ -1,0 +1,875 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "30f2016f-611f-4b4d-bf43-f31707d0a7ec",
+  "prevIds": [
+    "990d7558-6468-4d69-b5ed-aec7b191b8b6"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "plans",
+        "plans_slug_idx"
+      ],
+      "writes": [
+        "s|idx|public.plans_slug_idx",
+        "n|idx|public.plans_slug_idx",
+        "e|idx|public.plans_slug_idx",
+        "n|rel|public.plans_slug_idx"
+      ],
+      "reads": [
+        "e|tbl|public.plans",
+        "n|sch|public",
+        "e|col|public.plans.slug"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "promo_codes",
+        "promo_codes_code_idx"
+      ],
+      "writes": [
+        "s|idx|public.promo_codes_code_idx",
+        "n|idx|public.promo_codes_code_idx",
+        "e|idx|public.promo_codes_code_idx",
+        "n|rel|public.promo_codes_code_idx"
+      ],
+      "reads": [
+        "e|tbl|public.promo_codes",
+        "n|sch|public",
+        "e|col|public.promo_codes.code"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "teacher_discounts",
+        "teacher_discounts_teacher_idx"
+      ],
+      "writes": [
+        "s|idx|public.teacher_discounts_teacher_idx",
+        "n|idx|public.teacher_discounts_teacher_idx",
+        "e|idx|public.teacher_discounts_teacher_idx",
+        "n|rel|public.teacher_discounts_teacher_idx"
+      ],
+      "reads": [
+        "e|tbl|public.teacher_discounts",
+        "n|sch|public",
+        "e|col|public.teacher_discounts.teacher_id"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "teacher_referrals",
+        "teacher_referrals_taker_idx"
+      ],
+      "writes": [
+        "s|idx|public.teacher_referrals_taker_idx",
+        "n|idx|public.teacher_referrals_taker_idx",
+        "e|idx|public.teacher_referrals_taker_idx",
+        "n|rel|public.teacher_referrals_taker_idx"
+      ],
+      "reads": [
+        "e|tbl|public.teacher_referrals",
+        "n|sch|public",
+        "e|col|public.teacher_referrals.taker_teacher_id"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "teacher_grades",
+        "teacher_grades_teacher_idx"
+      ],
+      "writes": [
+        "s|idx|public.teacher_grades_teacher_idx",
+        "n|idx|public.teacher_grades_teacher_idx",
+        "e|idx|public.teacher_grades_teacher_idx",
+        "n|rel|public.teacher_grades_teacher_idx"
+      ],
+      "reads": [
+        "e|tbl|public.teacher_grades",
+        "n|sch|public",
+        "e|col|public.teacher_grades.teacher_id"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "group_homework_access",
+        "group_homework_group_idx"
+      ],
+      "writes": [
+        "s|idx|public.group_homework_group_idx",
+        "n|idx|public.group_homework_group_idx",
+        "e|idx|public.group_homework_group_idx",
+        "n|rel|public.group_homework_group_idx"
+      ],
+      "reads": [
+        "e|tbl|public.group_homework_access",
+        "n|sch|public",
+        "e|col|public.group_homework_access.group_id"
+      ],
+      "sharedWrites": []
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "courses",
+        "course_deleted_published_idx"
+      ],
+      "writes": [
+        "s|idx|public.course_deleted_published_idx",
+        "n|idx|public.course_deleted_published_idx",
+        "e|idx|public.course_deleted_published_idx",
+        "n|rel|public.course_deleted_published_idx"
+      ],
+      "reads": [
+        "n|tbl|public.courses",
+        "n|sch|public",
+        "n|col|public.courses.deleted_at",
+        "n|col|public.courses.is_published"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "courses",
+        "course_grade_idx"
+      ],
+      "writes": [
+        "s|idx|public.course_grade_idx",
+        "n|idx|public.course_grade_idx",
+        "e|idx|public.course_grade_idx",
+        "n|rel|public.course_grade_idx"
+      ],
+      "reads": [
+        "n|tbl|public.courses",
+        "n|sch|public",
+        "n|col|public.courses.grade_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "courses",
+        "course_category_idx"
+      ],
+      "writes": [
+        "s|idx|public.course_category_idx",
+        "n|idx|public.course_category_idx",
+        "e|idx|public.course_category_idx",
+        "n|rel|public.course_category_idx"
+      ],
+      "reads": [
+        "n|tbl|public.courses",
+        "n|sch|public",
+        "n|col|public.courses.category_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "group_students",
+        "group_student_joined_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.group_student_joined_at_idx",
+        "n|idx|public.group_student_joined_at_idx",
+        "e|idx|public.group_student_joined_at_idx",
+        "n|rel|public.group_student_joined_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.group_students",
+        "n|sch|public",
+        "n|col|public.group_students.joined_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "lesson_attachments",
+        "attachment_group_idx"
+      ],
+      "writes": [
+        "s|idx|public.attachment_group_idx",
+        "n|idx|public.attachment_group_idx",
+        "e|idx|public.attachment_group_idx",
+        "n|rel|public.attachment_group_idx"
+      ],
+      "reads": [
+        "n|tbl|public.lesson_attachments",
+        "n|sch|public",
+        "n|col|public.lesson_attachments.group_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "manual_grade_columns",
+        "manual_grade_col_group_idx"
+      ],
+      "writes": [
+        "s|idx|public.manual_grade_col_group_idx",
+        "n|idx|public.manual_grade_col_group_idx",
+        "e|idx|public.manual_grade_col_group_idx",
+        "n|rel|public.manual_grade_col_group_idx"
+      ],
+      "reads": [
+        "n|tbl|public.manual_grade_columns",
+        "n|sch|public",
+        "n|col|public.manual_grade_columns.group_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "quizzes",
+        "quiz_lesson_idx"
+      ],
+      "writes": [
+        "s|idx|public.quiz_lesson_idx",
+        "n|idx|public.quiz_lesson_idx",
+        "e|idx|public.quiz_lesson_idx",
+        "n|rel|public.quiz_lesson_idx"
+      ],
+      "reads": [
+        "n|tbl|public.quizzes",
+        "n|sch|public",
+        "n|col|public.quizzes.lesson_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "quizzes",
+        "quiz_module_idx"
+      ],
+      "writes": [
+        "s|idx|public.quiz_module_idx",
+        "n|idx|public.quiz_module_idx",
+        "e|idx|public.quiz_module_idx",
+        "n|rel|public.quiz_module_idx"
+      ],
+      "reads": [
+        "n|tbl|public.quizzes",
+        "n|sch|public",
+        "n|col|public.quizzes.module_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "quizzes",
+        "quiz_course_idx"
+      ],
+      "writes": [
+        "s|idx|public.quiz_course_idx",
+        "n|idx|public.quiz_course_idx",
+        "e|idx|public.quiz_course_idx",
+        "n|rel|public.quiz_course_idx"
+      ],
+      "reads": [
+        "n|tbl|public.quizzes",
+        "n|sch|public",
+        "n|col|public.quizzes.course_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "session",
+        "session_expires_idx"
+      ],
+      "writes": [
+        "s|idx|public.session_expires_idx",
+        "n|idx|public.session_expires_idx",
+        "e|idx|public.session_expires_idx",
+        "n|rel|public.session_expires_idx"
+      ],
+      "reads": [
+        "n|tbl|public.session",
+        "n|sch|public",
+        "n|col|public.session.expires_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "user",
+        "user_deleted_idx"
+      ],
+      "writes": [
+        "s|idx|public.user_deleted_idx",
+        "n|idx|public.user_deleted_idx",
+        "e|idx|public.user_deleted_idx",
+        "n|rel|public.user_deleted_idx"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.user.deleted_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "user",
+        "user_grade_idx"
+      ],
+      "writes": [
+        "s|idx|public.user_grade_idx",
+        "n|idx|public.user_grade_idx",
+        "e|idx|public.user_grade_idx",
+        "n|rel|public.user_grade_idx"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.user.grade_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "user",
+        "user_subject_category_idx"
+      ],
+      "writes": [
+        "s|idx|public.user_subject_category_idx",
+        "n|idx|public.user_subject_category_idx",
+        "e|idx|public.user_subject_category_idx",
+        "n|rel|public.user_subject_category_idx"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.user.subject_category_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "user",
+        "user_landing_published_idx"
+      ],
+      "writes": [
+        "s|idx|public.user_landing_published_idx",
+        "n|idx|public.user_landing_published_idx",
+        "e|idx|public.user_landing_published_idx",
+        "n|rel|public.user_landing_published_idx"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.user.landing_published"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "verification",
+        "verification_identifier_idx"
+      ],
+      "writes": [
+        "s|idx|public.verification_identifier_idx",
+        "n|idx|public.verification_identifier_idx",
+        "e|idx|public.verification_identifier_idx",
+        "n|rel|public.verification_identifier_idx"
+      ],
+      "reads": [
+        "n|tbl|public.verification",
+        "n|sch|public",
+        "n|col|public.verification.identifier"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "verification",
+        "verification_expires_idx"
+      ],
+      "writes": [
+        "s|idx|public.verification_expires_idx",
+        "n|idx|public.verification_expires_idx",
+        "e|idx|public.verification_expires_idx",
+        "n|rel|public.verification_expires_idx"
+      ],
+      "reads": [
+        "n|tbl|public.verification",
+        "n|sch|public",
+        "n|col|public.verification.expires_at"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "courses",
+        "name": "course_deleted_published_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "deleted_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "is_published",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "courses",
+        "name": "course_grade_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "grade_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "courses",
+        "name": "course_category_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "category_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "group_students",
+        "name": "group_student_joined_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "joined_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lesson_attachments",
+        "name": "attachment_group_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "group_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "manual_grade_columns",
+        "name": "manual_grade_col_group_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "group_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quizzes",
+        "name": "quiz_lesson_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "lesson_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quizzes",
+        "name": "quiz_module_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "module_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "quizzes",
+        "name": "quiz_course_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "course_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "session",
+        "name": "session_expires_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "user_deleted_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "deleted_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "user_grade_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "grade_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "user_subject_category_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "subject_category_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "user_landing_published_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "landing_published",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "verification",
+        "name": "verification_identifier_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "identifier",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "verification",
+        "name": "verification_expires_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"plans_slug_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"promo_codes_code_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"teacher_discounts_teacher_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"teacher_referrals_taker_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"teacher_grades_teacher_idx\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"group_homework_group_idx\"]"
+    }
+  ]
+}

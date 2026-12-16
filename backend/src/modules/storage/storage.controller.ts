@@ -18,7 +18,16 @@ import {
   parentStudents,
 } from '../../db/schema';
 import { Roles } from '../../auth/roles.decorator';
-import { StorageService } from './storage.service';
+import {
+  ALLOWED_ATTACHMENT_MIME_TYPES,
+  ALLOWED_IMAGE_MIME_TYPES,
+  MAX_ATTACHMENT_BYTES,
+  MAX_AVATAR_BYTES,
+  MAX_BANNER_BYTES,
+  MAX_COURSE_IMAGE_BYTES,
+  MAX_QUIZ_IMAGE_BYTES,
+  StorageService,
+} from './storage.service';
 import { TeacherEntitlementsService } from '../teacher/teacher-entitlements.service';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { serializeAttachment } from '../../lib/serializers';
@@ -46,7 +55,12 @@ export class StorageController {
       await this.entitlementsService.assertCanUploadStorage(req.user!.id, dto.fileSizeBytes);
     }
     const objectKey = StorageService.buildObjectKey(dto.courseId, dto.lessonId, dto.fileName);
-    const uploadUrl = await this.storage.presignedPut(objectKey);
+    const uploadUrl = await this.storage.presignedPut(objectKey, {
+      contentType: dto.mimeType,
+      contentLength: dto.fileSizeBytes,
+      maxSizeBytes: MAX_ATTACHMENT_BYTES,
+      allowedMimeTypes: ALLOWED_ATTACHMENT_MIME_TYPES,
+    });
     return { objectKey, uploadUrl };
   }
 
@@ -64,7 +78,13 @@ export class StorageController {
     if (!course) throw new NotFoundException('Course not found');
     if (course.teacherId !== req.user!.id) throw new ForbiddenException('Not your course');
     const objectKey = StorageService.buildCourseImageKey(dto.courseId, dto.fileName);
-    return { objectKey, uploadUrl: await this.storage.presignedPut(objectKey) };
+    const uploadUrl = await this.storage.presignedPut(objectKey, {
+      contentType: dto.mimeType,
+      contentLength: dto.fileSizeBytes,
+      maxSizeBytes: MAX_COURSE_IMAGE_BYTES,
+      allowedMimeTypes: ALLOWED_IMAGE_MIME_TYPES,
+    });
+    return { objectKey, uploadUrl };
   }
 
   @Roles('TEACHER')
@@ -81,7 +101,13 @@ export class StorageController {
     if (!course) throw new NotFoundException('Course not found');
     if (course.teacherId !== req.user!.id) throw new ForbiddenException('Not your course');
     const objectKey = StorageService.buildQuizImageKey(dto.courseId, dto.fileName);
-    return { objectKey, uploadUrl: await this.storage.presignedPut(objectKey) };
+    const uploadUrl = await this.storage.presignedPut(objectKey, {
+      contentType: dto.mimeType,
+      contentLength: dto.fileSizeBytes,
+      maxSizeBytes: MAX_QUIZ_IMAGE_BYTES,
+      allowedMimeTypes: ALLOWED_IMAGE_MIME_TYPES,
+    });
+    return { objectKey, uploadUrl };
   }
 
   @Roles('TEACHER')
@@ -92,7 +118,13 @@ export class StorageController {
     dto: z.infer<typeof BannerUploadDto>,
   ) {
     const objectKey = StorageService.buildBannerKey(req.user!.id, dto.fileName);
-    return { objectKey, uploadUrl: await this.storage.presignedPut(objectKey) };
+    const uploadUrl = await this.storage.presignedPut(objectKey, {
+      contentType: dto.mimeType,
+      contentLength: dto.fileSizeBytes,
+      maxSizeBytes: MAX_BANNER_BYTES,
+      allowedMimeTypes: ALLOWED_IMAGE_MIME_TYPES,
+    });
+    return { objectKey, uploadUrl };
   }
 
   @Roles('TEACHER', 'STUDENT', 'ADMIN', 'PARENT')
@@ -103,7 +135,13 @@ export class StorageController {
     dto: z.infer<typeof AvatarUploadDto>,
   ) {
     const objectKey = StorageService.buildAvatarKey(req.user!.id, dto.fileName);
-    return { objectKey, uploadUrl: await this.storage.presignedPut(objectKey) };
+    const uploadUrl = await this.storage.presignedPut(objectKey, {
+      contentType: dto.mimeType,
+      contentLength: dto.fileSizeBytes,
+      maxSizeBytes: MAX_AVATAR_BYTES,
+      allowedMimeTypes: ALLOWED_IMAGE_MIME_TYPES,
+    });
+    return { objectKey, uploadUrl };
   }
 
   @Roles('TEACHER', 'STUDENT', 'ADMIN', 'PARENT')
@@ -161,6 +199,33 @@ export class StorageController {
         );
       if (!group) throw new ForbiddenException('Group not in this course');
     }
+    let resolvedSizeBytes = dto.fileSizeBytes;
+    let resolvedMimeType = dto.mimeType;
+    if (dto.objectKey) {
+      if (dto.mimeType) {
+        StorageService.validateUploadSpec({
+          mimeType: dto.mimeType,
+          allowedMimeTypes: ALLOWED_ATTACHMENT_MIME_TYPES,
+        });
+      }
+      if (dto.fileSizeBytes !== undefined) {
+        StorageService.validateUploadSpec({
+          fileSizeBytes: dto.fileSizeBytes,
+          maxSizeBytes: MAX_ATTACHMENT_BYTES,
+        });
+      }
+      const verified = await this.storage.verifyUploadedObject(dto.objectKey, {
+        maxSizeBytes: MAX_ATTACHMENT_BYTES,
+        allowedMimeTypes: ALLOWED_ATTACHMENT_MIME_TYPES,
+      });
+      if (verified?.contentLength !== undefined) {
+        resolvedSizeBytes = verified.contentLength;
+        await this.entitlementsService.assertCanUploadStorage(req.user!.id, verified.contentLength);
+      }
+      if (!resolvedMimeType && verified?.contentType) {
+        resolvedMimeType = verified.contentType;
+      }
+    }
     const [row] = await db
       .insert(lessonAttachments)
       .values({
@@ -171,19 +236,21 @@ export class StorageController {
         url: dto.url ?? null,
         fileType: dto.url
           ? StorageService.isVideoLink(dto.url) ? 'VIDEO' : 'LINK'
-          : StorageService.fileTypeFor(dto.mimeType),
-        fileSizeBytes: dto.fileSizeBytes,
-        mimeType: dto.mimeType,
+          : StorageService.fileTypeFor(resolvedMimeType),
+        fileSizeBytes: resolvedSizeBytes,
+        mimeType: resolvedMimeType,
       })
       .returning();
+    await this.entitlementsService.invalidateCache(course.teacherId);
     return serializeAttachment(row);
   }
 
   @Roles('TEACHER')
   @Delete('api/storage/attachments/:id')
   async removeAttachment(@Req() req: Request, @Param('id') id: string) {
-    const row = await this.readableAttachment(req.user!, id);
+    const { attachment: row, course } = await this.readableAttachmentWithCourse(req.user!, id);
     await db.delete(lessonAttachments).where(eq(lessonAttachments.id, id));
+    await this.entitlementsService.invalidateCache(course.teacherId);
     if (row.r2ObjectKey) await this.storage.deleteObject(row.r2ObjectKey);
     return { ok: true };
   }
@@ -431,7 +498,7 @@ export class StorageController {
     throw new ForbiddenException('Access denied');
   }
 
-  private async readableAttachment(user: { id: string; role: string }, id: string) {
+  private async readableAttachmentWithCourse(user: { id: string; role: string }, id: string) {
     const [row] = await db
       .select()
       .from(lessonAttachments)
@@ -445,20 +512,24 @@ export class StorageController {
     if (user.role === 'STUDENT') {
       await this.assertStudentCanRead(user.id, row.lessonId, row.groupId, course.id);
     }
-    return row;
+    return { attachment: row, course };
+  }
+
+  private async readableAttachment(user: { id: string; role: string }, id: string) {
+    const { attachment } = await this.readableAttachmentWithCourse(user, id);
+    return attachment;
   }
 
   private async courseForLesson(lessonId: string) {
-    const [lesson] = await db.select().from(lessons).where(eq(lessons.id, lessonId));
-    if (!lesson) throw new NotFoundException('Lesson not found');
-    const [mod] = await db.select().from(modules).where(eq(modules.id, lesson.moduleId));
-    if (!mod) throw new NotFoundException('Module not found');
-    const [course] = await db
-      .select()
-      .from(courses)
-      .where(and(eq(courses.id, mod.courseId), isNull(courses.deletedAt)));
-    if (!course) throw new NotFoundException('Course not found');
-    return course;
+    const [row] = await db
+      .select({ course: courses })
+      .from(lessons)
+      .innerJoin(modules, eq(lessons.moduleId, modules.id))
+      .innerJoin(courses, eq(modules.courseId, courses.id))
+      .where(and(eq(lessons.id, lessonId), isNull(courses.deletedAt)))
+      .limit(1);
+    if (!row) throw new NotFoundException('Lesson not found');
+    return row.course;
   }
 
   private async teacherCourse(user: { id: string; role: string }, lessonId: string) {

@@ -1,12 +1,14 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, Optional, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { and, eq, isNull } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db';
 import { parentReports, parentStudents, users } from '../../db/schema';
 import { StudentService } from '../student/student.service';
 import { NotificationsService } from './notifications.service';
-import { Redis } from 'ioredis';
-import { AppConfig, config as defaultConfig } from '../../config/env';
+import { RedisService } from '../redis/redis.service';
+import { JobsService } from '../jobs/jobs.service';
+
+export const JOB_MONTHLY_SUMMARY = 'monthly-summary';
 
 @Injectable()
 export class MonthlySummaryService implements OnModuleInit, OnModuleDestroy {
@@ -17,10 +19,12 @@ export class MonthlySummaryService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly notifications: NotificationsService,
     private readonly students: StudentService,
-    private readonly config: AppConfig = defaultConfig,
+    @Optional() private readonly redis?: RedisService,
+    @Optional() private readonly jobs?: JobsService,
   ) {}
 
   onModuleInit() {
+    this.jobs?.registerHandler(JOB_MONTHLY_SUMMARY, () => this.executeRun());
     this.timer = setInterval(() => void this.tick(), 6 * 60 * 60 * 1000);
     this.timer.unref?.();
   }
@@ -36,30 +40,34 @@ export class MonthlySummaryService implements OnModuleInit, OnModuleDestroy {
     if (this.lastRunMonth === month) return;
     if (!(await this.acquireRunLock(month))) return;
     this.lastRunMonth = month;
-    await this.run();
+    if (this.jobs) {
+      await this.jobs.enqueue(
+        JOB_MONTHLY_SUMMARY,
+        { month },
+        { jobId: `monthly-summary-${month}` },
+      );
+    } else {
+      await this.executeRun();
+    }
   }
 
   /** One replica per month; without REDIS_URL this stays per-process. */
   private async acquireRunLock(month: string) {
-    const redisUrl = this.config.env.REDIS_URL;
-    if (!redisUrl) return true;
-    const redis = new Redis(redisUrl, {
-      lazyConnect: true,
-      maxRetriesPerRequest: 1,
-    });
-    redis.on('error', () => {});
-    try {
-      await redis.connect();
-      const ok = await redis.set(`monthly-summary:${month}`, '1', 'PX', 25 * 60 * 60 * 1000, 'NX');
-      return ok === 'OK';
-    } catch {
-      return true;
-    } finally {
-      redis.disconnect();
-    }
+    if (!this.redis) return true;
+    return this.redis.acquireLock(`monthly-summary:${month}`, 25 * 60 * 60 * 1000);
   }
 
   async run() {
+    if (this.jobs) {
+      return this.jobs.enqueueAndWait<Record<string, never>, { parents: number }>(
+        JOB_MONTHLY_SUMMARY,
+        {},
+      );
+    }
+    return this.executeRun();
+  }
+
+  async executeRun() {
     const parent = alias(users, 'parent_user');
     const student = alias(users, 'student_user');
     const rows = await db

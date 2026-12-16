@@ -5,22 +5,25 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { randomInt, randomUUID } from 'node:crypto';
 import { hashPassword } from 'better-auth/crypto';
 import { and, asc, count, countDistinct, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, or, sql, sum } from 'drizzle-orm';
 import { open } from 'fs/promises';
 import { logger } from '../../lib/logger';
 import { buildSyntheticEmail, isSyntheticEmail } from '../../lib/synthetic-email';
+import { parsePagination, setPaginationHeaders } from '../../lib/pagination';
 import { db } from '../../db';
 import { AppConfig, config as defaultConfig } from '../../config/env';
 import { alias } from 'drizzle-orm/pg-core';
 import { NotificationsService } from '../notifications/notifications.service';
-import {
-  checkAndUnlockReferralReward,
-  TeacherEntitlementsService,
-} from '../teacher/teacher-entitlements.service';
+import { TeacherEntitlementsService } from '../teacher/teacher-entitlements.service';
+import { RedisService } from '../redis/redis.service';
+import { CACHE_KEYS, CACHE_TTL_SEC, invalidatePublicTeacherCaches } from '../redis/cache-keys';
+import { sessionRevocationStore } from '../../auth/session-revocation';
 import {
   accounts,
   adminRoles,
@@ -46,7 +49,7 @@ import {
   teacherSubscriptions,
   users,
 } from '../../db/schema';
-import type { ResetUserPasswordResultDto } from '../../../shared/api';
+import type { CategoryItem, GradeItem, ResetUserPasswordResultDto } from '../../../shared/api';
 import { type AuditCategory, getActionsForCategory } from '../../../shared/audit-events';
 import type { AdminPermission } from '../../lib/admin-permissions';
 import {
@@ -77,6 +80,7 @@ export class AdminService implements OnApplicationBootstrap {
     @Inject(forwardRef(() => TeacherEntitlementsService))
     private readonly entitlements: TeacherEntitlementsService,
     private readonly config: AppConfig = defaultConfig,
+    @Optional() private readonly redis?: RedisService,
   ) {}
 
   async overview() {
@@ -127,16 +131,20 @@ export class AdminService implements OnApplicationBootstrap {
     };
   }
 
-  async listTeachers(filters: {
-    status?: 'ACTIVE' | 'SUSPENDED';
-    search?: string;
-    name?: string;
-    phone?: string;
-    subjectId?: string;
-    deleted?: string;
-    limit?: string;
-  }) {
-    const limit = Math.min(Math.max(Number(filters.limit) || 0, 0), 200);
+  async listTeachers(
+    filters: {
+      status?: 'ACTIVE' | 'SUSPENDED';
+      search?: string;
+      name?: string;
+      phone?: string;
+      subjectId?: string;
+      deleted?: string;
+      page?: string;
+      limit?: string;
+    },
+    res?: Response,
+  ) {
+    const { page, limit, offset } = parsePagination(filters);
     const deleted = filters.deleted === 'true';
     const conditions = [
       eq(users.role, 'TEACHER'),
@@ -156,27 +164,33 @@ export class AdminService implements OnApplicationBootstrap {
         )!,
       );
     }
-    const query = db
-      .select({
-        id: users.id,
-        name: users.name,
-        email: users.email,
-        phoneNumber: users.phoneNumber,
-        role: users.role,
-        isActive: users.isActive,
-        createdAt: users.createdAt,
-        deletedAt: users.deletedAt,
-        landingSlug: users.landingSlug,
-        landingPublished: users.landingPublished,
-        isTopTeacher: users.isTopTeacher,
-        subjectCategoryId: users.subjectCategoryId,
-        subject: { id: categories.id, name: categories.name },
-      })
-      .from(users)
-      .leftJoin(categories, eq(users.subjectCategoryId, categories.id))
-      .where(and(...conditions))
-      .orderBy(asc(users.name));
-    const rows = limit ? await query.limit(limit) : await query;
+    const whereClause = and(...conditions);
+    const [[totalRow], rows] = await Promise.all([
+      db.select({ total: count() }).from(users).where(whereClause),
+      db
+        .select({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          phoneNumber: users.phoneNumber,
+          role: users.role,
+          isActive: users.isActive,
+          createdAt: users.createdAt,
+          deletedAt: users.deletedAt,
+          landingSlug: users.landingSlug,
+          landingPublished: users.landingPublished,
+          isTopTeacher: users.isTopTeacher,
+          subjectCategoryId: users.subjectCategoryId,
+          subject: { id: categories.id, name: categories.name },
+        })
+        .from(users)
+        .leftJoin(categories, eq(users.subjectCategoryId, categories.id))
+        .where(whereClause)
+        .orderBy(asc(users.name))
+        .limit(limit)
+        .offset(offset),
+    ]);
+    setPaginationHeaders(res, { total: Number(totalRow?.total ?? 0), page, limit });
     const ids = rows.map((row) => row.id);
     if (!ids.length) return [];
     const courseCounts = await db
@@ -256,7 +270,7 @@ export class AdminService implements OnApplicationBootstrap {
   }
 
   async listAudit(
-    limit = 100,
+    rawLimit = 100,
     filters: {
       action?: string;
       actorId?: string;
@@ -267,8 +281,15 @@ export class AdminService implements OnApplicationBootstrap {
       actorRole?: string;
       endpoint?: string;
       responseType?: string;
+      page?: string | number;
     } = {},
+    res?: Response,
   ) {
+    const { page, limit, offset } = parsePagination(
+      { page: filters.page, limit: rawLimit },
+      100,
+      100,
+    );
     const conditions = [];
     if (filters.action) conditions.push(eq(auditLogs.action, filters.action));
     if (filters.actorId) conditions.push(eq(auditLogs.actorId, filters.actorId));
@@ -312,25 +333,35 @@ export class AdminService implements OnApplicationBootstrap {
     if (filters.responseType) {
       conditions.push(eq(auditLogs.responseType, filters.responseType));
     }
-    const rows = await db
-      .select({
-        id: auditLogs.id,
-        action: auditLogs.action,
-        targetType: auditLogs.targetType,
-        targetId: auditLogs.targetId,
-        endpoint: auditLogs.endpoint,
-        responseType: auditLogs.responseType,
-        metadata: auditLogs.metadata,
-        createdAt: auditLogs.createdAt,
-        actorName: users.name,
-        actorPhone: users.phoneNumber,
-        actorRole: users.role,
-      })
-      .from(auditLogs)
-      .innerJoin(users, eq(auditLogs.actorId, users.id))
-      .where(conditions.length ? and(...conditions) : undefined)
-      .orderBy(desc(auditLogs.createdAt))
-      .limit(Math.min(Math.max(limit, 1), 200));
+    const whereClause = conditions.length ? and(...conditions) : undefined;
+    const [[totalRow], rows] = await Promise.all([
+      db
+        .select({ total: count() })
+        .from(auditLogs)
+        .innerJoin(users, eq(auditLogs.actorId, users.id))
+        .where(whereClause),
+      db
+        .select({
+          id: auditLogs.id,
+          action: auditLogs.action,
+          targetType: auditLogs.targetType,
+          targetId: auditLogs.targetId,
+          endpoint: auditLogs.endpoint,
+          responseType: auditLogs.responseType,
+          metadata: auditLogs.metadata,
+          createdAt: auditLogs.createdAt,
+          actorName: users.name,
+          actorPhone: users.phoneNumber,
+          actorRole: users.role,
+        })
+        .from(auditLogs)
+        .innerJoin(users, eq(auditLogs.actorId, users.id))
+        .where(whereClause)
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(limit)
+        .offset(offset),
+    ]);
+    setPaginationHeaders(res, { total: Number(totalRow?.total ?? 0), page, limit });
     return rows.map(serializeAdminAuditEntry);
   }
 
@@ -399,6 +430,7 @@ export class AdminService implements OnApplicationBootstrap {
 
     // Revoke all active sessions immediately so an attacker with a stolen cookie cannot persist
     await db.execute(sql`DELETE FROM session WHERE user_id = ${userId}`);
+    await sessionRevocationStore.markBypass(userId);
 
     await this.audit(adminId, 'user.password.reset', 'user', userId, {
       forcedChange: true,
@@ -425,7 +457,33 @@ export class AdminService implements OnApplicationBootstrap {
       // Suspension is a lockout: drop all existing sessions
       await db.execute(sql`DELETE FROM session WHERE user_id = ${userId}`);
     }
+    await sessionRevocationStore.markBypass(userId);
+    if (user.role === 'TEACHER') {
+      await invalidatePublicTeacherCaches(this.redis, user.landingSlug);
+    }
     return { ok: true };
+  }
+
+  private async invalidateEntitlementsForUser(user: { id: string; role: string }) {
+    if (user.role === 'TEACHER') {
+      await this.entitlements.invalidateCache(user.id);
+      return;
+    }
+    if (user.role === 'STUDENT') {
+      const teacherRows = await db
+        .selectDistinct({ teacherId: courses.teacherId })
+        .from(groupStudents)
+        .innerJoin(groups, eq(groupStudents.groupId, groups.id))
+        .innerJoin(courses, eq(groups.courseId, courses.id))
+        .where(eq(groupStudents.studentId, user.id));
+      await Promise.all(
+        teacherRows.map((row) => this.entitlements.invalidateCache(row.teacherId)),
+      );
+    }
+  }
+
+  async invalidateAllEntitlementsCache() {
+    await this.entitlements.invalidateAllCache();
   }
 
   async deleteUser(userId: string) {
@@ -437,6 +495,11 @@ export class AdminService implements OnApplicationBootstrap {
       .where(eq(users.id, userId));
     // Revoke sessions. Group memberships and history are preserved so restoreUser can recover them.
     await db.execute(sql`DELETE FROM session WHERE user_id = ${userId}`);
+    await sessionRevocationStore.markBypass(userId);
+    await this.invalidateEntitlementsForUser(user);
+    if (user.role === 'TEACHER') {
+      await invalidatePublicTeacherCaches(this.redis, user.landingSlug);
+    }
     return { ok: true };
   }
 
@@ -469,6 +532,7 @@ export class AdminService implements OnApplicationBootstrap {
         if (error?.code === '23505') throw new ConflictException('Phone number already in use');
         throw error;
       });
+    await invalidatePublicTeacherCaches(this.redis, updated.landingSlug);
     return serializeUser(updated);
   }
 
@@ -478,22 +542,37 @@ export class AdminService implements OnApplicationBootstrap {
     await db
       .update(users)
       .set({ isActive: true, deletedAt: null })
-      .where(eq(users.id, userId));
+      .where(eq(users.id, userId))
+      .catch((error) => {
+        if (error?.code === '23505') {
+          throw new ConflictException('Email, phone, or slug is already in use by an active account');
+        }
+        throw error;
+      });
+    await sessionRevocationStore.markBypass(userId);
+    await this.invalidateEntitlementsForUser(user);
+    if (user.role === 'TEACHER') {
+      await invalidatePublicTeacherCaches(this.redis, user.landingSlug);
+    }
     return { ok: true };
   }
 
-  async listStudents(filters: {
-    gradeId?: string;
-    courseId?: string;
-    groupId?: string;
-    teacherId?: string;
-    search?: string;
-    name?: string;
-    phone?: string;
-    deleted?: string;
-    limit?: string;
-  }) {
-    const limit = Math.min(Math.max(Number(filters.limit) || 0, 0), 200);
+  async listStudents(
+    filters: {
+      gradeId?: string;
+      courseId?: string;
+      groupId?: string;
+      teacherId?: string;
+      search?: string;
+      name?: string;
+      phone?: string;
+      deleted?: string;
+      page?: string;
+      limit?: string;
+    },
+    res?: Response,
+  ) {
+    const { page, limit, offset } = parsePagination(filters);
     let groupIds: string[] | null = null;
     if (filters.teacherId || filters.courseId) {
       const conditions = [];
@@ -511,7 +590,10 @@ export class AdminService implements OnApplicationBootstrap {
             isNull(courses.deletedAt),
           ),
         );
-      if (!rows.length) return [];
+      if (!rows.length) {
+        setPaginationHeaders(res, { total: 0, page, limit });
+        return [];
+      }
       groupIds = rows.map((r) => r.groupId);
     }
     if (filters.groupId) groupIds = [filters.groupId];
@@ -539,35 +621,53 @@ export class AdminService implements OnApplicationBootstrap {
         .from(groupStudents)
         .where(inArray(groupStudents.groupId, groupIds));
       const ids = enrolled.map((r) => r.studentId);
-      if (!ids.length) return [];
+      if (!ids.length) {
+        setPaginationHeaders(res, { total: 0, page, limit });
+        return [];
+      }
       conditions.push(inArray(users.id, ids));
     }
-    const query = db
-      .select({
-        id: users.id,
-        name: users.name,
-        email: users.email,
-        phoneNumber: users.phoneNumber,
-        gradeId: users.gradeId,
-        isActive: users.isActive,
-        createdAt: users.createdAt,
-        deletedAt: users.deletedAt,
-      })
-      .from(users)
-      .where(and(...conditions))
-      .orderBy(desc(users.createdAt));
-    const students = limit ? await query.limit(limit) : await query;
-    const memberships = await db
-      .select({
-        studentId: groupStudents.studentId,
-        groupName: groups.name,
-        courseId: courses.id,
-        courseTitle: courses.title,
-      })
-      .from(groupStudents)
-      .innerJoin(groups, eq(groupStudents.groupId, groups.id))
-      .innerJoin(courses, eq(groups.courseId, courses.id))
-      .where(and(isNull(groups.deletedAt), isNull(courses.deletedAt)));
+    const whereClause = and(...conditions);
+    const [[totalRow], students] = await Promise.all([
+      db.select({ total: count() }).from(users).where(whereClause),
+      db
+        .select({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          phoneNumber: users.phoneNumber,
+          gradeId: users.gradeId,
+          isActive: users.isActive,
+          createdAt: users.createdAt,
+          deletedAt: users.deletedAt,
+        })
+        .from(users)
+        .where(whereClause)
+        .orderBy(desc(users.createdAt))
+        .limit(limit)
+        .offset(offset),
+    ]);
+    setPaginationHeaders(res, { total: Number(totalRow?.total ?? 0), page, limit });
+    const studentIds = students.map((s) => s.id);
+    const memberships = studentIds.length
+      ? await db
+          .select({
+            studentId: groupStudents.studentId,
+            groupName: groups.name,
+            courseId: courses.id,
+            courseTitle: courses.title,
+          })
+          .from(groupStudents)
+          .innerJoin(groups, eq(groupStudents.groupId, groups.id))
+          .innerJoin(courses, eq(groups.courseId, courses.id))
+          .where(
+            and(
+              inArray(groupStudents.studentId, studentIds),
+              isNull(groups.deletedAt),
+              isNull(courses.deletedAt),
+            ),
+          )
+      : [];
     return students.map((s) =>
       serializeAdminStudentRow({
         ...s,
@@ -767,7 +867,7 @@ export class AdminService implements OnApplicationBootstrap {
 
   async removeStudentFromGroup(studentId: string, groupId: string) {
     const [membership] = await db
-      .select({ id: groupStudents.id })
+      .select({ id: groupStudents.id, teacherId: courses.teacherId })
       .from(groupStudents)
       .innerJoin(groups, eq(groupStudents.groupId, groups.id))
       .innerJoin(courses, eq(groups.courseId, courses.id))
@@ -788,20 +888,24 @@ export class AdminService implements OnApplicationBootstrap {
           eq(groupStudents.groupId, groupId),
         ),
       );
+    await this.entitlements.invalidateCache(membership.teacherId);
     return { ok: true };
   }
 
   async moveStudentGroup(studentId: string, fromGroupId: string, toGroupId: string) {
     const [toGroup] = await db
-      .select({ id: groups.id, isActive: groups.isActive })
+      .select({ id: groups.id, isActive: groups.isActive, teacherId: courses.teacherId })
       .from(groups)
-      .where(and(eq(groups.id, toGroupId), isNull(groups.deletedAt)));
+      .innerJoin(courses, eq(groups.courseId, courses.id))
+      .where(and(eq(groups.id, toGroupId), isNull(groups.deletedAt), isNull(courses.deletedAt)));
     if (!toGroup) throw new NotFoundException('Target group not found');
     if (!toGroup.isActive) throw new BadRequestException('Group is inactive');
     if (fromGroupId === toGroupId) return { ok: true };
     const [membership] = await db
-      .select({ id: groupStudents.id })
+      .select({ id: groupStudents.id, teacherId: courses.teacherId })
       .from(groupStudents)
+      .innerJoin(groups, eq(groupStudents.groupId, groups.id))
+      .innerJoin(courses, eq(groups.courseId, courses.id))
       .where(
         and(
           eq(groupStudents.studentId, studentId),
@@ -818,6 +922,10 @@ export class AdminService implements OnApplicationBootstrap {
           eq(groupStudents.groupId, fromGroupId),
         ),
       );
+    await this.entitlements.invalidateCache(membership.teacherId);
+    if (toGroup.teacherId !== membership.teacherId) {
+      await this.entitlements.invalidateCache(toGroup.teacherId);
+    }
     return { ok: true };
   }
 
@@ -825,15 +933,19 @@ export class AdminService implements OnApplicationBootstrap {
     return this.moveStudentGroup(studentId, fromGroupId, toGroupId);
   }
 
-  async listParents(filters: {
-    search?: string;
-    name?: string;
-    phone?: string;
-    status?: 'ACTIVE' | 'SUSPENDED';
-    deleted?: string;
-    limit?: string;
-  }) {
-    const limit = Math.min(Math.max(Number(filters.limit) || 0, 0), 200);
+  async listParents(
+    filters: {
+      search?: string;
+      name?: string;
+      phone?: string;
+      status?: 'ACTIVE' | 'SUSPENDED';
+      deleted?: string;
+      page?: string;
+      limit?: string;
+    },
+    res?: Response,
+  ) {
+    const { page, limit, offset } = parsePagination(filters);
     const deleted = filters.deleted === 'true';
     const conditions = [
       eq(users.role, 'PARENT'),
@@ -852,20 +964,26 @@ export class AdminService implements OnApplicationBootstrap {
         )!,
       );
     }
-    const query = db
-      .select({
-        id: users.id,
-        name: users.name,
-        email: users.email,
-        phoneNumber: users.phoneNumber,
-        isActive: users.isActive,
-        createdAt: users.createdAt,
-        deletedAt: users.deletedAt,
-      })
-      .from(users)
-      .where(and(...conditions))
-      .orderBy(desc(users.createdAt));
-    const parents = limit ? await query.limit(limit) : await query;
+    const whereClause = and(...conditions);
+    const [[totalRow], parents] = await Promise.all([
+      db.select({ total: count() }).from(users).where(whereClause),
+      db
+        .select({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          phoneNumber: users.phoneNumber,
+          isActive: users.isActive,
+          createdAt: users.createdAt,
+          deletedAt: users.deletedAt,
+        })
+        .from(users)
+        .where(whereClause)
+        .orderBy(desc(users.createdAt))
+        .limit(limit)
+        .offset(offset),
+    ]);
+    setPaginationHeaders(res, { total: Number(totalRow?.total ?? 0), page, limit });
     const parentIds = parents.map((p) => p.id);
     const links = parentIds.length
       ? await db
@@ -1035,16 +1153,20 @@ export class AdminService implements OnApplicationBootstrap {
     return { ok: true };
   }
 
-  async listCourses(filters: {
-    name?: string;
-    courseType?: 'ACADEMIC' | 'GENERAL';
-    gradeId?: string;
-    categoryId?: string;
-    teacherId?: string;
-    deleted?: string;
-    limit?: string;
-  }) {
-    const limit = Math.min(Math.max(Number(filters.limit) || 0, 0), 200);
+  async listCourses(
+    filters: {
+      name?: string;
+      courseType?: 'ACADEMIC' | 'GENERAL';
+      gradeId?: string;
+      categoryId?: string;
+      teacherId?: string;
+      deleted?: string;
+      page?: string;
+      limit?: string;
+    },
+    res?: Response,
+  ) {
+    const { page, limit, offset } = parsePagination(filters);
     const conditions = [
       filters.deleted === 'true' ? isNotNull(courses.deletedAt) : isNull(courses.deletedAt),
     ];
@@ -1055,20 +1177,30 @@ export class AdminService implements OnApplicationBootstrap {
     if (filters.categoryId)
       conditions.push(eq(courses.categoryId, filters.categoryId));
     if (filters.teacherId) conditions.push(eq(courses.teacherId, filters.teacherId));
-    const query = db
-      .select({
-        course: courses,
-        teacherName: users.name,
-        categoryName: categories.name,
-        gradeName: grades.name,
-      })
-      .from(courses)
-      .innerJoin(users, eq(courses.teacherId, users.id))
-      .leftJoin(categories, eq(courses.categoryId, categories.id))
-      .leftJoin(grades, eq(courses.gradeId, grades.id))
-      .where(conditions.length ? and(...conditions) : undefined)
-      .orderBy(desc(courses.createdAt));
-    const rows = limit ? await query.limit(limit) : await query;
+    const whereClause = conditions.length ? and(...conditions) : undefined;
+    const [[totalRow], rows] = await Promise.all([
+      db
+        .select({ total: count() })
+        .from(courses)
+        .innerJoin(users, eq(courses.teacherId, users.id))
+        .where(whereClause),
+      db
+        .select({
+          course: courses,
+          teacherName: users.name,
+          categoryName: categories.name,
+          gradeName: grades.name,
+        })
+        .from(courses)
+        .innerJoin(users, eq(courses.teacherId, users.id))
+        .leftJoin(categories, eq(courses.categoryId, categories.id))
+        .leftJoin(grades, eq(courses.gradeId, grades.id))
+        .where(whereClause)
+        .orderBy(desc(courses.createdAt))
+        .limit(limit)
+        .offset(offset),
+    ]);
+    setPaginationHeaders(res, { total: Number(totalRow?.total ?? 0), page, limit });
     const courseIds = rows.map((r) => r.course.id);
     const groupRows = courseIds.length
       ? await db
@@ -1129,6 +1261,7 @@ export class AdminService implements OnApplicationBootstrap {
         semester: dto.semester?.trim() || null,
       })
       .returning();
+    await invalidatePublicTeacherCaches(this.redis);
     return serializeCourse(course);
   }
 
@@ -1167,6 +1300,7 @@ export class AdminService implements OnApplicationBootstrap {
       })
       .where(eq(courses.id, courseId))
       .returning();
+    await invalidatePublicTeacherCaches(this.redis);
     return serializeCourse(updated);
   }
 
@@ -1184,50 +1318,80 @@ export class AdminService implements OnApplicationBootstrap {
     if (!teacher) throw new NotFoundException('Teacher not found');
   }
 
-  async listGroups(filters: { deleted?: string; courseId?: string } = {}) {
+  async listGroups(
+    filters: { deleted?: string; courseId?: string; page?: string; limit?: string } = {},
+    res?: Response,
+  ) {
+    const { page, limit, offset } = parsePagination(filters);
     const deleted = filters.deleted === 'true';
     const conditions = [
       deleted ? isNotNull(groups.deletedAt) : isNull(groups.deletedAt),
       ...(deleted ? [] : [isNull(courses.deletedAt)]),
     ];
     if (filters.courseId) conditions.push(eq(groups.courseId, filters.courseId));
-    const rows = await db
-      .select({
-        id: groups.id,
-        name: groups.name,
-        joinCode: groups.joinCode,
-        isActive: groups.isActive,
-        courseId: groups.courseId,
-        courseTitle: courses.title,
-        deletedAt: groups.deletedAt,
-      })
-      .from(groups)
-      .innerJoin(courses, eq(groups.courseId, courses.id))
-      .where(and(...conditions))
-      .orderBy(asc(groups.name));
+    const whereClause = and(...conditions);
+    const [[totalRow], rows] = await Promise.all([
+      db
+        .select({ total: count() })
+        .from(groups)
+        .innerJoin(courses, eq(groups.courseId, courses.id))
+        .where(whereClause),
+      db
+        .select({
+          id: groups.id,
+          name: groups.name,
+          joinCode: groups.joinCode,
+          isActive: groups.isActive,
+          courseId: groups.courseId,
+          courseTitle: courses.title,
+          deletedAt: groups.deletedAt,
+        })
+        .from(groups)
+        .innerJoin(courses, eq(groups.courseId, courses.id))
+        .where(whereClause)
+        .orderBy(asc(groups.name))
+        .limit(limit)
+        .offset(offset),
+    ]);
+    setPaginationHeaders(res, { total: Number(totalRow?.total ?? 0), page, limit });
     return rows.map(serializeAdminGroupRow);
   }
 
-  async listParentLinks(filters: { deleted?: string } = {}) {
+  async listParentLinks(
+    filters: { deleted?: string; page?: string; limit?: string } = {},
+    res?: Response,
+  ) {
+    const { page, limit, offset } = parsePagination(filters);
     const parent = alias(users, 'parent_user');
     const student = alias(users, 'student_user');
-    const rows = await db
-      .select({
-        parentId: parentStudents.parentId,
-        parentName: parent.name,
-        studentId: parentStudents.studentId,
-        studentName: student.name,
-        deletedAt: parentStudents.deletedAt,
-      })
-      .from(parentStudents)
-      .innerJoin(parent, eq(parentStudents.parentId, parent.id))
-      .innerJoin(student, eq(parentStudents.studentId, student.id))
-      .where(
-        filters.deleted === 'true'
-          ? isNotNull(parentStudents.deletedAt)
-          : isNull(parentStudents.deletedAt),
-      )
-      .orderBy(asc(parent.name), asc(student.name));
+    const whereClause =
+      filters.deleted === 'true'
+        ? isNotNull(parentStudents.deletedAt)
+        : isNull(parentStudents.deletedAt);
+    const [[totalRow], rows] = await Promise.all([
+      db
+        .select({ total: count() })
+        .from(parentStudents)
+        .innerJoin(parent, eq(parentStudents.parentId, parent.id))
+        .innerJoin(student, eq(parentStudents.studentId, student.id))
+        .where(whereClause),
+      db
+        .select({
+          parentId: parentStudents.parentId,
+          parentName: parent.name,
+          studentId: parentStudents.studentId,
+          studentName: student.name,
+          deletedAt: parentStudents.deletedAt,
+        })
+        .from(parentStudents)
+        .innerJoin(parent, eq(parentStudents.parentId, parent.id))
+        .innerJoin(student, eq(parentStudents.studentId, student.id))
+        .where(whereClause)
+        .orderBy(asc(parent.name), asc(student.name))
+        .limit(limit)
+        .offset(offset),
+    ]);
+    setPaginationHeaders(res, { total: Number(totalRow?.total ?? 0), page, limit });
     return rows.map(serializeAdminParentLink);
   }
 
@@ -1235,6 +1399,8 @@ export class AdminService implements OnApplicationBootstrap {
     const [course] = await db.select().from(courses).where(eq(courses.id, courseId));
     if (!course || course.deletedAt) throw new NotFoundException('Course not found');
     await db.update(courses).set({ deletedAt: new Date() }).where(eq(courses.id, courseId));
+    await this.entitlements.invalidateCache(course.teacherId);
+    await invalidatePublicTeacherCaches(this.redis);
     return { ok: true };
   }
 
@@ -1242,20 +1408,41 @@ export class AdminService implements OnApplicationBootstrap {
     const [course] = await db.select().from(courses).where(eq(courses.id, courseId));
     if (!course || !course.deletedAt) throw new NotFoundException('Deleted course not found');
     await db.update(courses).set({ deletedAt: null }).where(eq(courses.id, courseId));
+    await this.entitlements.invalidateCache(course.teacherId);
+    await invalidatePublicTeacherCaches(this.redis);
     return { ok: true };
   }
 
   async deleteGroup(groupId: string) {
-    const [group] = await db.select().from(groups).where(eq(groups.id, groupId));
-    if (!group || group.deletedAt) throw new NotFoundException('Group not found');
+    const [row] = await db
+      .select({ group: groups, teacherId: courses.teacherId })
+      .from(groups)
+      .innerJoin(courses, eq(groups.courseId, courses.id))
+      .where(eq(groups.id, groupId));
+    if (!row || row.group.deletedAt) throw new NotFoundException('Group not found');
     await db.update(groups).set({ deletedAt: new Date() }).where(eq(groups.id, groupId));
+    await this.entitlements.invalidateCache(row.teacherId);
     return { ok: true };
   }
 
   async restoreGroup(groupId: string) {
-    const [group] = await db.select().from(groups).where(eq(groups.id, groupId));
-    if (!group || !group.deletedAt) throw new NotFoundException('Deleted group not found');
-    await db.update(groups).set({ deletedAt: null }).where(eq(groups.id, groupId));
+    const [row] = await db
+      .select({ group: groups, teacherId: courses.teacherId })
+      .from(groups)
+      .innerJoin(courses, eq(groups.courseId, courses.id))
+      .where(eq(groups.id, groupId));
+    if (!row || !row.group.deletedAt) throw new NotFoundException('Deleted group not found');
+    await db
+      .update(groups)
+      .set({ deletedAt: null })
+      .where(eq(groups.id, groupId))
+      .catch((error) => {
+        if (error?.code === '23505') {
+          throw new ConflictException('Group join code is already in use by an active group');
+        }
+        throw error;
+      });
+    await this.entitlements.invalidateCache(row.teacherId);
     return { ok: true };
   }
 
@@ -1308,7 +1495,8 @@ export class AdminService implements OnApplicationBootstrap {
       .onConflictDoNothing()
       .returning({ id: groupStudents.id });
     if (added.length) {
-      await checkAndUnlockReferralReward(groupData.teacherId);
+      await this.entitlements.invalidateCache(groupData.teacherId);
+      await this.entitlements.checkAndUnlockReferralReward(groupData.teacherId);
       const message = `تم تسجيلك في «${group.name}» بنجاح 🎉`;
       await this.notifications.sendWhatsApp(user.phoneNumber ?? '', message, 'ADMIN');
       await this.notifications.sendInApp(studentId, message, 'ADMIN');
@@ -1334,8 +1522,13 @@ export class AdminService implements OnApplicationBootstrap {
 
   // ---------- Admin roles ----------
 
-  async listAdminRoles() {
-    const rows = await db.select().from(adminRoles).orderBy(asc(adminRoles.name));
+  async listAdminRoles(filters: { page?: string; limit?: string } = {}, res?: Response) {
+    const { page, limit, offset } = parsePagination(filters);
+    const [[totalRow], rows] = await Promise.all([
+      db.select({ total: count() }).from(adminRoles),
+      db.select().from(adminRoles).orderBy(asc(adminRoles.name)).limit(limit).offset(offset),
+    ]);
+    setPaginationHeaders(res, { total: Number(totalRow?.total ?? 0), page, limit });
     return rows.map(serializeAdminRole);
   }
   async createAdminRole(name: string, permissions: AdminPermission[]) {
@@ -1351,21 +1544,29 @@ export class AdminService implements OnApplicationBootstrap {
     if (!row) throw new NotFoundException('Admin role not found');
     return serializeAdminRole(row);
   }
-  async listAdmins() {
-    const rows = await db
-      .select({
-        id: users.id,
-        name: users.name,
-        email: users.email,
-        isActive: users.isActive,
-        adminRoleId: users.adminRoleId,
-        adminRoleName: adminRoles.name,
-        createdAt: users.createdAt,
-      })
-      .from(users)
-      .leftJoin(adminRoles, eq(users.adminRoleId, adminRoles.id))
-      .where(and(eq(users.role, 'ADMIN'), isNull(users.deletedAt)))
-      .orderBy(asc(users.name));
+  async listAdmins(filters: { page?: string; limit?: string } = {}, res?: Response) {
+    const { page, limit, offset } = parsePagination(filters);
+    const whereClause = and(eq(users.role, 'ADMIN'), isNull(users.deletedAt));
+    const [[totalRow], rows] = await Promise.all([
+      db.select({ total: count() }).from(users).where(whereClause),
+      db
+        .select({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          isActive: users.isActive,
+          adminRoleId: users.adminRoleId,
+          adminRoleName: adminRoles.name,
+          createdAt: users.createdAt,
+        })
+        .from(users)
+        .leftJoin(adminRoles, eq(users.adminRoleId, adminRoles.id))
+        .where(whereClause)
+        .orderBy(asc(users.name))
+        .limit(limit)
+        .offset(offset),
+    ]);
+    setPaginationHeaders(res, { total: Number(totalRow?.total ?? 0), page, limit });
     return rows.map(serializeAdminUser);
   }
   async setAdminRole(userId: string, roleId: string | null) {
@@ -1382,15 +1583,20 @@ export class AdminService implements OnApplicationBootstrap {
     return row;
   }
 
-  async listGrades(country?: string) {
+  async listGrades(country?: string): Promise<GradeItem[]> {
+    const validCountry = country === 'OM' || country === 'EG' ? country : undefined;
+    const cacheKey = CACHE_KEYS.grades(validCountry);
+    const cached = await this.redis?.getJson<GradeItem[]>(cacheKey);
+    if (cached) return cached;
     const query = db.select().from(grades);
-    const rows =
-      country === 'OM' || country === 'EG'
-        ? await query
-            .where(eq(grades.country, country))
-            .orderBy(asc(grades.displayOrder), asc(grades.nameEn))
-        : await query.orderBy(asc(grades.country), asc(grades.displayOrder), asc(grades.nameEn));
-    return rows.map(serializeGrade);
+    const rows = validCountry
+      ? await query
+          .where(eq(grades.country, validCountry))
+          .orderBy(asc(grades.displayOrder), asc(grades.nameEn))
+      : await query.orderBy(asc(grades.country), asc(grades.displayOrder), asc(grades.nameEn));
+    const serialized = rows.map(serializeGrade);
+    await this.redis?.setJson(cacheKey, serialized, CACHE_TTL_SEC.taxonomy);
+    return serialized;
   }
   async createGrade(dto: {
     name?: string;
@@ -1412,6 +1618,7 @@ export class AdminService implements OnApplicationBootstrap {
         displayOrder: dto.displayOrder ?? 0,
       })
       .returning();
+    await this.redis?.del(...CACHE_KEYS.allGradeKeys);
     return serializeGrade(row);
   }
   async updateGrade(
@@ -1449,20 +1656,29 @@ export class AdminService implements OnApplicationBootstrap {
       .where(eq(grades.id, id))
       .returning();
     if (!row) throw new NotFoundException('Grade not found');
+    await this.redis?.del(...CACHE_KEYS.allGradeKeys);
     return serializeGrade(row);
   }
   async deleteGrade(id: string) {
     await db.delete(grades).where(eq(grades.id, id));
+    await this.redis?.del(...CACHE_KEYS.allGradeKeys);
     return { ok: true };
   }
   async listSemesters() {
-    return db.select().from(semesters).orderBy(asc(semesters.displayOrder));
+    const cached = await this.redis?.getJson<Array<typeof semesters.$inferSelect>>(
+      CACHE_KEYS.semesters,
+    );
+    if (cached) return cached;
+    const rows = await db.select().from(semesters).orderBy(asc(semesters.displayOrder));
+    await this.redis?.setJson(CACHE_KEYS.semesters, rows, CACHE_TTL_SEC.taxonomy);
+    return rows;
   }
   async createSemester(name: string, displayOrder?: number) {
     const [row] = await db
       .insert(semesters)
       .values({ name, displayOrder: displayOrder ?? 0 })
       .returning();
+    await this.redis?.del(CACHE_KEYS.semesters);
     return row;
   }
   async updateSemester(id: string, dto: { name?: string; displayOrder?: number }) {
@@ -1472,18 +1688,24 @@ export class AdminService implements OnApplicationBootstrap {
       .where(eq(semesters.id, id))
       .returning();
     if (!row) throw new NotFoundException('Semester not found');
+    await this.redis?.del(CACHE_KEYS.semesters);
     return row;
   }
   async deleteSemester(id: string) {
     await db.delete(semesters).where(eq(semesters.id, id));
+    await this.redis?.del(CACHE_KEYS.semesters);
     return { ok: true };
   }
-  async listCategories() {
+  async listCategories(): Promise<CategoryItem[]> {
+    const cached = await this.redis?.getJson<CategoryItem[]>(CACHE_KEYS.categories);
+    if (cached) return cached;
     const rows = await db
       .select()
       .from(categories)
       .orderBy(asc(categories.nameEn), asc(categories.name));
-    return rows.map(serializeCategory);
+    const serialized = rows.map(serializeCategory);
+    await this.redis?.setJson(CACHE_KEYS.categories, serialized, CACHE_TTL_SEC.taxonomy);
+    return serialized;
   }
   async createCategory(dto: { name?: string; nameAr?: string; nameEn?: string }) {
     const nameEn = dto.nameEn?.trim() || dto.name?.trim() || dto.nameAr?.trim() || '';
@@ -1493,6 +1715,7 @@ export class AdminService implements OnApplicationBootstrap {
       .insert(categories)
       .values({ name, nameAr, nameEn })
       .returning();
+    await this.redis?.del(CACHE_KEYS.categories);
     return serializeCategory(row);
   }
   async updateCategory(id: string, dto: { name?: string; nameAr?: string; nameEn?: string }) {
@@ -1513,19 +1736,34 @@ export class AdminService implements OnApplicationBootstrap {
       .where(eq(categories.id, id))
       .returning();
     if (!row) throw new NotFoundException('Category not found');
+    await this.redis?.del(CACHE_KEYS.categories);
     return serializeCategory(row);
   }
   async deleteCategory(id: string) {
     await db.delete(categories).where(eq(categories.id, id));
+    await this.redis?.del(CACHE_KEYS.categories);
     return { ok: true };
   }
 
   // ---------- Plans ----------
   async listPlans() {
-    return db
+    type PlanRow = typeof plans.$inferSelect;
+    const cached = await this.redis?.getJson<
+      Array<Omit<PlanRow, 'createdAt' | 'updatedAt'> & { createdAt: string | Date; updatedAt: string | Date }>
+    >(CACHE_KEYS.plansAll);
+    if (cached) {
+      return cached.map((p) => ({
+        ...p,
+        createdAt: new Date(p.createdAt),
+        updatedAt: new Date(p.updatedAt),
+      }));
+    }
+    const rows = await db
       .select()
       .from(plans)
       .orderBy(asc(plans.tierRank), asc(plans.displayOrder));
+    await this.redis?.setJson(CACHE_KEYS.plansAll, rows, CACHE_TTL_SEC.plans);
+    return rows;
   }
 
   async createPlan(dto: {
@@ -1580,6 +1818,8 @@ export class AdminService implements OnApplicationBootstrap {
       })
       .returning();
 
+    await this.redis?.del(CACHE_KEYS.plansAll, CACHE_KEYS.publicPlans);
+    await this.entitlements.invalidateAllCache();
     return row;
   }
 
@@ -1617,29 +1857,38 @@ export class AdminService implements OnApplicationBootstrap {
       throw new NotFoundException('Plan not found');
     }
 
+    await this.redis?.del(CACHE_KEYS.plansAll, CACHE_KEYS.publicPlans);
+    await this.entitlements.invalidateAllCache();
     return row;
   }
 
   // ---------- Promo Codes ----------
-  async listPromoCodes() {
-    const rows = await db
-      .select({
-        id: promoCodes.id,
-        code: promoCodes.code,
-        planId: promoCodes.planId,
-        planSlug: plans.slug,
-        planNameAr: plans.nameAr,
-        planNameEn: plans.nameEn,
-        durationDays: promoCodes.durationDays,
-        maxUses: promoCodes.maxUses,
-        usedCount: promoCodes.usedCount,
-        expiresAt: promoCodes.expiresAt,
-        isActive: promoCodes.isActive,
-        createdAt: promoCodes.createdAt,
-      })
-      .from(promoCodes)
-      .innerJoin(plans, eq(promoCodes.planId, plans.id))
-      .orderBy(desc(promoCodes.createdAt));
+  async listPromoCodes(filters: { page?: string; limit?: string } = {}, res?: Response) {
+    const { page, limit, offset } = parsePagination(filters);
+    const [[totalRow], rows] = await Promise.all([
+      db.select({ total: count() }).from(promoCodes),
+      db
+        .select({
+          id: promoCodes.id,
+          code: promoCodes.code,
+          planId: promoCodes.planId,
+          planSlug: plans.slug,
+          planNameAr: plans.nameAr,
+          planNameEn: plans.nameEn,
+          durationDays: promoCodes.durationDays,
+          maxUses: promoCodes.maxUses,
+          usedCount: promoCodes.usedCount,
+          expiresAt: promoCodes.expiresAt,
+          isActive: promoCodes.isActive,
+          createdAt: promoCodes.createdAt,
+        })
+        .from(promoCodes)
+        .innerJoin(plans, eq(promoCodes.planId, plans.id))
+        .orderBy(desc(promoCodes.createdAt))
+        .limit(limit)
+        .offset(offset),
+    ]);
+    setPaginationHeaders(res, { total: Number(totalRow?.total ?? 0), page, limit });
 
     return rows.map((r) => ({
       ...r,
@@ -1896,6 +2145,8 @@ export class AdminService implements OnApplicationBootstrap {
       return created;
     });
 
+    await this.entitlements.invalidateCache(teacherId);
+
     await this.audit(actorId, 'teacher.subscription.assign', 'teacher_subscription', sub.id, {
       teacherId,
       planId: plan.id,
@@ -2065,6 +2316,8 @@ export class AdminService implements OnApplicationBootstrap {
         durationDays: dto.durationDays,
       };
     });
+
+    await this.entitlements.invalidateCache(teacherId);
 
     await this.audit(actorId, 'teacher.gift.grant', 'user', teacherId, {
       planId: plan.id,

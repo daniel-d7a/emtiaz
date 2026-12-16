@@ -1,7 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { notificationSettings } from '../../db/schema';
+import { RedisService } from '../redis/redis.service';
+import { CACHE_KEYS, CACHE_PREFIXES, CACHE_TTL_SEC } from '../redis/cache-keys';
 
 export type NotificationChannel = 'whatsapp' | 'email' | 'inApp';
 export type NotificationType = 'ADMIN' | 'PARENT' | 'TEACHER' | 'SYSTEM';
@@ -18,17 +20,48 @@ const typeColumn = {
   TEACHER: 'teacherEnabled',
 } as const;
 
+type SettingsRow = typeof notificationSettings.$inferSelect;
+
 @Injectable()
 export class NotificationSettingsService {
-  async get() {
-    const [row] = await db.select().from(notificationSettings).where(eq(notificationSettings.id, 'global'));
-    if (row) return row;
-    const [created] = await db
-      .insert(notificationSettings)
-      .values({ id: 'global' })
-      .onConflictDoNothing()
-      .returning();
-    return created ?? (await db.select().from(notificationSettings).where(eq(notificationSettings.id, 'global')))[0];
+  constructor(@Optional() private readonly redis?: RedisService) {}
+
+  async get(): Promise<SettingsRow> {
+    const cached = await this.redis?.getJson<SettingsRow & { updatedAt: string | Date }>(
+      CACHE_KEYS.notificationSettings,
+    );
+    if (cached) {
+      return { ...cached, updatedAt: new Date(cached.updatedAt) };
+    }
+
+    const [row] = await db
+      .select()
+      .from(notificationSettings)
+      .where(eq(notificationSettings.id, 'global'));
+    let resolved = row;
+    if (!resolved) {
+      const [created] = await db
+        .insert(notificationSettings)
+        .values({ id: 'global' })
+        .onConflictDoNothing()
+        .returning();
+      resolved =
+        created ??
+        (
+          await db
+            .select()
+            .from(notificationSettings)
+            .where(eq(notificationSettings.id, 'global'))
+        )[0];
+    }
+    if (resolved) {
+      await this.redis?.setJson(
+        CACHE_KEYS.notificationSettings,
+        resolved,
+        CACHE_TTL_SEC.notificationSettings,
+      );
+    }
+    return resolved;
   }
 
   async update(
@@ -59,6 +92,10 @@ export class NotificationSettingsService {
       .set({ ...patch, updatedAt: new Date() })
       .where(eq(notificationSettings.id, 'global'))
       .returning();
+    await Promise.all([
+      this.redis?.del(CACHE_KEYS.notificationSettings, CACHE_KEYS.publicPlans),
+      this.redis?.delByPrefix(CACHE_PREFIXES.publicTeacher),
+    ]);
     return row;
   }
 

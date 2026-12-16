@@ -9,6 +9,7 @@ import { auth } from './auth';
 import type { Request } from 'express';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { toWebHeaders } from './web-headers';
+import { sessionRevocationStore } from './session-revocation';
 
 type AuthSession =
   | {
@@ -32,20 +33,49 @@ export class AuthGuard implements CanActivate {
       context.getClass(),
     ]);
     const request = context.switchToHttp().getRequest<Request>();
+    const hasAuthCredential =
+      Boolean(request.headers.cookie?.includes('better-auth.')) ||
+      Boolean(request.headers.authorization);
 
-    // cookieCache trusts the signed cookie for up to 5 min even if the
-    // session row is gone or the user was suspended — always verify fresh.
-    const session: AuthSession = await auth.api.getSession({
-      headers: toWebHeaders(request.headers),
-      query: { disableCookieCache: true },
+    if (isPublic && !hasAuthCredential) {
+      return true;
+    }
+
+    const headers = toWebHeaders(request.headers);
+    const path = (request.path || request.url?.split('?')[0] || '').replace(/\/+$/, '');
+    const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase());
+    const isSensitiveRoute =
+      !isPublic &&
+      (isMutation ||
+        path.startsWith('/api/admin') ||
+        path === '/api/me' ||
+        path.startsWith('/api/me/'));
+
+    // Trust Better Auth's signed cookieCache on public and non-sensitive GET routes,
+    // while always verifying fresh against DB for mutations, /api/admin/*, /api/me*,
+    // or users flagged in sessionRevocationStore (suspended/deleted/password-changed).
+    let session: AuthSession = await auth.api.getSession({
+      headers,
+      ...(isSensitiveRoute ? { query: { disableCookieCache: true } } : {}),
     });
+
+    if (
+      session &&
+      !isSensitiveRoute &&
+      (session.user.mustChangePassword ||
+        (await sessionRevocationStore.isBypassed(session.user.id)))
+    ) {
+      session = await auth.api.getSession({
+        headers,
+        query: { disableCookieCache: true },
+      });
+    }
 
     if (session) {
       if (!session.user.isActive) {
         throw new ForbiddenException('Account suspended');
       }
       if (session.user.mustChangePassword) {
-        const path = (request.path || request.url?.split('?')[0] || '').replace(/\/+$/, '');
         const allowedPaths = [
           '/api/me/change-password',
           '/api/me',

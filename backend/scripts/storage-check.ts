@@ -1,5 +1,5 @@
 /**
- * Storage self-check: presign → PUT bytes → objectExists → GET bytes via the real service.
+ * Storage self-check: presign → PUT bytes → verifyUploadedObject → GET bytes via the real service.
  * Usage: npm run storage:check   (needs RustFS/R2 up and R2_* configured)
  */
 import 'dotenv/config';
@@ -11,9 +11,12 @@ async function main() {
   const key = `selfcheck/${Date.now()}.txt`;
   const bytes = new TextEncoder().encode('emtiaz storage check');
 
-  const res = await fetch(await svc.presignedPut(key), { method: 'PUT', body: bytes });
+  const res = await fetch(
+    await svc.presignedPut(key, { contentType: 'text/plain', contentLength: bytes.byteLength }),
+    { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: bytes },
+  );
   if (!res.ok) throw new Error(`PUT failed: ${res.status} ${await res.text()}`);
-  if (!(await svc.objectExists(key))) throw new Error('objectExists=false after PUT');
+  await svc.verifyUploadedObject(key);
   const text = await (await fetch(await svc.presignedGet(key))).text();
   if (text !== 'emtiaz storage check') throw new Error(`GET mismatch: ${text}`);
   console.log('roundtrip OK:', key);

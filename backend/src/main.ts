@@ -6,12 +6,13 @@ import { AppModule } from './app.module';
 import { auth } from './auth/auth';
 import { toNodeHandler } from 'better-auth/node';
 import { json, urlencoded } from 'express';
+import compression from 'compression';
 import helmet from 'helmet';
 import pinoHttp from 'pino-http';
 import { logger, requestId } from './lib/logger';
 import { LoginLockout, RedisLoginLockout, loginLockoutMiddleware } from './auth/login-lockout';
 import { authAuditMiddleware } from './auth/auth-audit';
-import { Redis } from 'ioredis';
+import { RedisService } from './modules/redis/redis.service';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { config } from './config/env';
 
@@ -22,6 +23,7 @@ export async function createApp(): Promise<INestApplication> {
     { logger: config.env.NEST_LOG ? ['error', 'warn'] : false },
   );
   app.getHttpAdapter().getInstance().set('trust proxy', 1); // correct client IPs behind Caddy/nginx
+  app.use(compression());
   app.use(pinoHttp({ logger, genReqId: requestId }));
   const docsEnabled = config.docsEnabled;
   app.use(
@@ -39,10 +41,7 @@ export async function createApp(): Promise<INestApplication> {
   });
   app.use(json({ limit: '2mb' }), urlencoded({ extended: true }));
   app.enableShutdownHooks();
-  const redis = config.env.REDIS_URL
-    ? new Redis(config.env.REDIS_URL, { maxRetriesPerRequest: 1 })
-    : undefined;
-  redis?.on('error', (err) => logger.warn({ err }, 'login lockout Redis error'));
+  const redis = app.get(RedisService).getClient();
   const lockout = redis ? new RedisLoginLockout(redis) : new LoginLockout();
   app.use('/api/auth', authAuditMiddleware());
   app.use('/api/auth', loginLockoutMiddleware(lockout));

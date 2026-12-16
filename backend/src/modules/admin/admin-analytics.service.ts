@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Response } from 'express';
 import { and, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import { db } from '../../db';
+import { parsePagination, setPaginationHeaders } from '../../lib/pagination';
 import {
   courses,
   groupStudents,
@@ -386,13 +388,19 @@ export class AdminAnalyticsService {
     return Array.from(map.values());
   }
 
-  async teachers(params?: {
-    filter?: string;
-    search?: string;
-    days?: number;
-    from?: string;
-    to?: string;
-  }): Promise<AdminTeacherUsageRowDto[]> {
+  async teachers(
+    params?: {
+      filter?: string;
+      search?: string;
+      days?: number;
+      from?: string;
+      to?: string;
+      page?: string | number;
+      limit?: string | number;
+    },
+    httpRes?: Response,
+    opts: { unbounded?: boolean } = {},
+  ): Promise<AdminTeacherUsageRowDto[]> {
     const search = params?.search?.trim().toLowerCase() ?? '';
     const filter = params?.filter ?? 'all';
     const hasDateFilter = Boolean(
@@ -506,7 +514,16 @@ export class AdminAnalyticsService {
       });
     }
 
-    return rows;
+    if (opts.unbounded) {
+      return rows;
+    }
+
+    const { page, limit, offset } = parsePagination({
+      page: params?.page,
+      limit: params?.limit,
+    });
+    setPaginationHeaders(httpRes, { total: rows.length, page, limit });
+    return rows.slice(offset, offset + limit);
   }
 
   async teachersCsv(params?: {
@@ -516,7 +533,7 @@ export class AdminAnalyticsService {
     from?: string;
     to?: string;
   }): Promise<string> {
-    const rows = await this.teachers(params);
+    const rows = await this.teachers(params, undefined, { unbounded: true });
     const header = [
       'id',
       'name',

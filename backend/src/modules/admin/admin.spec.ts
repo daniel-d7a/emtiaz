@@ -22,6 +22,22 @@ let app: any;
 let world: Awaited<ReturnType<typeof seedWorld>>;
 let admin: Awaited<ReturnType<typeof login>>['session'];
 
+async function pollAudit(
+  query: string,
+  predicate: (rows: any[]) => boolean,
+  timeoutMs = 2000,
+) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const res = await admin.get(query);
+    if (res.status === 200 && Array.isArray(res.body) && predicate(res.body)) {
+      return res;
+    }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return admin.get(query);
+}
+
 beforeAll(async () => {
   const started = await getApp();
   server = started.server;
@@ -109,7 +125,10 @@ describe('Phase 5: admin endpoints', () => {
     const filtered = await admin.get('/api/admin/teachers?name=Edited');
     expect(filtered.body).toHaveLength(1);
     expect(filtered.body[0].isTopTeacher).toBe(true);
-    const audit = await admin.get('/api/admin/audit?action=teacher.update');
+    const audit = await pollAudit(
+      '/api/admin/audit?action=teacher.update',
+      (rows) => rows.some((r: any) => r.targetId === id && r.metadata?.isTopTeacher === true),
+    );
     expect(audit.body.some((r: any) => r.targetId === id && r.metadata?.isTopTeacher === true)).toBe(true);
 
     const toggledOff = await admin
@@ -188,7 +207,10 @@ describe('Phase 5: admin endpoints', () => {
       (await admin.get('/api/admin/students?name=Edited')).body.map((s: any) => s.id),
     ).toContain(id);
 
-    const audit = await admin.get('/api/admin/audit?action=student.group.move');
+    const audit = await pollAudit(
+      '/api/admin/audit?action=student.group.move',
+      (rows) => rows.some((r: any) => r.targetId === world.group2),
+    );
     expect(audit.body.some((r: any) => r.targetId === world.group2)).toBe(true);
   });
 
@@ -262,11 +284,17 @@ describe('Phase 5: admin endpoints', () => {
   });
 
   it('records admin actions in the audit log', async () => {
-    const res = await admin.get('/api/admin/audit');
+    const res = await pollAudit(
+      '/api/admin/audit',
+      (rows) => rows.some((r: any) => r.action === 'user.status'),
+    );
     expect(res.status).toBe(200);
     expect(res.body.some((r: any) => r.action === 'user.status')).toBe(true);
     expect(res.body[0].actorName).toBeDefined();
-    const filtered = await admin.get('/api/admin/audit?action=user.status');
+    const filtered = await pollAudit(
+      '/api/admin/audit?action=user.status',
+      (rows) => rows.length >= 1,
+    );
     expect(filtered.body.length).toBeGreaterThanOrEqual(1);
     expect(filtered.body.every((r: any) => r.action === 'user.status')).toBe(true);
     expect((await admin.get('/api/admin/audit?action=nope')).body).toHaveLength(0);
@@ -357,7 +385,13 @@ describe('Phase 5: admin endpoints', () => {
       (await teacher.patch('/api/me').send({ name: 'Salim Audit', password: 'S3cret!' })).status,
     ).toBe(200);
 
-    const byActor = await admin.get('/api/admin/audit?actor=90000001&target=endpoint');
+    const byActor = await pollAudit(
+      '/api/admin/audit?actor=90000001&target=endpoint',
+      (rows) =>
+        rows.some(
+          (r: any) => r.action === 'PATCH /api/me' && r.actorPhone === '+96890000001',
+        ),
+    );
     const row = byActor.body.find(
       (r: any) => r.action === 'PATCH /api/me' && r.actorPhone === '+96890000001',
     );
@@ -633,7 +667,10 @@ describe('Phase 5: admin endpoints', () => {
     const withChild = await admin.get('/api/admin/parents?search=parent-admin');
     expect(withChild.body[0].children.map((c: any) => c.id)).toContain(world.s1.id);
 
-    const audit = await admin.get('/api/admin/audit?action=course.restore');
+    const audit = await pollAudit(
+      '/api/admin/audit?action=course.restore',
+      (rows) => rows.length >= 1,
+    );
     expect(audit.body.length).toBeGreaterThanOrEqual(1);
   });
 
@@ -727,7 +764,10 @@ describe('Phase 5: admin endpoints', () => {
     expect((await admin.post(`/api/admin/users/${id}/restore`)).status).toBe(201);
     expect((await admin.get('/api/admin/parents?name=Edited')).body.map((p: any) => p.id)).toContain(id);
 
-    const audit = await admin.get('/api/admin/audit?action=parent.link.create');
+    const audit = await pollAudit(
+      '/api/admin/audit?action=parent.link.create',
+      (rows) => rows.some((r: any) => r.targetId === world.s2.id),
+    );
     expect(audit.body.some((r: any) => r.targetId === world.s2.id)).toBe(true);
   });
 
@@ -1419,6 +1459,24 @@ describe('Phase 5: admin endpoints', () => {
         '/api/admin/analytics/overview?from=2026-05-10&to=2026-05-01',
       );
       expect(badRange.status).toBe(400);
+    });
+
+    it('paginates admin directories and analytics teachers with X-Total-Count, X-Page, X-Limit headers', async () => {
+      const teachersPage = await admin.get('/api/admin/teachers?page=1&limit=1');
+      expect(teachersPage.status).toBe(200);
+      expect(Array.isArray(teachersPage.body)).toBe(true);
+      expect(teachersPage.body.length).toBeLessThanOrEqual(1);
+      expect(Number(teachersPage.headers['x-total-count'])).toBeGreaterThanOrEqual(1);
+      expect(teachersPage.headers['x-page']).toBe('1');
+      expect(teachersPage.headers['x-limit']).toBe('1');
+
+      const analyticsPage = await admin.get('/api/admin/analytics/teachers?page=1&limit=1');
+      expect(analyticsPage.status).toBe(200);
+      expect(Array.isArray(analyticsPage.body)).toBe(true);
+      expect(analyticsPage.body.length).toBeLessThanOrEqual(1);
+      expect(Number(analyticsPage.headers['x-total-count'])).toBeGreaterThanOrEqual(1);
+      expect(analyticsPage.headers['x-page']).toBe('1');
+      expect(analyticsPage.headers['x-limit']).toBe('1');
     });
   });
 });

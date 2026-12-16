@@ -13,11 +13,32 @@ export type LockoutStore = {
 
 type RedisLike = {
   pttl(key: string): Promise<number>;
-  incr(key: string): Promise<number>;
-  pexpire(key: string, ms: number): Promise<number>;
-  set(key: string, value: string, mode: 'PX', ms: number): Promise<unknown>;
-  del(key: string): Promise<number>;
+  del(...keys: string[]): Promise<number>;
+  eval(
+    script: string,
+    numkeys: number,
+    ...args: Array<string | number>
+  ): Promise<unknown>;
 };
+
+const LOCKOUT_FAIL_LUA = `
+local failKey = KEYS[1]
+local lockKey = KEYS[2]
+local windowMs = tonumber(ARGV[1])
+local maxAttempts = tonumber(ARGV[2])
+local lockMs = tonumber(ARGV[3])
+
+local count = redis.call('INCR', failKey)
+if count == 1 or redis.call('PTTL', failKey) < 0 then
+  redis.call('PEXPIRE', failKey, windowMs)
+end
+if count >= maxAttempts then
+  redis.call('SET', lockKey, '1', 'PX', lockMs)
+  redis.call('DEL', failKey)
+  return 1
+end
+return 0
+`;
 
 /** Per-account failed-sign-in lockout. */
 // ponytail: in-memory map is per instance; main.ts uses RedisLoginLockout when REDIS_URL is set
@@ -67,7 +88,7 @@ export class LoginLockout {
   }
 }
 
-/** Redis-backed lockout so limits hold across API replicas. */
+/** Redis-backed lockout using atomic Lua EVAL so limits hold across API replicas. */
 export class RedisLoginLockout {
   private readonly max: number;
   private readonly windowMs: number;
@@ -90,18 +111,19 @@ export class RedisLoginLockout {
   }
 
   async recordFailure(email: string): Promise<void> {
-    const key = this.failKey(email);
-    const count = await this.redis.incr(key);
-    if (count === 1) await this.redis.pexpire(key, this.windowMs);
-    if (count >= this.max) {
-      await this.redis.set(this.lockKey(email), '1', 'PX', this.lockMs);
-      await this.redis.del(key);
-    }
+    await this.redis.eval(
+      LOCKOUT_FAIL_LUA,
+      2,
+      this.failKey(email),
+      this.lockKey(email),
+      this.windowMs,
+      this.max,
+      this.lockMs,
+    );
   }
 
   async reset(email: string): Promise<void> {
-    await this.redis.del(this.failKey(email));
-    await this.redis.del(this.lockKey(email));
+    await this.redis.del(this.failKey(email), this.lockKey(email));
   }
 
   private failKey(key: string) {

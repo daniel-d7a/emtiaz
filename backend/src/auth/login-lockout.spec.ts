@@ -129,20 +129,33 @@ describe('RedisLoginLockout', () => {
       counts,
       locks,
       pttl: async (key: string) => locks.get(key) ?? -2,
-      incr: async (key: string) => {
-        const next = (counts.get(key) ?? 0) + 1;
-        counts.set(key, next);
-        return next;
+      del: async (...keys: string[]) => {
+        let removed = 0;
+        for (const key of keys) {
+          if (counts.delete(key)) removed++;
+          if (locks.delete(key)) removed++;
+        }
+        return removed;
       },
-      pexpire: async () => 1,
-      set: async (key: string, _value: string, _mode: string, ms: number) => {
-        locks.set(key, ms);
-        return 'OK';
-      },
-      del: async (key: string) => {
-        counts.delete(key);
-        locks.delete(key);
-        return 1;
+      eval: async (
+        _script: string,
+        _numkeys: number,
+        failKey: string,
+        lockKey: string,
+        _windowMs: string | number,
+        maxRaw: string | number,
+        lockMsRaw: string | number,
+      ) => {
+        const max = Number(maxRaw);
+        const lockMs = Number(lockMsRaw);
+        const next = (counts.get(failKey) ?? 0) + 1;
+        counts.set(failKey, next);
+        if (next >= max) {
+          locks.set(lockKey, lockMs);
+          counts.delete(failKey);
+          return 1;
+        }
+        return 0;
       },
     };
   }

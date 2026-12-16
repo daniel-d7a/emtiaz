@@ -5,6 +5,8 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
+  type OnModuleInit,
 } from '@nestjs/common';
 import { and, asc, count, countDistinct, desc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
@@ -17,6 +19,10 @@ import { StorageService } from '../storage/storage.service';
 import { TeacherEntitlementsService } from './teacher-entitlements.service';
 import { AdminService } from '../admin/admin.service';
 import { UsageService } from '../analytics/usage.service';
+import { JobsService } from '../jobs/jobs.service';
+import { RedisService } from '../redis/redis.service';
+import { CACHE_KEYS, CACHE_TTL_SEC, invalidatePublicTeacherCaches } from '../redis/cache-keys';
+import type { GradeItem } from '../../../shared/api';
 import {
   serializeAttachment,
   serializeCourse,
@@ -85,8 +91,11 @@ type QuizPayload = {
   }>;
 };
 
+export const JOB_GROUP_ANNOUNCEMENT = 'group-announcement';
+export const JOB_BULK_ENROLLMENT_NOTIFY = 'bulk-enrollment-notify';
+
 @Injectable()
-export class TeacherService {
+export class TeacherService implements OnModuleInit {
   constructor(
     private readonly notifications: NotificationsService,
     private readonly storage: StorageService,
@@ -94,7 +103,22 @@ export class TeacherService {
     @Inject(forwardRef(() => AdminService))
     private readonly admin: AdminService,
     private readonly usage: UsageService,
+    @Optional() private readonly jobs?: JobsService,
+    @Optional() private readonly redis?: RedisService,
   ) {}
+
+  onModuleInit() {
+    this.jobs?.registerHandler(
+      JOB_GROUP_ANNOUNCEMENT,
+      (data: { studentIds: string[]; parentIds: string[]; text: string }) =>
+        this.processAnnouncement(data),
+    );
+    this.jobs?.registerHandler(
+      JOB_BULK_ENROLLMENT_NOTIFY,
+      (data: { groupId: string; studentIds: string[] }) =>
+        this.processBulkEnrollmentNotifications(data),
+    );
+  }
 
   async homeStats(teacherId: string) {
     const [courseRow] = await db
@@ -282,7 +306,7 @@ export class TeacherService {
     });
   }
 
-  async listGrades(teacherId: string, country?: string) {
+  async listGrades(teacherId: string, country?: string): Promise<GradeItem[]> {
     let targetCountry = country;
     if (targetCountry !== 'OM' && targetCountry !== 'EG') {
       const [teacher] = await db
@@ -292,12 +316,17 @@ export class TeacherService {
         .limit(1);
       targetCountry = teacher?.country ?? 'OM';
     }
+    const cacheKey = CACHE_KEYS.grades(targetCountry);
+    const cached = await this.redis?.getJson<GradeItem[]>(cacheKey);
+    if (cached) return cached;
     const rows = await db
       .select()
       .from(grades)
       .where(eq(grades.country, targetCountry as 'OM' | 'EG'))
       .orderBy(asc(grades.displayOrder), asc(grades.nameEn));
-    return rows.map(serializeGrade);
+    const serialized = rows.map(serializeGrade);
+    await this.redis?.setJson(cacheKey, serialized, CACHE_TTL_SEC.taxonomy);
+    return serialized;
   }
 
   async createCourse(
@@ -342,6 +371,7 @@ export class TeacherService {
         previewUrl: dto.previewUrl?.trim() || null,
       })
       .returning();
+    await invalidatePublicTeacherCaches(this.redis);
     await this.usage.track({
       userId: teacherId,
       role: 'TEACHER',
@@ -381,6 +411,7 @@ export class TeacherService {
         nameEn: trimmed,
       })
       .returning({ id: grades.id });
+    await this.redis?.del(...CACHE_KEYS.allGradeKeys);
     return created;
   }
 
@@ -406,6 +437,7 @@ export class TeacherService {
         nameEn: trimmed,
       })
       .returning({ id: categories.id });
+    await this.redis?.del(CACHE_KEYS.categories);
     return created;
   }
 
@@ -441,6 +473,7 @@ export class TeacherService {
     if (before.image && before.image !== updated.image) {
       await this.storage.deleteObject(before.image);
     }
+    await invalidatePublicTeacherCaches(this.redis);
     return serializeCourse(updated);
   }
 
@@ -782,9 +815,10 @@ export class TeacherService {
   private async insertQuizQuestions(
     quizId: string,
     questions: QuizPayload['questions'],
+    txOrDb: Pick<typeof db, 'insert'> = db,
   ) {
     return questions.length
-      ? db
+      ? txOrDb
           .insert(quizQuestions)
           .values(
             questions.map((q, i) => ({
@@ -901,14 +935,21 @@ export class TeacherService {
     if (!courseId) throw new NotFoundException('Course not found');
     await this.assertCourseAccess(user, courseId);
     this.validateQuizQuestions(courseId, payload.questions);
-    const [updated] = await db
-      .update(quizzes)
-      .set({ title: payload.title })
-      .where(eq(quizzes.id, quizId))
-      .returning();
-    await db.delete(quizQuestions).where(eq(quizQuestions.quizId, quizId));
-    await db.delete(quizAttempts).where(eq(quizAttempts.quizId, quizId));
-    const inserted = await this.insertQuizQuestions(quizId, payload.questions);
+    const { updated, inserted } = await db.transaction(async (tx) => {
+      const [updatedQuiz] = await tx
+        .update(quizzes)
+        .set({ title: payload.title })
+        .where(eq(quizzes.id, quizId))
+        .returning();
+      await tx.delete(quizQuestions).where(eq(quizQuestions.quizId, quizId));
+      await tx.delete(quizAttempts).where(eq(quizAttempts.quizId, quizId));
+      const insertedQuestions = await this.insertQuizQuestions(
+        quizId,
+        payload.questions,
+        tx,
+      );
+      return { updated: updatedQuiz, inserted: insertedQuestions };
+    });
     await this.admin.audit(user.id, 'quiz.update', 'quiz', quizId, {
       courseId,
       title: updated.title,
@@ -975,7 +1016,7 @@ export class TeacherService {
     groupId: string,
     quizId: string,
   ) {
-    const { group } = await this.assertOwnsGroup(user, groupId);
+    const { group, course } = await this.assertOwnsGroup(user, groupId);
     const [quiz] = await db.select().from(quizzes).where(eq(quizzes.id, quizId));
     if (!quiz) throw new NotFoundException('Quiz not found');
     if ((await this.quizCourseId(quiz)) !== group.courseId) {
@@ -1153,8 +1194,9 @@ export class TeacherService {
       .select()
       .from(modules)
       .where(eq(modules.id, lesson.moduleId));
-    await this.assertCourseAccess(user, mod.courseId);
+    const course = await this.assertCourseAccess(user, mod.courseId);
     await db.delete(lessons).where(eq(lessons.id, lessonId));
+    await this.entitlementsService.invalidateCache(course.teacherId);
     await this.admin.audit(user.id, 'lesson.delete', 'lesson', lessonId, {
       moduleId: mod.id,
       title: lesson.title,
@@ -1165,8 +1207,9 @@ export class TeacherService {
   async deleteModule(user: { id: string; role: string }, moduleId: string) {
     const [mod] = await db.select().from(modules).where(eq(modules.id, moduleId));
     if (!mod) throw new NotFoundException('Module not found');
-    await this.assertCourseAccess(user, mod.courseId);
+    const course = await this.assertCourseAccess(user, mod.courseId);
     await db.delete(modules).where(eq(modules.id, moduleId));
+    await this.entitlementsService.invalidateCache(course.teacherId);
     return { ok: true };
   }
 
@@ -1280,6 +1323,7 @@ export class TeacherService {
       );
     }
 
+    await this.entitlementsService.invalidateCache(course.teacherId);
     await this.admin.audit(user.id, 'homework.create', 'homework', created.id, {
       lessonId,
       title: created.title,
@@ -1393,6 +1437,7 @@ export class TeacherService {
       }
     }
 
+    await this.entitlementsService.invalidateCache(course.teacherId);
     await this.admin.audit(user.id, 'homework.update', 'homework', homeworkId, {
       title: updated.title,
     });
@@ -1415,6 +1460,7 @@ export class TeacherService {
       }
     }
 
+    await this.entitlementsService.invalidateCache(course.teacherId);
     await this.admin.audit(user.id, 'homework.delete', 'homework', homeworkId, {
       title: existing.title,
     });
@@ -1427,7 +1473,7 @@ export class TeacherService {
     homeworkId: string,
     dto: SetGroupHomeworkAccessDto,
   ) {
-    const { group } = await this.assertOwnsGroup(user, groupId);
+    const { group, course } = await this.assertOwnsGroup(user, groupId);
 
     const [hw] = await db.select().from(homework).where(eq(homework.id, homeworkId));
     if (!hw) throw new NotFoundException('Homework not found');
@@ -1486,7 +1532,7 @@ export class TeacherService {
     groupId: string,
     homeworkId: string,
   ): Promise<HomeworkRosterSummaryDto> {
-    const { group } = await this.assertOwnsGroup(user, groupId);
+    const { group, course } = await this.assertOwnsGroup(user, groupId);
 
     const [hw] = await db.select().from(homework).where(eq(homework.id, homeworkId));
     if (!hw) throw new NotFoundException('Homework not found');
@@ -1700,7 +1746,7 @@ export class TeacherService {
   // ---------- Groups ----------
 
   async entryCodes(user: { id: string; role: string }, groupId: string) {
-    const { group } = await this.assertOwnsGroup(user, groupId);
+    const { group, course } = await this.assertOwnsGroup(user, groupId);
     const codes = await db
       .select()
       .from(groupEntryCodes)
@@ -1752,7 +1798,7 @@ export class TeacherService {
     groupId: string,
     maxUses: number,
   ) {
-    const { group } = await this.assertOwnsGroup(user, groupId);
+    const { group, course } = await this.assertOwnsGroup(user, groupId);
     await this.entitlementsService.assertCanCreateEntryCode(user.id, maxUses);
     let code = genEntryCode();
     for (let i = 0; i < 5; i++) {
@@ -1876,6 +1922,7 @@ export class TeacherService {
         throw error;
       }
     }
+    await this.entitlementsService.invalidateCache(course.teacherId);
     await this.admin.audit(user.id, 'group.create', 'group', group.id, {
       courseId,
       name: group.name,
@@ -1938,6 +1985,7 @@ export class TeacherService {
       .set(patch)
       .where(eq(groups.id, groupId))
       .returning();
+    await this.entitlementsService.invalidateCache(course.teacherId);
     await this.admin.audit(user.id, 'group.update', 'group', groupId, {
       courseId: course.id,
       name: updated.name,
@@ -2114,7 +2162,7 @@ export class TeacherService {
   }
 
   async groupRoster(user: { id: string; role: string }, groupId: string) {
-    const { group } = await this.assertOwnsGroup(user, groupId);
+    const { group, course } = await this.assertOwnsGroup(user, groupId);
     const roster = await db
       .select({
         studentId: users.id,
@@ -2622,11 +2670,24 @@ export class TeacherService {
       : [];
     const text = `📣 ${group.name}: ${message}`;
     const parentIds = [...new Set(parents.map((p) => p.id))];
-    await Promise.all([
-      ...studentIds.map((id) => this.notifications.sendInApp(id, text, 'TEACHER')),
-      ...parentIds.map((id) => this.notifications.sendInApp(id, text, 'PARENT')),
-    ]);
+    const payload = { studentIds, parentIds, text };
+    if (this.jobs) {
+      await this.jobs.enqueue(JOB_GROUP_ANNOUNCEMENT, payload);
+    } else {
+      await this.processAnnouncement(payload);
+    }
     return { sent: studentIds.length + parentIds.length };
+  }
+
+  private async processAnnouncement(data: {
+    studentIds: string[];
+    parentIds: string[];
+    text: string;
+  }) {
+    await Promise.all([
+      ...data.studentIds.map((id) => this.notifications.sendInApp(id, data.text, 'TEACHER')),
+      ...data.parentIds.map((id) => this.notifications.sendInApp(id, data.text, 'PARENT')),
+    ]);
   }
 
   async searchStudents(phone: string) {
@@ -2654,7 +2715,7 @@ export class TeacherService {
     groupId: string,
     students: Array<{ name: string; phoneNumber: string }>,
   ) {
-    const { group } = await this.assertOwnsGroup(user, groupId);
+    const { group, course } = await this.assertOwnsGroup(user, groupId);
     if (!group.isActive) {
       throw new BadRequestException('Group is inactive');
     }
@@ -2663,12 +2724,13 @@ export class TeacherService {
       students.map((s) => s.phoneNumber),
     );
     const results: Array<{ phoneNumber: string; created: boolean; enrolled: boolean }> = [];
+    const newlyEnrolledStudentIds: string[] = [];
     for (const s of students) {
       let [existing] = await db
         .select()
         .from(users)
-        .where(eq(users.phoneNumber, s.phoneNumber));
-      if (existing && (existing.role !== 'STUDENT' || existing.deletedAt)) {
+        .where(and(eq(users.phoneNumber, s.phoneNumber), isNull(users.deletedAt)));
+      if (existing && existing.role !== 'STUDENT') {
         throw new BadRequestException(`Phone number ${s.phoneNumber} is registered to a non-student or deactivated account`);
       }
       let created = false;
@@ -2696,7 +2758,7 @@ export class TeacherService {
           [existing] = await db
             .select()
             .from(users)
-            .where(eq(users.phoneNumber, s.phoneNumber));
+            .where(and(eq(users.phoneNumber, s.phoneNumber), isNull(users.deletedAt)));
         }
       }
       if (!existing) {
@@ -2710,17 +2772,38 @@ export class TeacherService {
         await db.update(users).set({ monitoringCode }).where(eq(users.id, existing.id));
         existing.monitoringCode = monitoringCode;
       }
-      const enrolled = await this.enrollWithPasswordless(existing.id, group.id);
+      const enrolled = await this.enrollStudentInGroup(existing.id, group.id);
+      if (enrolled) newlyEnrolledStudentIds.push(existing.id);
       results.push({ phoneNumber: s.phoneNumber, created, enrolled });
     }
-    if (results.some((r) => r.enrolled)) {
+    if (newlyEnrolledStudentIds.length > 0) {
+      await this.entitlementsService.invalidateCache(course.teacherId);
       await this.entitlementsService.checkAndUnlockReferralReward(user.id);
+      const notifyPayload = { groupId: group.id, studentIds: newlyEnrolledStudentIds };
+      if (this.jobs) {
+        await this.jobs.enqueue(JOB_BULK_ENROLLMENT_NOTIFY, notifyPayload);
+      } else {
+        await this.processBulkEnrollmentNotifications(notifyPayload);
+      }
     }
     return results;
   }
 
-  private async enrollWithPasswordless(studentId: string, groupId: string) {
-    const existing = await db
+  private async processBulkEnrollmentNotifications(data: {
+    groupId: string;
+    studentIds: string[];
+  }) {
+    await Promise.all(
+      data.studentIds.map((studentId) => this.notifyEnrolled(studentId, data.groupId)),
+    );
+  }
+
+  private async enrollStudentInGroup(
+    studentId: string,
+    groupId: string,
+    txOrDb: Pick<typeof db, 'select' | 'insert'> = db,
+  ): Promise<boolean> {
+    const existing = await txOrDb
       .select()
       .from(groupStudents)
       .where(
@@ -2730,11 +2813,18 @@ export class TeacherService {
         ),
       );
     if (!existing.length) {
-      await db.insert(groupStudents).values({ groupId, studentId });
-      await this.notifyEnrolled(studentId, groupId);
+      await txOrDb.insert(groupStudents).values({ groupId, studentId });
       return true;
     }
     return false;
+  }
+
+  private async enrollWithPasswordless(studentId: string, groupId: string) {
+    const enrolled = await this.enrollStudentInGroup(studentId, groupId);
+    if (enrolled) {
+      await this.notifyEnrolled(studentId, groupId);
+    }
+    return enrolled;
   }
 
   private async notifyEnrolled(studentId: string, groupId: string) {
@@ -2775,23 +2865,29 @@ export class TeacherService {
     fromGroupId: string,
     toGroupId: string,
   ) {
-    await this.assertOwnsGroup(user, fromGroupId);
+    const from = await this.assertOwnsGroup(user, fromGroupId);
     const to = await this.assertOwnsGroup(user, toGroupId);
     if (!to.group.isActive) {
       throw new BadRequestException('Target group is inactive');
     }
-    if (to.group.courseId !== (await this.getCourseOfGroup(fromGroupId))) {
+    if (to.group.courseId !== from.group.courseId) {
       throw new ForbiddenException('Groups must be in the same course');
     }
-    await db
-      .delete(groupStudents)
-      .where(
-        and(
-          eq(groupStudents.groupId, fromGroupId),
-          eq(groupStudents.studentId, studentId),
-        ),
-      );
-    await this.enrollWithPasswordless(studentId, toGroupId);
+    const enrolled = await db.transaction(async (tx) => {
+      await tx
+        .delete(groupStudents)
+        .where(
+          and(
+            eq(groupStudents.groupId, fromGroupId),
+            eq(groupStudents.studentId, studentId),
+          ),
+        );
+      return this.enrollStudentInGroup(studentId, toGroupId, tx);
+    });
+    if (enrolled) {
+      await this.notifyEnrolled(studentId, toGroupId);
+    }
+    await this.entitlementsService.invalidateCache(to.course.teacherId);
     return { ok: true };
   }
 
@@ -2805,7 +2901,7 @@ export class TeacherService {
     groupId: string,
     studentId: string,
   ) {
-    await this.assertOwnsGroup(user, groupId);
+    const { course } = await this.assertOwnsGroup(user, groupId);
     await db
       .delete(groupStudents)
       .where(
@@ -2814,6 +2910,7 @@ export class TeacherService {
           eq(groupStudents.studentId, studentId),
         ),
       );
+    await this.entitlementsService.invalidateCache(course.teacherId);
     await this.admin.audit(user.id, 'student.remove', 'group', groupId, {
       studentId,
     });
@@ -2823,10 +2920,7 @@ export class TeacherService {
   // ---------- Gradebook ----------
 
   async gradebook(user: { id: string; role: string }, groupId: string) {
-    const { group } = await this.assertOwnsGroup(user, groupId);
-    const course = (
-      await db.select().from(courses).where(eq(courses.id, group.courseId))
-    )[0];
+    const { group, course } = await this.assertOwnsGroup(user, groupId);
 
     const roster = await db
       .select({
@@ -3186,7 +3280,7 @@ export class TeacherService {
     score: number | null,
     teacherNote?: string,
   ) {
-    const { group } = await this.assertOwnsGroup(user, groupId);
+    const { group, course } = await this.assertOwnsGroup(user, groupId);
     const [col] = await db
       .select()
       .from(manualGradeColumns)
