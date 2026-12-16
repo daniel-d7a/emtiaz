@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomInt } from 'crypto';
 import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db } from '../../db';
 import {
@@ -26,6 +27,7 @@ import {
   modules,
   parentStudents,
   quizAttempts,
+  quizAttemptSessions,
   quizQuestions,
   quizzes,
   users,
@@ -48,6 +50,7 @@ import {
   serializeModule,
   serializeQuiz,
   serializeQuizAttempt,
+  serializeQuizAttemptSession,
   serializeQuizQuestion,
   serializeStudentAttachment,
 } from '../../lib/serializers';
@@ -58,6 +61,16 @@ import type {
 } from '../../../shared/api';
 
 const norm = (s: string) => s.trim().toLowerCase();
+const QUIZ_SUBMIT_GRACE_MS = 15_000;
+
+function shuffleArray<T>(items: readonly T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
 
 @Injectable()
 export class StudentService {
@@ -1073,7 +1086,23 @@ export class StudentService {
       .select()
       .from(quizQuestions)
       .where(eq(quizQuestions.quizId, quizId))
-      .orderBy(asc(quizQuestions.displayOrder));
+      .orderBy(asc(quizQuestions.displayOrder), asc(quizQuestions.id));
+    if (quiz.timeLimitMinutes !== null && !groupId) {
+      return {
+        quiz: serializeQuiz(quiz),
+        questions: [],
+      };
+    }
+    const imageUrls = await this.signQuizQuestionImages(questions);
+    return {
+      quiz: serializeQuiz(quiz),
+      questions: questions.map((q) =>
+        serializeQuizQuestion(q, q.imageKey ? imageUrls.get(q.imageKey) ?? null : null),
+      ),
+    };
+  }
+
+  private async signQuizQuestionImages(questions: Array<typeof quizQuestions.$inferSelect>) {
     const imageUrls = new Map<string, string | null>();
     for (const key of new Set(
       questions.map((q) => q.imageKey).filter((k): k is string => !!k),
@@ -1084,22 +1113,55 @@ export class StudentService {
         imageUrls.set(key, null);
       }
     }
-    return {
-      quiz: serializeQuiz(quiz),
-      questions: questions.map((q) =>
-        serializeQuizQuestion(q, q.imageKey ? imageUrls.get(q.imageKey) ?? null : null),
-      ),
-    };
+    return imageUrls;
   }
 
-  async submitQuiz(
+  private presentSessionQuestions(
+    questions: Array<typeof quizQuestions.$inferSelect>,
+    imageUrls: Map<string, string | null>,
+    session: typeof quizAttemptSessions.$inferSelect,
+  ) {
+    const byId = new Map(questions.map((q) => [q.id, q]));
+    const ordered: Array<typeof quizQuestions.$inferSelect> = [];
+    const seen = new Set<string>();
+    for (const id of session.questionOrder) {
+      const q = byId.get(id);
+      if (q && !seen.has(id)) {
+        seen.add(id);
+        ordered.push(q);
+      }
+    }
+    for (const q of questions) {
+      if (!seen.has(q.id)) {
+        ordered.push(q);
+      }
+    }
+    return ordered.map((q) => {
+      let options = q.options;
+      const order = session.optionOrders?.[q.id];
+      if (order && Array.isArray(q.options) && order.length === q.options.length) {
+        const reordered = order
+          .map((idx) => q.options![idx])
+          .filter((val): val is string => val !== undefined);
+        if (reordered.length === q.options.length) {
+          options = reordered;
+        }
+      }
+      return serializeQuizQuestion(
+        { ...q, options },
+        q.imageKey ? imageUrls.get(q.imageKey) ?? null : null,
+      );
+    });
+  }
+
+  private async assertStudentCanAccessQuiz(
     studentId: string,
-    quizId: string,
     groupId: string,
-    answers: Record<string, string>,
+    quizId: string,
+    requireActiveGroup = true,
   ) {
     const { group } = await this.assertEnrolled(studentId, groupId);
-    if (!group.isActive) {
+    if (requireActiveGroup && !group.isActive) {
       throw new BadRequestException('Group is inactive');
     }
     const [quiz] = await db.select().from(quizzes).where(eq(quizzes.id, quizId));
@@ -1123,15 +1185,201 @@ export class StudentService {
         throw new ForbiddenException('Lesson is locked for your group');
       }
     }
-    if (!Object.keys(answers).length) {
-      throw new BadRequestException('Answers required');
-    }
-
     const questions = await db
       .select()
       .from(quizQuestions)
-      .where(eq(quizQuestions.quizId, quizId));
+      .where(eq(quizQuestions.quizId, quizId))
+      .orderBy(asc(quizQuestions.displayOrder), asc(quizQuestions.id));
     if (!questions.length) throw new NotFoundException('Quiz has no questions');
+    return { group, quiz, questions };
+  }
+
+  private async getAttemptUsage(studentId: string, groupId: string, quizId: string, now: Date) {
+    const [submittedRows, unsubmittedSessions] = await Promise.all([
+      db
+        .select({ id: quizAttempts.id })
+        .from(quizAttempts)
+        .where(
+          and(
+            eq(quizAttempts.studentId, studentId),
+            eq(quizAttempts.groupId, groupId),
+            eq(quizAttempts.quizId, quizId),
+          ),
+        ),
+      db
+        .select()
+        .from(quizAttemptSessions)
+        .where(
+          and(
+            eq(quizAttemptSessions.studentId, studentId),
+            eq(quizAttemptSessions.groupId, groupId),
+            eq(quizAttemptSessions.quizId, quizId),
+            isNull(quizAttemptSessions.submittedAt),
+          ),
+        )
+        .orderBy(desc(quizAttemptSessions.startedAt)),
+    ]);
+
+    const activeSessions = unsubmittedSessions.filter(
+      (s) => s.expiresAt === null || s.expiresAt.getTime() > now.getTime(),
+    );
+    const expiredSessions = unsubmittedSessions.filter(
+      (s) => s.expiresAt !== null && s.expiresAt.getTime() <= now.getTime(),
+    );
+
+    return {
+      submittedCount: submittedRows.length,
+      unsubmittedSessions,
+      activeSession: activeSessions[0] ?? null,
+      expiredSessions,
+    };
+  }
+
+  async startQuiz(studentId: string, quizId: string, groupId: string) {
+    const { quiz, questions } = await this.assertStudentCanAccessQuiz(
+      studentId,
+      groupId,
+      quizId,
+      true,
+    );
+    const now = new Date();
+    const { submittedCount, activeSession, expiredSessions } = await this.getAttemptUsage(
+      studentId,
+      groupId,
+      quizId,
+      now,
+    );
+    const attemptsUsed = submittedCount + expiredSessions.length;
+
+    let session = activeSession;
+    if (!session) {
+      if (quiz.maxAttempts !== null && attemptsUsed >= quiz.maxAttempts) {
+        throw new BadRequestException('Maximum number of attempts reached');
+      }
+      const questionOrder = quiz.shuffleQuestions
+        ? shuffleArray(questions.map((q) => q.id))
+        : questions.map((q) => q.id);
+      let optionOrders: Record<string, number[]> | null = null;
+      if (quiz.shuffleOptions) {
+        optionOrders = {};
+        for (const q of questions) {
+          if (q.questionType === 'MCQ' && Array.isArray(q.options) && q.options.length > 1) {
+            optionOrders[q.id] = shuffleArray(q.options.map((_, idx) => idx));
+          }
+        }
+      }
+      const expiresAt = quiz.timeLimitMinutes
+        ? new Date(now.getTime() + quiz.timeLimitMinutes * 60_000)
+        : null;
+      const [created] = await db
+        .insert(quizAttemptSessions)
+        .values({
+          quizId,
+          studentId,
+          groupId,
+          startedAt: now,
+          expiresAt,
+          questionOrder,
+          optionOrders,
+        })
+        .returning();
+      session = created;
+    }
+
+    const imageUrls = await this.signQuizQuestionImages(questions);
+    return {
+      quiz: serializeQuiz(quiz),
+      session: serializeQuizAttemptSession(session),
+      questions: this.presentSessionQuestions(questions, imageUrls, session),
+      attemptsUsed,
+      maxAttempts: quiz.maxAttempts ?? null,
+    };
+  }
+
+  async submitQuiz(
+    studentId: string,
+    quizId: string,
+    groupId: string,
+    answers: Record<string, string>,
+    sessionId?: string,
+  ) {
+    const { quiz, questions } = await this.assertStudentCanAccessQuiz(
+      studentId,
+      groupId,
+      quizId,
+      true,
+    );
+    const now = new Date();
+
+    let session: typeof quizAttemptSessions.$inferSelect | null = null;
+    if (sessionId) {
+      const [found] = await db
+        .select()
+        .from(quizAttemptSessions)
+        .where(eq(quizAttemptSessions.id, sessionId));
+      if (!found) {
+        throw new NotFoundException('Quiz attempt session not found');
+      }
+      if (
+        found.studentId !== studentId ||
+        found.groupId !== groupId ||
+        found.quizId !== quizId
+      ) {
+        throw new ForbiddenException('Invalid quiz attempt session');
+      }
+      if (found.submittedAt !== null) {
+        throw new BadRequestException('This quiz attempt has already been submitted');
+      }
+      session = found;
+    } else {
+      const [latestUnsubmitted] = await db
+        .select()
+        .from(quizAttemptSessions)
+        .where(
+          and(
+            eq(quizAttemptSessions.studentId, studentId),
+            eq(quizAttemptSessions.groupId, groupId),
+            eq(quizAttemptSessions.quizId, quizId),
+            isNull(quizAttemptSessions.submittedAt),
+          ),
+        )
+        .orderBy(desc(quizAttemptSessions.startedAt))
+        .limit(1);
+      if (quiz.timeLimitMinutes !== null) {
+        if (!latestUnsubmitted) {
+          throw new BadRequestException('You must start this timed quiz before submitting');
+        }
+        session = latestUnsubmitted;
+      } else if (latestUnsubmitted) {
+        session = latestUnsubmitted;
+      }
+    }
+
+    if (
+      session &&
+      session.expiresAt !== null &&
+      now.getTime() > session.expiresAt.getTime() + QUIZ_SUBMIT_GRACE_MS
+    ) {
+      throw new BadRequestException('Quiz time limit has expired');
+    }
+
+    const { submittedCount, expiredSessions } = await this.getAttemptUsage(
+      studentId,
+      groupId,
+      quizId,
+      now,
+    );
+    const expiredOtherCount = expiredSessions.filter(
+      (s) => s.id !== session?.id,
+    ).length;
+    const attemptsUsed = submittedCount + expiredOtherCount;
+    if (quiz.maxAttempts !== null && attemptsUsed >= quiz.maxAttempts) {
+      throw new BadRequestException('Maximum number of attempts reached');
+    }
+
+    if (!session && !Object.keys(answers).length) {
+      throw new BadRequestException('Answers required');
+    }
 
     let score = 0;
     let maxScore = 0;
@@ -1160,18 +1408,30 @@ export class StudentService {
       };
     });
 
-    const [attempt] = await db
-      .insert(quizAttempts)
-      .values({
-        quizId,
-        studentId,
-        groupId,
-        score,
-        maxScore,
-        answersJson: answers,
-        pending,
-      })
-      .returning({ id: quizAttempts.id });
+    const attempt = await db.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(quizAttempts)
+        .values({
+          quizId,
+          studentId,
+          groupId,
+          sessionId: session?.id ?? null,
+          score,
+          maxScore,
+          answersJson: answers,
+          pending,
+          startedAt: session?.startedAt ?? null,
+          submittedAt: now,
+        })
+        .returning({ id: quizAttempts.id });
+      if (session) {
+        await tx
+          .update(quizAttemptSessions)
+          .set({ submittedAt: now })
+          .where(eq(quizAttemptSessions.id, session.id));
+      }
+      return inserted;
+    });
 
     await this.admin.audit(studentId, 'quiz.submit', 'quiz_submission', attempt.id, {
       quizId,
@@ -1298,15 +1558,57 @@ export class StudentService {
     const [quiz] = await db.select().from(quizzes).where(eq(quizzes.id, quizId));
     if (!quiz) throw new NotFoundException('Quiz not found');
     await this.assertQuizInGroupCourse(quiz, groupId);
+    const enrollments = await this.assertQuizAccess(studentId, quiz, groupId);
+    if (await this.quizHidden(quizId, enrollments, groupId)) {
+      throw new ForbiddenException('Quiz is hidden for your group');
+    }
     if (quiz.lessonId) {
-      const { enrollments } = await this.lessonEnrollments(studentId, quiz.lessonId);
-      if (!(await this.lessonUnlocked(enrollments, quiz.lessonId, groupId))) {
+      const { enrollments: lessonEnr } = await this.lessonEnrollments(studentId, quiz.lessonId);
+      if (!(await this.lessonUnlocked(lessonEnr, quiz.lessonId, groupId))) {
         throw new ForbiddenException('Lesson is locked for your group');
       }
     }
-    const payload = await this.getQuiz(studentId, quizId, groupId);
-    const attempt = await this.attemptResult(studentId, groupId, quizId);
-    return { ...payload, attempt };
+
+    const now = new Date();
+    const [attempt, usage, rawQuestions] = await Promise.all([
+      this.attemptResult(studentId, groupId, quizId),
+      this.getAttemptUsage(studentId, groupId, quizId, now),
+      db
+        .select()
+        .from(quizQuestions)
+        .where(eq(quizQuestions.quizId, quizId))
+        .orderBy(asc(quizQuestions.displayOrder), asc(quizQuestions.id)),
+    ]);
+
+    const attemptsUsed = usage.submittedCount + usage.expiredSessions.length;
+    let presentedQuestions: ReturnType<typeof serializeQuizQuestion>[] = [];
+    if (usage.activeSession) {
+      const imageUrls = await this.signQuizQuestionImages(rawQuestions);
+      presentedQuestions = this.presentSessionQuestions(
+        rawQuestions,
+        imageUrls,
+        usage.activeSession,
+      );
+    } else if (quiz.timeLimitMinutes === null || attempt !== null) {
+      const imageUrls = await this.signQuizQuestionImages(rawQuestions);
+      presentedQuestions = rawQuestions.map((q) =>
+        serializeQuizQuestion(
+          q,
+          q.imageKey ? imageUrls.get(q.imageKey) ?? null : null,
+        ),
+      );
+    }
+
+    return {
+      quiz: serializeQuiz(quiz),
+      questions: presentedQuestions,
+      attempt,
+      activeSession: usage.activeSession
+        ? serializeQuizAttemptSession(usage.activeSession)
+        : null,
+      attemptsUsed,
+      maxAttempts: quiz.maxAttempts ?? null,
+    };
   }
 
   private async attemptResult(

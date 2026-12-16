@@ -24,6 +24,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { LiveSessionsModule } from './modules/live-sessions/live-sessions.module';
 import { AdminMcpModule } from './modules/admin-mcp/admin-mcp.module';
+import { QuestionBankModule } from './modules/question-bank/question-bank.module';
 import { DatabaseLifecycle } from './db';
 import { ConfigModule } from './config/config.module';
 
@@ -53,6 +54,7 @@ import { ConfigModule } from './config/config.module';
     PublicModule,
     LiveSessionsModule,
     AdminMcpModule,
+    QuestionBankModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },

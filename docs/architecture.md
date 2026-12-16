@@ -48,6 +48,7 @@ Docker Compose runs `web`, `api`, `db`, `redis`, and `rustfs`; a one-shot
 | `storage` | Presigned uploads, attachment records/downloads, avatars, banners |
 | `notifications` | In-app inbox, announcements, enrollment notices, monthly parent summaries, channel settings |
 | `live-sessions` | Group live-session scheduling (Google Meet v1), join logs, UTC auto-attendance |
+| `question-bank` | Private per-teacher question bank CRUD, filtering, and explicit/random quiz import |
 | `admin-mcp` | Scoped API-key-protected admin onboarding/provisioning endpoints (`/api/admin/mcp/*`, no DELETE routes) and 48h teacher claim link issuance |
 | `redis` | Global `RedisModule` / `RedisService`: single shared `ioredis` connection (fail-open when `REDIS_URL` is unset), atomic Lua throttling/lockout storage, read caching with explicit invalidation (`notification_settings`, taxonomy, `plans`, `/t/:slug`, `sitemap.xml`), session revocation bypass, and entitlements cache |
 | `jobs` | Global `JobsModule` / `JobsService`: BullMQ queue/worker over Redis when `REDIS_URL` is set, with synchronous inline fallback when unset; processes `monthly-summary`, `bulk-enrollment-notify`, and `group-announcement` jobs |
@@ -80,10 +81,17 @@ Core relationships:
 - `parent_students(parent_id, student_id)` — many-to-many, unique pair
 - `lesson_attachments.lesson_id`, optional `group_id` for group-only files
 - `quizzes` target exactly one of lesson, module, or course; a target may hold
-  many quizzes, ordered by `display_order`
+  many quizzes, ordered by `display_order`, with optional `time_limit_minutes`,
+  `shuffle_questions`, `shuffle_options`, and `max_attempts` settings
+- `question_bank_items(teacher_id, grade_id, difficulty)` — private per-teacher
+  reusable question items (`MCQ`, `TRUE_FALSE`, `WRITTEN`) with tags, subject,
+  difficulty, points, and explanation; imported into `quiz_questions` as copies
+- `quiz_attempt_sessions(quiz_id, student_id, group_id, started_at, expires_at)` —
+  server-enforced timed/shuffled attempt sessions holding per-attempt
+  `question_order` and `option_orders` until submitted
 - `quiz_attempts(student_id, group_id, quiz_id)` — best graded (`pending = false`)
   score feeds the gradebook and grade averages; attempts with written questions
-  stay `pending` until manually graded
+  stay `pending` until manually graded; optionally links `session_id` and `started_at`
 - `quiz_questions` are `MCQ`, `TRUE_FALSE`, or `WRITTEN`; written questions keep a
   model answer and are graded by the teacher out of `quiz_questions.points`
   (default 10)

@@ -491,6 +491,10 @@ export const quizzes = pgTable(
     }),
     title: text('title').notNull(),
     displayOrder: integer('display_order').notNull().default(0),
+    timeLimitMinutes: integer('time_limit_minutes'),
+    shuffleQuestions: boolean('shuffle_questions').notNull().default(false),
+    shuffleOptions: boolean('shuffle_options').notNull().default(false),
+    maxAttempts: integer('max_attempts'),
   },
   (t) => [
     index('quiz_lesson_idx').on(t.lessonId),
@@ -500,8 +504,54 @@ export const quizzes = pgTable(
       'quiz_target_chk',
       sql`(${t.lessonId} IS NOT NULL)::int + (${t.moduleId} IS NOT NULL)::int + (${t.courseId} IS NOT NULL)::int = 1`,
     ),
+    check(
+      'quiz_time_limit_chk',
+      sql`${t.timeLimitMinutes} IS NULL OR ${t.timeLimitMinutes} >= 1`,
+    ),
+    check(
+      'quiz_max_attempts_chk',
+      sql`${t.maxAttempts} IS NULL OR ${t.maxAttempts} >= 1`,
+    ),
   ],
 );
+
+export const questionBankItems = pgTable(
+  'question_bank_items',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    teacherId: text('teacher_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    subject: text('subject'),
+    gradeId: uuid('grade_id').references(() => grades.id, { onDelete: 'set null' }),
+    difficulty: text('difficulty')
+      .$type<'easy' | 'medium' | 'hard'>()
+      .notNull()
+      .default('medium'),
+    tags: jsonb('tags').$type<string[]>().notNull().default([]),
+    questionType: questionTypeEnum('question_type').notNull().default('MCQ'),
+    prompt: text('prompt').notNull().default(''),
+    options: jsonb('options').$type<string[]>(),
+    correctAnswer: text('correct_answer').notNull(),
+    explanation: text('explanation'),
+    points: integer('points').notNull().default(1),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('qbank_teacher_idx').on(t.teacherId),
+    index('qbank_teacher_grade_idx').on(t.teacherId, t.gradeId),
+    index('qbank_teacher_difficulty_idx').on(t.teacherId, t.difficulty),
+    check('qbank_points_positive_chk', sql`${t.points} > 0`),
+    check(
+      'qbank_difficulty_chk',
+      sql`${t.difficulty} IN ('easy', 'medium', 'hard')`,
+    ),
+  ],
+);
+
+export type QuestionBankItem = typeof questionBankItems.$inferSelect;
+export type NewQuestionBankItem = typeof questionBankItems.$inferInsert;
 
 export const quizQuestions = pgTable('quiz_questions', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -524,6 +574,34 @@ export const quizQuestions = pgTable('quiz_questions', {
   ),
 }));
 
+export const quizAttemptSessions = pgTable(
+  'quiz_attempt_sessions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    quizId: uuid('quiz_id')
+      .notNull()
+      .references(() => quizzes.id, { onDelete: 'cascade' }),
+    studentId: text('student_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => groups.id, { onDelete: 'cascade' }),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    questionOrder: jsonb('question_order').$type<string[]>().notNull(),
+    optionOrders: jsonb('option_orders').$type<Record<string, number[]> | null>(),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('quiz_attempt_session_lookup_idx').on(t.studentId, t.groupId, t.quizId),
+    index('quiz_attempt_session_quiz_idx').on(t.quizId),
+  ],
+);
+
+export type QuizAttemptSession = typeof quizAttemptSessions.$inferSelect;
+export type NewQuizAttemptSession = typeof quizAttemptSessions.$inferInsert;
+
 export const quizAttempts = pgTable('quiz_attempts', {
   id: uuid('id').defaultRandom().primaryKey(),
   quizId: uuid('quiz_id')
@@ -535,11 +613,15 @@ export const quizAttempts = pgTable('quiz_attempts', {
   groupId: uuid('group_id')
     .notNull()
     .references(() => groups.id, { onDelete: 'cascade' }),
+  sessionId: uuid('session_id').references(() => quizAttemptSessions.id, {
+    onDelete: 'set null',
+  }),
   score: integer('score').notNull(),
   maxScore: integer('max_score').notNull(),
   answersJson: jsonb('answers_json').notNull(), // Stores student responses
   pending: boolean('pending').notNull().default(false),
   writtenGrades: jsonb('written_grades').$type<Record<string, number>>(),
+  startedAt: timestamp('started_at', { withTimezone: true }),
   submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
   studentGroupIdx: index('attempt_student_group_idx').on(table.studentId, table.groupId),

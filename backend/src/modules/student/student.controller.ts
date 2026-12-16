@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { Roles } from '../../auth/roles.decorator';
-import { ZodBodyPipe, QuizSubmitDto, JoinGroupDto, SubmitHomeworkDto } from '../../lib/schemas';
+import { ZodBodyPipe, QuizSubmitDto, StartQuizDto, JoinGroupDto, SubmitHomeworkDto } from '../../lib/schemas';
 import { z } from 'zod';
 import { StudentService } from './student.service';
 
@@ -117,6 +117,17 @@ export class StudentController {
     return this.students.getGroupQuiz(req.user!.id, groupId, quizId);
   }
 
+  @Post('api/student/quizzes/:quizId/start')
+  @Roles('STUDENT')
+  startQuiz(
+    @Req() req: Request,
+    @Param('quizId') quizId: string,
+    @Body(new ZodBodyPipe(StartQuizDto))
+    dto: z.infer<typeof StartQuizDto>,
+  ) {
+    return this.students.startQuiz(req.user!.id, quizId, dto.groupId);
+  }
+
   @Post('api/student/quizzes/:quizId/submit')
   @Roles('STUDENT')
   submit(
@@ -130,6 +141,7 @@ export class StudentController {
       quizId,
       dto.groupId,
       dto.answers,
+      dto.sessionId,
     );
   }
 

@@ -775,6 +775,10 @@ export type Quiz = {
   courseId: string | null;
   title: string;
   displayOrder: number;
+  timeLimitMinutes?: number | null;
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
+  maxAttempts?: number | null;
 };
 
 export type QuizQuestion = {
@@ -797,6 +801,7 @@ export type QuizAttempt = {
   pending: boolean;
   writtenGrades: Record<string, number> | null;
   submittedAt: string;
+  startedAt?: string | null;
 };
 
 export type QuizWithAttempt = Quiz & {
@@ -875,6 +880,9 @@ export type QuizPayload = {
   quiz: Quiz | null;
   questions: QuizQuestion[];
   attempt?: QuizAttemptResult | null;
+  activeSession?: QuizAttemptSessionDto | null;
+  attemptsUsed?: number;
+  maxAttempts?: number | null;
 };
 
 export type QuizResult = {
@@ -1664,6 +1672,92 @@ export interface AdminMcpEnrollStudentResponse {
   student: User;
   created: boolean;
   enrolled: boolean;
+}
+
+// ==========================================
+// QUESTION BANK & TIMED/RANDOMIZED QUIZZES
+// ==========================================
+
+export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
+
+export interface QuestionBankItemDto {
+  id: string;
+  teacherId: string;
+  subject: string | null;
+  gradeId: string | null;
+  gradeName?: string | null;
+  difficulty: QuestionDifficulty;
+  tags: string[];
+  questionType: QuestionType;
+  prompt: string;
+  options: string[] | null;
+  correctAnswer: string;
+  explanation: string | null;
+  points: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateQuestionBankItemDto {
+  subject?: string | null;
+  gradeId?: string | null;
+  difficulty?: QuestionDifficulty;
+  tags?: string[];
+  questionType: QuestionType;
+  prompt: string;
+  options?: string[] | null;
+  correctAnswer: string;
+  explanation?: string | null;
+  points?: number;
+}
+
+export interface UpdateQuestionBankItemDto {
+  subject?: string | null;
+  gradeId?: string | null;
+  difficulty?: QuestionDifficulty;
+  tags?: string[];
+  questionType?: QuestionType;
+  prompt?: string;
+  options?: string[] | null;
+  correctAnswer?: string;
+  explanation?: string | null;
+  points?: number;
+}
+
+export interface ImportFromQuestionBankDto {
+  itemIds?: string[];
+  randomCount?: number;
+  subject?: string;
+  gradeId?: string;
+  difficulty?: QuestionDifficulty;
+  tag?: string;
+}
+
+export interface ImportFromQuestionBankResponse {
+  importedCount: number;
+  quiz: TeacherQuiz;
+}
+
+export interface QuizAttemptSessionDto {
+  id: string;
+  quizId: string;
+  groupId: string;
+  startedAt: string;
+  expiresAt: string | null;
+  questionOrder: string[];
+  optionOrders: Record<string, number[]> | null;
+}
+
+export interface StartQuizDto {
+  groupId: string;
+}
+
+export interface StartQuizResponse {
+  quiz: Quiz;
+  session: QuizAttemptSessionDto;
+  questions: QuizQuestion[];
+  attemptsUsed: number;
+  maxAttempts: number | null;
 }
 
 

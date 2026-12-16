@@ -60,6 +60,7 @@ import {
   modules,
   parentStudents,
   quizAttempts,
+  quizAttemptSessions,
   quizQuestions,
   quizzes,
   users,
@@ -89,6 +90,10 @@ type QuizPayload = {
     explanation?: string | null;
     points: number;
   }>;
+  timeLimitMinutes?: number | null;
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
+  maxAttempts?: number | null;
 };
 
 export const JOB_GROUP_ANNOUNCEMENT = 'group-announcement';
@@ -904,7 +909,15 @@ export class TeacherService implements OnModuleInit {
     this.validateQuizQuestions(courseId, dto.questions);
     const [quiz] = await db
       .insert(quizzes)
-      .values({ ...target, title: dto.title, displayOrder })
+      .values({
+        ...target,
+        title: dto.title,
+        displayOrder,
+        timeLimitMinutes: dto.timeLimitMinutes ?? null,
+        shuffleQuestions: dto.shuffleQuestions ?? false,
+        shuffleOptions: dto.shuffleOptions ?? false,
+        maxAttempts: dto.maxAttempts ?? null,
+      })
       .returning();
     const inserted = await this.insertQuizQuestions(quiz.id, dto.questions);
     await this.admin.audit(user.id, 'quiz.create', 'quiz', quiz.id, {
@@ -938,11 +951,26 @@ export class TeacherService implements OnModuleInit {
     const { updated, inserted } = await db.transaction(async (tx) => {
       const [updatedQuiz] = await tx
         .update(quizzes)
-        .set({ title: payload.title })
+        .set({
+          title: payload.title,
+          ...(payload.timeLimitMinutes !== undefined
+            ? { timeLimitMinutes: payload.timeLimitMinutes }
+            : {}),
+          ...(payload.shuffleQuestions !== undefined
+            ? { shuffleQuestions: payload.shuffleQuestions }
+            : {}),
+          ...(payload.shuffleOptions !== undefined
+            ? { shuffleOptions: payload.shuffleOptions }
+            : {}),
+          ...(payload.maxAttempts !== undefined
+            ? { maxAttempts: payload.maxAttempts }
+            : {}),
+        })
         .where(eq(quizzes.id, quizId))
         .returning();
       await tx.delete(quizQuestions).where(eq(quizQuestions.quizId, quizId));
       await tx.delete(quizAttempts).where(eq(quizAttempts.quizId, quizId));
+      await tx.delete(quizAttemptSessions).where(eq(quizAttemptSessions.quizId, quizId));
       const insertedQuestions = await this.insertQuizQuestions(
         quizId,
         payload.questions,
@@ -1145,19 +1173,42 @@ export class TeacherService implements OnModuleInit {
       quiz = (
         await db
           .insert(quizzes)
-          .values({ ...target, title: payload.title, displayOrder })
+          .values({
+            ...target,
+            title: payload.title,
+            displayOrder,
+            timeLimitMinutes: payload.timeLimitMinutes ?? null,
+            shuffleQuestions: payload.shuffleQuestions ?? false,
+            shuffleOptions: payload.shuffleOptions ?? false,
+            maxAttempts: payload.maxAttempts ?? null,
+          })
           .returning()
       )[0];
     } else {
       quiz = (
         await db
           .update(quizzes)
-          .set({ title: payload.title })
+          .set({
+            title: payload.title,
+            ...(payload.timeLimitMinutes !== undefined
+              ? { timeLimitMinutes: payload.timeLimitMinutes }
+              : {}),
+            ...(payload.shuffleQuestions !== undefined
+              ? { shuffleQuestions: payload.shuffleQuestions }
+              : {}),
+            ...(payload.shuffleOptions !== undefined
+              ? { shuffleOptions: payload.shuffleOptions }
+              : {}),
+            ...(payload.maxAttempts !== undefined
+              ? { maxAttempts: payload.maxAttempts }
+              : {}),
+          })
           .where(eq(quizzes.id, quiz.id))
           .returning()
       )[0];
       await db.delete(quizQuestions).where(eq(quizQuestions.quizId, quiz.id));
       await db.delete(quizAttempts).where(eq(quizAttempts.quizId, quiz.id));
+      await db.delete(quizAttemptSessions).where(eq(quizAttemptSessions.quizId, quiz.id));
     }
 
     const inserted = payload.questions.length

@@ -363,6 +363,10 @@ export const QuizQuestionDto = z
 export const UpsertQuizDto = z.object({
   title: safeText(160),
   questions: z.array(QuizQuestionDto).min(1).max(60),
+  timeLimitMinutes: z.number().int().min(1).max(600).nullable().optional(),
+  shuffleQuestions: z.boolean().optional(),
+  shuffleOptions: z.boolean().optional(),
+  maxAttempts: z.number().int().min(1).max(100).nullable().optional(),
 });
 export const CreateQuizDto = UpsertQuizDto.extend({
   targetType: z.enum(['course', 'module', 'lesson']),
@@ -374,6 +378,82 @@ export const GradeQuizAttemptDto = z.object({
 export const MoveQuizDto = z.object({
   direction: z.enum(['up', 'down']),
 });
+
+// ---------- question bank ----------
+export const QuestionDifficultyEnum = z.enum(['easy', 'medium', 'hard']);
+
+export const CreateQuestionBankItemDto = z
+  .object({
+    subject: z.string().trim().max(120).nullable().optional(),
+    gradeId: uuid.nullable().optional(),
+    difficulty: QuestionDifficultyEnum.default('medium'),
+    tags: z
+      .array(z.string().trim().min(1).max(50))
+      .max(20)
+      .default([])
+      .transform((tags) => [...new Set(tags)]),
+    questionType: z.enum(['MCQ', 'TRUE_FALSE', 'WRITTEN']),
+    prompt: safeText(1000),
+    options: z.array(z.string().trim().min(1).max(100)).min(2).max(4).nullable().optional(),
+    correctAnswer: z.string().trim().min(1).max(200),
+    explanation: optText(1000).nullable(),
+    points: z.number().int().positive().max(1000).optional(),
+  })
+  .transform((q) => ({
+    ...q,
+    subject: q.subject?.trim() ? q.subject.trim() : null,
+    options: q.questionType === 'MCQ' ? (q.options ?? null) : null,
+    correctAnswer:
+      q.questionType === 'TRUE_FALSE' ? q.correctAnswer.toLowerCase() : q.correctAnswer,
+    points: q.points ?? (q.questionType === 'WRITTEN' ? 10 : 1),
+  }))
+  .refine(
+    (q) => q.questionType !== 'MCQ' || (q.options !== null && q.options.length >= 2),
+    { message: 'MCQ questions need 2–4 options', path: ['options'] },
+  )
+  .refine(
+    (q) => q.questionType !== 'MCQ' || (q.options && q.options.includes(q.correctAnswer)),
+    { message: 'correctAnswer must be one of options', path: ['correctAnswer'] },
+  )
+  .refine(
+    (q) => q.questionType !== 'TRUE_FALSE' || ['true', 'false'].includes(q.correctAnswer),
+    { message: 'TRUE_FALSE correctAnswer must be true/false', path: ['correctAnswer'] },
+  );
+
+export const UpdateQuestionBankItemDto = z
+  .object({
+    subject: z.string().trim().max(120).nullable().optional(),
+    gradeId: uuid.nullable().optional(),
+    difficulty: QuestionDifficultyEnum.optional(),
+    tags: z
+      .array(z.string().trim().min(1).max(50))
+      .max(20)
+      .transform((tags) => [...new Set(tags)])
+      .optional(),
+    questionType: z.enum(['MCQ', 'TRUE_FALSE', 'WRITTEN']).optional(),
+    prompt: safeText(1000).optional(),
+    options: z.array(z.string().trim().min(1).max(100)).min(2).max(4).nullable().optional(),
+    correctAnswer: z.string().trim().min(1).max(200).optional(),
+    explanation: optText(1000).nullable(),
+    points: z.number().int().positive().max(1000).optional(),
+  })
+  .refine((dto) => Object.keys(dto).length > 0, {
+    message: 'At least one field to update is required',
+  });
+
+export const ImportFromQuestionBankDto = z
+  .object({
+    itemIds: z.array(uuid).min(1).max(60).optional(),
+    randomCount: z.number().int().min(1).max(60).optional(),
+    subject: z.string().trim().min(1).max(120).optional(),
+    gradeId: uuid.optional(),
+    difficulty: QuestionDifficultyEnum.optional(),
+    tag: z.string().trim().min(1).max(50).optional(),
+  })
+  .refine(
+    (dto) => Boolean(dto.itemIds?.length) !== Boolean(dto.randomCount),
+    { message: 'Provide either itemIds or randomCount (not both)' },
+  );
 
 // ---------- groups & roster ----------
 const groupDays = z
@@ -527,12 +607,17 @@ export const AttachDto = z
   });
 
 // ---------- student ----------
+export const StartQuizDto = z.object({
+  groupId: uuid,
+});
+
 export const QuizSubmitDto = z
   .object({
     groupId: uuid,
     answers: z
       .object({})
       .catchall(z.string().min(1).max(5000)),
+    sessionId: uuid.optional(),
   });
 
 // ---------- parent ----------

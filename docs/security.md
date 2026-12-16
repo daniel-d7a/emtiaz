@@ -95,6 +95,7 @@ or parent ownership rights. Anonymous attempts to access `/admin/*` route guards
 |---|---|---|---|---|
 | Global metrics, directories, suspend/delete/restore, taxonomy, audit | with permission | no | no | no |
 | Create/edit own courses, modules, lessons, quizzes | no* | owner | no | no |
+| Manage private question bank & import into own quizzes | no | owner | no | no |
 | Create groups, pacing, roster, announcements, gradebook | no* | owner | no | no |
 | Read/write lesson attendance | no | owner | no | no |
 | Schedule/edit/delete live sessions & view join logs | no | owner | no | no |
@@ -105,7 +106,7 @@ or parent ownership rights. Anonymous attempts to access `/admin/*` route guards
 | Generate/read group entry codes | no | owner | no | no |
 | Read own groups, curriculum, lessons, quizzes | no | no | enrolled | no |
 | Complete/uncomplete a lesson | no | no | enrolled + unlocked | no |
-| Submit a quiz | no | no | enrolled + group course | no |
+| Start/submit a quiz | no | no | enrolled + group course | no |
 | Grade written quiz answers | no | owner | no | no |
 | Read own grades | no | no | enrolled | no |
 | Read a linked child's progress, attendance, grades, reports | no | no | no | linked |
@@ -168,7 +169,15 @@ name into the taxonomy; editing or deleting taxonomy entries stays admin-only.
 - Direct quiz reads resolve the quiz's course (lesson, module, or course quiz),
   require enrollment, and require the lesson to be unlocked when the quiz
   belongs to a lesson. Submissions additionally require the quiz to belong to
-  the target group's course.
+  the target group's course. Timed quizzes (`time_limit_minutes` set) omit
+  questions from `GET` payloads until the student starts an attempt via
+  `POST /api/student/quizzes/:quizId/start`, enforce `expires_at` server-side
+  with a 15-second network grace window on submit, and enforce `max_attempts`
+  across submitted attempts and expired unsubmitted sessions.
+- Question bank items (`question_bank_items`) are strictly private per teacher
+  (`teacher_id === req.user.id`); reads, updates, deletes, and quiz imports
+  reject cross-teacher access with `403`, and importing into a quiz verifies
+  ownership of the quiz's course.
 - Written answers are never auto-graded. An attempt with written questions
   stays pending until the course-owning teacher grades every written question;
   grading is owner-only, validates the attempt belongs to that teacher's

@@ -35,8 +35,10 @@ import type {
   PublicPlan,
   PublicSupport,
   PublicTeacher,
+  QuestionBankItemDto,
   Quiz,
   QuizAttempt,
+  QuizAttemptSessionDto,
   QuizQuestion,
   StudentAttachment,
   TaughtGrade,
@@ -61,7 +63,9 @@ import type {
   modules,
   notifications,
   plans,
+  questionBankItems,
   quizAttempts,
+  quizAttemptSessions,
   quizQuestions,
   quizzes,
   users,
@@ -79,6 +83,8 @@ type HomeworkSubmissionRow = typeof homeworkSubmissions.$inferSelect;
 type QuizRow = typeof quizzes.$inferSelect;
 type QuizQuestionRow = typeof quizQuestions.$inferSelect;
 type QuizAttemptRow = typeof quizAttempts.$inferSelect;
+type QuizAttemptSessionRow = typeof quizAttemptSessions.$inferSelect;
+type QuestionBankItemRow = typeof questionBankItems.$inferSelect;
 type ManualGradeColumnRow = typeof manualGradeColumns.$inferSelect;
 type InboxRow = typeof inboxNotifications.$inferSelect;
 type NotificationRow = typeof notifications.$inferSelect;
@@ -311,6 +317,47 @@ export function serializeQuiz(row: QuizRow): Quiz {
     courseId: row.courseId,
     title: row.title,
     displayOrder: row.displayOrder,
+    timeLimitMinutes: row.timeLimitMinutes ?? null,
+    shuffleQuestions: row.shuffleQuestions ?? false,
+    shuffleOptions: row.shuffleOptions ?? false,
+    maxAttempts: row.maxAttempts ?? null,
+  };
+}
+
+export function serializeQuizAttemptSession(
+  row: QuizAttemptSessionRow,
+): QuizAttemptSessionDto {
+  return {
+    id: row.id,
+    quizId: row.quizId,
+    groupId: row.groupId,
+    startedAt: iso(row.startedAt),
+    expiresAt: isoOrNull(row.expiresAt ?? null),
+    questionOrder: row.questionOrder,
+    optionOrders: row.optionOrders ?? null,
+  };
+}
+
+export function serializeQuestionBankItem(
+  row: QuestionBankItemRow,
+  gradeName?: string | null,
+): QuestionBankItemDto {
+  return {
+    id: row.id,
+    teacherId: row.teacherId,
+    subject: row.subject ?? null,
+    gradeId: row.gradeId ?? null,
+    ...(gradeName !== undefined ? { gradeName } : {}),
+    difficulty: row.difficulty,
+    tags: row.tags ?? [],
+    questionType: row.questionType,
+    prompt: row.prompt,
+    options: row.options ?? null,
+    correctAnswer: row.correctAnswer,
+    explanation: row.explanation ?? null,
+    points: row.points,
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
   };
 }
 
@@ -348,6 +395,7 @@ export function serializeQuizAttempt(row: QuizAttemptRow): QuizAttempt {
     pending: row.pending,
     writtenGrades: row.writtenGrades ?? null,
     submittedAt: iso(row.submittedAt),
+    startedAt: isoOrNull(row.startedAt ?? null),
   };
 }
 
