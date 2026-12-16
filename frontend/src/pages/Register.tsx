@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, GraduationCap, HeartHandshake, Sparkles, Users } from 'lucide-react';
 import { authApi, onboardingApi, type CategoryItem, type Country, type CourseType, type GradeItem } from '../lib/api';
 import { sessionQuery } from '../lib/session';
-import { localizeName, useLang } from '../lib/i18n';
-import { Badge, Button, Card, ErrorBox, Input, Select } from '../components/ui';
+import { useLang } from '../lib/i18n';
+import { Card } from '../components/ui';
 import { ReportProblemButton } from '../components/ReportProblemButton';
-import { GoogleSignInSection } from '../components/GoogleSignInButton';
 import type { AuthRoleSlug } from './Login';
+import { RegisterHeader } from './register/RegisterHeader';
+import { Step1AccountForm } from './register/Step1AccountForm';
+import { Step2ContactForm } from './register/Step2ContactForm';
+import { Step3RoleDetailsForm } from './register/Step3RoleDetailsForm';
+import { Step4Welcome } from './register/Step4Welcome';
 
 function normalizeRoleSlug(raw?: string, hasJoin?: boolean): AuthRoleSlug {
   if (raw === 'teacher' || raw === 'student' || raw === 'parent') return raw;
@@ -35,7 +38,7 @@ export default function Register() {
   const isParent = activeRole === 'parent';
   const isStudent = activeRole === 'student';
 
-  const { t, lang } = useLang();
+  const { t } = useLang();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
@@ -286,12 +289,6 @@ export default function Register() {
     void navigate({ to: '/student/dashboard' });
   };
 
-  const roleTabs: Array<{ slug: AuthRoleSlug; label: string; icon: typeof GraduationCap }> = [
-    { slug: 'teacher', label: t('teacherRoleTab'), icon: GraduationCap },
-    { slug: 'student', label: t('studentRoleTab'), icon: Users },
-    { slug: 'parent', label: t('parentRoleTab'), icon: HeartHandshake },
-  ];
-
   const currentRoleLabel = isTeacher
     ? t('teacherRoleTab')
     : isParent
@@ -301,370 +298,98 @@ export default function Register() {
   return (
     <div className="mx-auto max-w-lg p-4">
       <Card className="mt-8">
-        {step < 4 && (
-          <>
-            <div
-              role="tablist"
-              aria-label={t('register')}
-              className="mb-5 grid grid-cols-3 gap-1.5 rounded-xl bg-background p-1.5"
-            >
-              {roleTabs.map((tab) => {
-                const Icon = tab.icon;
-                const active = activeRole === tab.slug;
-                return (
-                  <button
-                    key={tab.slug}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => selectRole(tab.slug)}
-                    className={`flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition-colors sm:text-sm ${
-                      active
-                        ? 'bg-primary text-white'
-                        : 'text-ink-soft hover:bg-surface hover:text-ink'
-                    }`}
-                  >
-                    <Icon size={16} />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mb-4">
-              <div className="mb-2 flex items-center justify-between text-xs font-bold text-ink-soft">
-                <span>
-                  {currentRoleLabel} — {t('register')}
-                </span>
-                <span data-testid="wizard-step-indicator">
-                  {t('stepProgress').replace('{step}', String(step))}
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-2" aria-hidden="true">
-                {[1, 2, 3].map((idx) => (
-                  <div
-                    key={idx}
-                    className={`h-2 rounded-full transition-colors ${
-                      idx <= step ? 'bg-primary' : 'bg-line'
-                    }`}
-                  />
-                ))}
-              </div>
-            </div>
-          </>
+        {step !== 4 && (
+          <RegisterHeader
+            activeRole={activeRole}
+            currentRoleLabel={currentRoleLabel}
+            step={step}
+            onSelectRole={selectRole}
+          />
         )}
 
         {step === 1 && (
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleStep1Next();
-            }}
-          >
-            <h1 className="text-xl font-bold">
-              {currentRoleLabel} — {t('wizardStep1Title')}
-            </h1>
-            <Input
-              label={t('name')}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-            <Input
-              label={isTeacher ? t('email') : t('emailOptional')}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              type="email"
-              required={isTeacher}
-              dir="ltr"
-            />
-            <Input
-              label={t('password')}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              type="password"
-              required
-              minLength={8}
-            />
-            {error && <ErrorBox error={error} />}
-            <Button type="submit" disabled={busy}>
-              {busy ? t('checkingAvailability') : t('next')}
-            </Button>
-            <GoogleSignInSection />
-            <p className="text-center text-xs text-ink-soft">
-              {t('byRegisteringAgree')}{' '}
-              <Link to="/terms" target="_blank" className="font-semibold text-primary underline">
-                {t('termsOfService')}
-              </Link>{' '}
-              {t('and')}{' '}
-              <Link to="/privacy" target="_blank" className="font-semibold text-primary underline">
-                {t('privacyPolicy')}
-              </Link>
-            </p>
-          </form>
+          <Step1AccountForm
+            currentRoleLabel={currentRoleLabel}
+            isTeacher={isTeacher}
+            name={name}
+            onNameChange={setName}
+            email={email}
+            onEmailChange={setEmail}
+            password={password}
+            onPasswordChange={setPassword}
+            error={error}
+            busy={busy}
+            onSubmit={() => void handleStep1Next()}
+          />
         )}
 
         {step === 2 && (
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleStep2Next();
+          <Step2ContactForm
+            currentRoleLabel={currentRoleLabel}
+            country={country}
+            onCountryChange={(nextCountry) => {
+              setCountry(nextCountry);
+              setSelectedGradeIds([]);
+              setStudentGradeId('');
             }}
-          >
-            <h1 className="text-xl font-bold">
-              {currentRoleLabel} — {t('wizardStep2Title')}
-            </h1>
-            <Select
-              label={t('country')}
-              value={country}
-              onChange={(e) => {
-                setCountry(e.target.value as Country);
-                setSelectedGradeIds([]);
-                setStudentGradeId('');
-              }}
-            >
-              <option value="OM">OM — {t('oman')} (+968)</option>
-              <option value="EG">EG — {t('egypt')} (+20)</option>
-            </Select>
-            <Input
-              label={t('phone')}
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder={country === 'EG' ? '010XXXXXXXX' : '94XXXXXX'}
-              required
-              dir="ltr"
-            />
-            {error && <ErrorBox error={error} />}
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setError(null);
-                  setStep(1);
-                }}
-                disabled={busy}
-              >
-                {t('previous')}
-              </Button>
-              <Button type="submit" className="flex-1" disabled={busy}>
-                {busy ? t('checkingAvailability') : t('next')}
-              </Button>
-            </div>
-          </form>
+            phone={phone}
+            onPhoneChange={setPhone}
+            error={error}
+            busy={busy}
+            onPrevious={() => {
+              setError(null);
+              setStep(1);
+            }}
+            onSubmit={() => void handleStep2Next()}
+          />
         )}
 
         {step === 3 && (
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleCompleteRegistration();
+          <Step3RoleDetailsForm
+            isTeacher={isTeacher}
+            isParent={isParent}
+            isStudent={isStudent}
+            country={country}
+            categories={categories}
+            grades={grades}
+            courseFocus={courseFocus}
+            onCourseFocusChange={setCourseFocus}
+            selectedGradeIds={selectedGradeIds}
+            onToggleGrade={toggleGrade}
+            customGrade={customGrade}
+            onCustomGradeChange={setCustomGrade}
+            academicSubject={academicSubject}
+            onAcademicSubjectChange={setAcademicSubject}
+            selectedTrack={selectedTrack}
+            onSelectedTrackChange={setSelectedTrack}
+            customTrack={customTrack}
+            onCustomTrackChange={setCustomTrack}
+            studentGradeId={studentGradeId}
+            onStudentGradeIdChange={setStudentGradeId}
+            joinCodeInput={joinCodeInput}
+            onJoinCodeInputChange={setJoinCodeInput}
+            entryCodeInput={entryCodeInput}
+            onEntryCodeInputChange={setEntryCodeInput}
+            studentPhoneOrCode={studentPhoneOrCode}
+            onStudentPhoneOrCodeChange={setStudentPhoneOrCode}
+            error={error}
+            busy={busy}
+            onPrevious={() => {
+              setError(null);
+              setStep(2);
             }}
-          >
-            <h1 className="text-xl font-bold">
-              {isTeacher
-                ? t('wizardStep3TeacherTitle')
-                : isParent
-                  ? t('wizardStep3ParentTitle')
-                  : t('wizardStep3StudentTitle')}
-            </h1>
-
-            {isTeacher && (
-              <>
-                <div>
-                  <span className="mb-1.5 block text-sm font-medium text-ink">
-                    {t('courseFocus')}
-                  </span>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <button
-                      type="button"
-                      onClick={() => setCourseFocus('ACADEMIC')}
-                      className={`rounded-xl border p-3 text-start text-sm font-bold transition-colors ${
-                        courseFocus === 'ACADEMIC'
-                          ? 'border-primary bg-primary-light text-primary-dark'
-                          : 'border-line bg-surface text-ink-soft hover:border-primary/50'
-                      }`}
-                    >
-                      {t('academicFocus')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCourseFocus('GENERAL')}
-                      className={`rounded-xl border p-3 text-start text-sm font-bold transition-colors ${
-                        courseFocus === 'GENERAL'
-                          ? 'border-primary bg-primary-light text-primary-dark'
-                          : 'border-line bg-surface text-ink-soft hover:border-primary/50'
-                      }`}
-                    >
-                      {t('generalFocus')}
-                    </button>
-                  </div>
-                </div>
-
-                {courseFocus === 'ACADEMIC' ? (
-                  <>
-                    <div>
-                      <span className="mb-1.5 block text-sm font-medium text-ink">
-                        {t('selectYourGrades')} ({country === 'EG' ? t('egypt') : t('oman')})
-                      </span>
-                      <div className="grid max-h-48 grid-cols-2 gap-1.5 overflow-y-auto rounded-xl border border-line bg-background p-2">
-                        {grades.map((g) => {
-                          const checked = selectedGradeIds.includes(g.id);
-                          return (
-                            <button
-                              key={g.id}
-                              type="button"
-                              onClick={() => toggleGrade(g.id)}
-                              className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-start text-xs font-semibold transition-colors ${
-                                checked
-                                  ? 'border-primary bg-primary text-white'
-                                  : 'border-line bg-surface text-ink hover:border-primary'
-                              }`}
-                            >
-                              <span>{localizeName(g, lang)}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <Input
-                      label={t('customGradePlaceholder')}
-                      value={customGrade}
-                      onChange={(e) => setCustomGrade(e.target.value)}
-                      placeholder={t('customGradePlaceholder')}
-                    />
-                    <Input
-                      label={t('subject')}
-                      value={academicSubject}
-                      onChange={(e) => setAcademicSubject(e.target.value)}
-                      placeholder={t('academicSubjectPlaceholder')}
-                    />
-                  </>
-                ) : (
-                  <>
-                    <Select
-                      label={t('selectGeneralTrack')}
-                      value={selectedTrack}
-                      onChange={(e) => setSelectedTrack(e.target.value)}
-                    >
-                      <option value="">{t('choose')}</option>
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.nameEn || c.name}>
-                          {localizeName(c, lang)}
-                        </option>
-                      ))}
-                    </Select>
-                    <Input
-                      label={t('customTrackPlaceholder')}
-                      value={customTrack}
-                      onChange={(e) => setCustomTrack(e.target.value)}
-                      placeholder={t('customTrackPlaceholder')}
-                    />
-                  </>
-                )}
-              </>
-            )}
-
-            {isStudent && (
-              <>
-                <Select
-                  label={t('studentGradeOptional')}
-                  value={studentGradeId}
-                  onChange={(e) => setStudentGradeId(e.target.value)}
-                >
-                  <option value="">{t('choose')}</option>
-                  {grades.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {localizeName(g, lang)}
-                    </option>
-                  ))}
-                </Select>
-                <Input
-                  label={t('groupJoinCodeOptional')}
-                  value={joinCodeInput}
-                  onChange={(e) => setJoinCodeInput(e.target.value)}
-                  placeholder={t('enterCodePlaceholder')}
-                  dir="ltr"
-                />
-                {joinCodeInput.trim() && (
-                  <Input
-                    label={t('entryCodeOptional')}
-                    value={entryCodeInput}
-                    onChange={(e) => setEntryCodeInput(e.target.value)}
-                    placeholder="ENTRY123"
-                    dir="ltr"
-                  />
-                )}
-              </>
-            )}
-
-            {isParent && (
-              <Input
-                label={t('parentChildPhoneOrCodeOptional')}
-                value={studentPhoneOrCode}
-                onChange={(e) => setStudentPhoneOrCode(e.target.value)}
-                placeholder={country === 'EG' ? '010XXXXXXXX / ABCD2345' : '94XXXXXX / ABCD2345'}
-                dir="ltr"
-              />
-            )}
-
-            {error && <ErrorBox error={error} />}
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setError(null);
-                  setStep(2);
-                }}
-                disabled={busy}
-              >
-                {t('previous')}
-              </Button>
-              <Button type="submit" className="flex-1" disabled={busy}>
-                {busy ? t('loading') : t('completeRegistration')}
-              </Button>
-            </div>
-            <p className="text-center text-xs text-ink-soft">
-              {t('byRegisteringAgree')}{' '}
-              <Link to="/terms" target="_blank" className="font-semibold text-primary underline">
-                {t('termsOfService')}
-              </Link>{' '}
-              {t('and')}{' '}
-              <Link to="/privacy" target="_blank" className="font-semibold text-primary underline">
-                {t('privacyPolicy')}
-              </Link>
-            </p>
-          </form>
+            onSubmit={() => void handleCompleteRegistration()}
+          />
         )}
 
         {step === 4 && (
-          <div className="flex flex-col items-center gap-4 py-4 text-center" data-testid="wizard-step-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary-light text-primary">
-              <CheckCircle2 size={36} />
-            </div>
-            <Badge tone="primary">
-              <Sparkles size={14} className="inline me-1" />
-              {currentRoleLabel}
-            </Badge>
-            <h1 className="text-2xl font-bold">
-              {t('welcome')} {name}!
-            </h1>
-            <p className="text-base font-semibold text-ink">{t('wizardStep4Title')}</p>
-            <p className="text-sm text-ink-soft">
-              {isTeacher
-                ? t('congratsTeacherSummary')
-                : isParent
-                  ? t('congratsParentSummary')
-                  : t('congratsStudentSummary')}
-            </p>
-            <Button type="button" onClick={enterDashboard} className="w-full">
-              {t('enterDashboard')}
-            </Button>
-          </div>
+          <Step4Welcome
+            currentRoleLabel={currentRoleLabel}
+            name={name}
+            isTeacher={isTeacher}
+            isParent={isParent}
+            onEnterDashboard={enterDashboard}
+          />
         )}
 
         {step < 4 && (
