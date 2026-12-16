@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
-import { createRoute, Link } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { ArrowLeft, CheckCircle2, Database, Eye, FileText, Lock, ShieldCheck, UserCheck } from 'lucide-react';
-import { rootRoute } from '../../routes/__root';
 import { useLang } from '../../lib/i18n';
 import { applyPageMeta } from '../../lib/meta';
 import { Badge, Card } from '../../components/ui';
@@ -262,9 +261,3 @@ export default function Privacy() {
     </div>
   );
 }
-
-export const privacyRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/privacy',
-  component: Privacy,
-});

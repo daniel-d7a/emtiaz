@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { Link, createRoute, useParams } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CheckCircle2, Clock, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
 import { useLang } from '../../lib/i18n';
+import { studentCurriculumQuery } from '../../lib/queries';
 import { Badge, Button, Card, ConfirmDialog, ErrorBox, Loading, Page } from '../../components/ui';
 import { ThemeSurface } from '../../components/TeacherTheme';
-import { studentCurriculumQuery } from './Group';
 import type { QuizPayload, QuizSubmission } from '../../../../shared/api';
 
 type LocalResult = QuizSubmission & { answers: Record<string, string> };
@@ -210,13 +210,3 @@ function formatAnswer(value: string, t: (key: 'trueLabel' | 'falseLabel') => str
   if (value === 'false') return t('falseLabel');
   return value;
 }
-
-export const studentQuizRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/student/groups/$groupId/quizzes/$quizId',
-  beforeLoad: () => requireRole('STUDENT'),
-  component: StudentQuizPage,
-});
-
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';

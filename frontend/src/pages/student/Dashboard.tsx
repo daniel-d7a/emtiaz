@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { Link, createRoute } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Bell, BookOpen, Plus, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
+import { studentHomeQuery } from '../../lib/queries';
 import { formatDateTime, localizeName, useLang } from '../../lib/i18n';
 import { useSession } from '../../lib/session';
 import { Button, Card, EmptyState, ErrorBox, InfoHint, Input, Loading, Page, Progress, StatCard } from '../../components/ui';
 import { OnboardingGuide } from '../../components/OnboardingGuide';
-import type { InboxItem, StudentHome } from '../../../../shared/api';
+import { StudentLiveSessionsCard } from '../../features/live-sessions';
+import type { InboxItem } from '../../../../shared/api';
 
 export default function StudentDashboard() {
   const { t, lang } = useLang();
@@ -57,6 +59,8 @@ export default function StudentDashboard() {
             <StatCard label={t('lessonsDone')} value={stats?.lessonsDone ?? 0} />
             <StatCard label={t('averageGrade')} value={`${stats?.averageGrade ?? 0}%`} />
           </div>
+
+          <StudentLiveSessionsCard />
 
           <section className="mb-6">
             <div className="mb-3 flex items-center justify-between gap-3">
@@ -162,20 +166,3 @@ export default function StudentDashboard() {
     </Page>
   );
 }
-
-export const studentHomeQuery = {
-  queryKey: ['student-home'] as const,
-  queryFn: () => api<StudentHome>('/api/student/home'),
-};
-
-export const studentDashboardRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/student/dashboard',
-  beforeLoad: () => requireRole('STUDENT'),
-  loader: () => queryClient.ensureQueryData(studentHomeQuery),
-  component: StudentDashboard,
-});
-
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';
-import { queryClient } from '../../lib/queryClient';

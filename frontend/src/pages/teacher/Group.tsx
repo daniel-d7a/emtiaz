@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { createRoute, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowRightLeft, ArrowUp, ArrowUpDown, BookOpen, Copy, Download, Eye, EyeOff, KeyRound, Link2, Lock, MessageCircle, NotebookPen, Plus, Printer, Trash2, Unlock, Users } from 'lucide-react';
 import QRCode from 'qrcode';
@@ -9,10 +9,12 @@ import {
 } from '@tanstack/react-table';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
+import { pacingQuery } from '../../lib/queries';
 import { formatDateTime, getWeekdayOptions, parseDays, serializeDays, useLang, type WeekdayKey } from '../../lib/i18n';
 import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorBox, IconButton, InfoHint, Input, Loading, Page, Progress, Select } from '../../components/ui';
 import { toCsv } from '../../lib/csv';
 import { HomeworkPacingSection, HomeworkSubmissionsDialog } from './HomeworkGrading';
+import { TeacherLiveSessionsTab } from '../../features/live-sessions';
 import type {
   Group,
   GroupEntryCode,
@@ -21,13 +23,12 @@ import type {
   TeacherEntryCodes,
   TeacherGradebook as Gradebook,
   TeacherGroupStats,
-  TeacherPacing as Pacing,
   TeacherQuizSubmissions,
   TeacherRoster as Roster,
 } from '../../../../shared/api';
 
-export type GroupTab = 'pacing' | 'attendance' | 'gradebook' | 'roster' | 'stats' | 'entry-codes' | 'settings';
-const GROUP_TABS: GroupTab[] = ['pacing', 'attendance', 'gradebook', 'roster', 'stats', 'entry-codes', 'settings'];
+export type GroupTab = 'pacing' | 'live-sessions' | 'attendance' | 'gradebook' | 'roster' | 'stats' | 'entry-codes' | 'settings';
+const GROUP_TABS: GroupTab[] = ['pacing', 'live-sessions', 'attendance', 'gradebook', 'roster', 'stats', 'entry-codes', 'settings'];
 
 export default function TeacherGroup() {
   const { groupId } = useParams({ from: '/teacher/groups/$groupId' });
@@ -60,22 +61,25 @@ export default function TeacherGroup() {
           >
             {key === 'pacing'
               ? t('pacing')
-              : key === 'attendance'
-                ? t('attendance')
-                : key === 'gradebook'
-                  ? t('gradebook')
-                  : key === 'roster'
-                    ? t('roster')
-                    : key === 'stats'
-                      ? t('stats')
-                      : key === 'entry-codes'
-                        ? t('entryCodes')
-                        : t('settings')}
+              : key === 'live-sessions'
+                ? t('liveSessions')
+                : key === 'attendance'
+                  ? t('attendance')
+                  : key === 'gradebook'
+                    ? t('gradebook')
+                    : key === 'roster'
+                      ? t('roster')
+                      : key === 'stats'
+                        ? t('stats')
+                        : key === 'entry-codes'
+                          ? t('entryCodes')
+                          : t('settings')}
           </button>
         ))}
       </div>
       <div role="tabpanel" id={`group-panel-${tab}`} aria-labelledby={`group-tab-${tab}`}>
         {tab === 'pacing' && <PacingTab groupId={groupId} />}
+        {tab === 'live-sessions' && <TeacherLiveSessionsTab groupId={groupId} />}
         {tab === 'attendance' && <AttendanceTab groupId={groupId} />}
         {tab === 'gradebook' && <GradebookTab groupId={groupId} />}
         {tab === 'roster' && <RosterTab groupId={groupId} />}
@@ -1773,23 +1777,3 @@ function GradeColumns({ groupId, columns }: { groupId: string; columns: Gradeboo
     </>
   );
 }
-
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';
-import { queryClient } from '../../lib/queryClient';
-
-export const pacingQuery = (groupId: string) => ({
-  queryKey: ['pacing', groupId] as const,
-  queryFn: () => api<Pacing>(`/api/teacher/groups/${groupId}/pacing`),
-});
-
-export const teacherGroupRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/teacher/groups/$groupId',
-  beforeLoad: () => requireRole('TEACHER'),
-  validateSearch: (search: Record<string, unknown>): { tab?: GroupTab } => ({
-    tab: GROUP_TABS.includes(search.tab as GroupTab) ? (search.tab as GroupTab) : undefined,
-  }),
-  loader: ({ params }) => queryClient.ensureQueryData(pacingQuery(params.groupId)),
-  component: TeacherGroup,
-});

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, createRoute, useParams } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CheckCircle2, Download, ExternalLink, File } from 'lucide-react';
 import { toast } from 'sonner';
@@ -7,9 +7,10 @@ import { api } from '../../lib/api';
 import { attachmentIcon, attachmentUrl, previewableTypes } from '../../lib/attachment';
 import { embedUrl } from '../../lib/embed';
 import { useLang } from '../../lib/i18n';
+import { studentCurriculumQuery } from '../../lib/queries';
 import { Badge, Button, Card, Dialog, EmptyState, ErrorBox, Loading, Page } from '../../components/ui';
 import { ThemeSurface } from '../../components/TeacherTheme';
-import { StudentQuiz, studentCurriculumQuery } from './Group';
+import { StudentQuiz } from './Group';
 import { LessonHomeworkCard } from './LessonHomeworkCard';
 import type { StudentLessonView } from '../../../../shared/api';
 
@@ -54,7 +55,7 @@ export default function StudentLesson() {
 
         {isLoading ? <Loading /> : error ? <ErrorBox error={error} /> : data ? (
           <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
-            <main className="flex min-w-0 flex-col gap-5">
+            <section aria-label={data.title} className="flex min-w-0 flex-col gap-5">
               <Card>
                 <div className="mb-3 flex flex-wrap items-center gap-2">
                   <h2 className="text-xl font-bold">{data.title}</h2>
@@ -79,7 +80,7 @@ export default function StudentLesson() {
               <LessonHomeworkCard groupId={groupId} lessonId={lessonId} />
 
               {data.hasQuiz && <StudentQuiz lessonId={lessonId} groupId={groupId} />}
-            </main>
+            </section>
 
             <aside className="min-w-0 lg:sticky lg:top-20 lg:self-start">
               <Card>
@@ -193,13 +194,3 @@ export default function StudentLesson() {
     </ThemeSurface>
   );
 }
-
-export const studentLessonRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/student/groups/$groupId/lessons/$lessonId',
-  beforeLoad: () => requireRole('STUDENT'),
-  component: StudentLesson,
-});
-
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';

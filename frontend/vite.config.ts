@@ -63,6 +63,22 @@ const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN;
 export default defineConfig({
   build: {
     sourcemap: "hidden",
+    rolldownOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("@sentry/")) return "vendor-sentry";
+          if (id.includes("@tanstack/react-table") || id.includes("@tanstack/table-core")) return "vendor-table";
+          if (id.includes("@tanstack/")) return "vendor-tanstack";
+          if (id.includes("react-dom") || id.includes("/react/") || id.includes("scheduler")) return "vendor-react";
+          if (id.includes("lucide-react")) return "vendor-icons";
+          if (id.includes("react-hook-form") || id.includes("@hookform/resolvers") || id.includes("/zod/")) return "vendor-forms";
+          if (id.includes("qrcode")) return "vendor-qrcode";
+          if (id.includes("sonner")) return "vendor-ui";
+          return undefined;
+        },
+      },
+    },
   },
   plugins: [
     react(),

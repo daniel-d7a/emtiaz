@@ -2,9 +2,16 @@ import { useQuery } from '@tanstack/react-query';
 import { redirect } from '@tanstack/react-router';
 import { authApi } from './api';
 import { queryClient } from './queryClient';
-import type { AdminPermission, Session } from '../../../shared/api';
+import type { AdminPermission, Role, Session } from '../../../shared/api';
 
 export type { Session } from '../../../shared/api';
+
+export function homeForRole(role: Role): string {
+  if (role === 'TEACHER') return '/teacher/dashboard';
+  if (role === 'PARENT') return '/parent/children';
+  if (role === 'ADMIN') return '/admin/dashboard';
+  return '/student/dashboard';
+}
 
 export const SYNTHETIC_EMAIL_SUFFIX = '@phone.emtyazapp.com';
 

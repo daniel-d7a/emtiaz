@@ -1,13 +1,11 @@
 import { useState } from 'react';
-import { createRoute } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, CheckCircle2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { adminApi, api, type AdminPromoCode, type Plan } from '../../lib/api';
 import { formatDateTime, localizeName, useLang, type Key } from '../../lib/i18n';
 import { Badge, Button, Card, ConfirmDialog, Dialog, ErrorBox, IconButton, Input, Loading, Page, Select } from '../../components/ui';
-import { rootRoute } from '../../routes/__root';
-import { requireRole, sessionQuery, useAdminPermissions } from '../../lib/session';
+import { sessionQuery, useAdminPermissions } from '../../lib/session';
 import type { AdminPermission, AdminRole, AdminUser, Country } from '../../../../shared/api';
 
 type NotificationSettings = {
@@ -1519,10 +1517,3 @@ function CreatePromoCodeDialog({
     </Dialog>
   );
 }
-
-export const adminSettingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/admin/settings',
-  beforeLoad: () => requireRole('ADMIN'),
-  component: AdminSettings,
-});

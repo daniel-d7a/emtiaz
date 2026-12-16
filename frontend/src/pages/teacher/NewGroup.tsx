@@ -1,16 +1,14 @@
 import { useState } from 'react';
-import { Link, createRoute, useNavigate, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
 import { getWeekdayOptions, serializeDays, useLang, type WeekdayKey } from '../../lib/i18n';
 import { normalizePhone } from '../../lib/phone';
+import { teacherCoursesQuery } from '../../lib/queries';
 import { Button, Card, ErrorBox, InfoHint, Input, Page } from '../../components/ui';
 import type { Group } from '../../../../shared/api';
-import { teacherCoursesQuery } from './Dashboard';
-import { requireRole } from '../../lib/session';
-import { rootRoute } from '../../routes/__root';
 
 type StudentRow = { name: string; phone: string };
 
@@ -179,10 +177,3 @@ export default function NewGroup() {
     </Page>
   );
 }
-
-export const teacherNewGroupRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/teacher/courses/$courseId/groups/new',
-  beforeLoad: () => requireRole('TEACHER'),
-  component: NewGroup,
-});

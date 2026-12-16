@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { createRoute, useLocation, useParams } from '@tanstack/react-router';
+import { useLocation, useParams } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, ChevronDown, ChevronUp, FileUp, ImagePlus, NotebookPen, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, teacherApi } from '../../lib/api';
+import { teacherCurriculumQuery } from '../../lib/queries';
 import { attachmentIcon, attachmentUrl, homeworkFileUrl } from '../../lib/attachment';
 import { useLang } from '../../lib/i18n';
 import { Button, Card, ConfirmDialog, Dialog, ErrorBox, Input, Loading, Page, Select, StatCard } from '../../components/ui';
@@ -1396,20 +1397,3 @@ function QuizBuilder({ courseId, targetType, targetId, existing }: {
     </>
   );
 }
-
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';
-import { queryClient } from '../../lib/queryClient';
-
-export const teacherCurriculumQuery = (courseId: string) => ({
-  queryKey: ['teacher-curriculum', courseId] as const,
-  queryFn: () => api<Curriculum>(`/api/teacher/courses/${courseId}/curriculum`),
-});
-
-export const teacherCurriculumRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/teacher/courses/$courseId/curriculum',
-  beforeLoad: () => requireRole('TEACHER'),
-  loader: ({ params }) => queryClient.ensureQueryData(teacherCurriculumQuery(params.courseId)),
-  component: TeacherCurriculum,
-});

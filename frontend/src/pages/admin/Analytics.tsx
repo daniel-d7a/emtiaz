@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { createRoute } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   flexRender,
@@ -27,8 +26,6 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';
 import { adminApi } from '../../lib/api';
 import { formatDateTime, useLang, type Key } from '../../lib/i18n';
 import {
@@ -640,9 +637,4 @@ export function AdminAnalyticsPage() {
   );
 }
 
-export const adminAnalyticsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/admin/analytics',
-  beforeLoad: () => requireRole('ADMIN'),
-  component: AdminAnalyticsPage,
-});
+export default AdminAnalyticsPage;

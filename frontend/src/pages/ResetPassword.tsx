@@ -3,17 +3,16 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation } from '@tanstack/react-query';
-import { createRoute, Link, useSearch } from '@tanstack/react-router';
-import { rootRoute } from '../routes/__root';
+import { Link, useSearch } from '@tanstack/react-router';
 import { authApi } from '../lib/api';
 import { useLang } from '../lib/i18n';
 import { Button, Card, ErrorBox, Input } from '../components/ui';
 
 type ResetPasswordForm = { password: string; confirm: string };
 
-function ResetPasswordPage() {
+export default function ResetPasswordPage() {
   const { t } = useLang();
-  const search = useSearch({ from: resetPasswordRoute.id }) as { token?: string; error?: string };
+  const search = useSearch({ from: '/reset-password' }) as { token?: string; error?: string };
   const [done, setDone] = useState(false);
   const [tokenError, setTokenError] = useState<Error | null>(null);
 
@@ -108,13 +107,3 @@ function ResetPasswordPage() {
     </div>
   );
 }
-
-export const resetPasswordRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/reset-password',
-  validateSearch: (s: Record<string, unknown>) => ({
-    token: typeof s.token === 'string' ? s.token : undefined,
-    error: typeof s.error === 'string' ? s.error : undefined,
-  }),
-  component: ResetPasswordPage,
-});

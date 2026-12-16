@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearch, createRoute } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, GraduationCap, HeartHandshake, Sparkles, Users } from 'lucide-react';
 import { authApi, onboardingApi, type CategoryItem, type Country, type CourseType, type GradeItem } from '../lib/api';
@@ -8,7 +8,6 @@ import { localizeName, useLang } from '../lib/i18n';
 import { Badge, Button, Card, ErrorBox, Input, Select } from '../components/ui';
 import { ReportProblemButton } from '../components/ReportProblemButton';
 import { GoogleSignInSection } from '../components/GoogleSignInButton';
-import { rootRoute } from '../routes/__root';
 import type { AuthRoleSlug } from './Login';
 
 function normalizeRoleSlug(raw?: string, hasJoin?: boolean): AuthRoleSlug {
@@ -689,22 +688,3 @@ export default function Register() {
     </div>
   );
 }
-
-const validateRegisterSearch = (s: Record<string, unknown>): { join?: string; entry?: string } => ({
-  join: typeof s.join === 'string' ? s.join : undefined,
-  entry: typeof s.entry === 'string' ? s.entry : undefined,
-});
-
-export const registerIndexRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/register',
-  validateSearch: validateRegisterSearch,
-  component: Register,
-});
-
-export const registerRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/register/$role',
-  validateSearch: validateRegisterSearch,
-  component: Register,
-});

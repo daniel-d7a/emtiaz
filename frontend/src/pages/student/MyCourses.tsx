@@ -1,11 +1,9 @@
-import { Link, createRoute } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { BookOpen, Sparkles } from 'lucide-react';
 import { api } from '../../lib/api';
 import { localizeName, useLang } from '../../lib/i18n';
 import { Card, EmptyState, ErrorBox, Loading, Page, Progress } from '../../components/ui';
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';
 import type { StudentGroup } from '../../../../shared/api';
 
 export default function StudentMyCourses() {
@@ -53,10 +51,3 @@ export default function StudentMyCourses() {
     </Page>
   );
 }
-
-export const studentMyCoursesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/student/my-courses',
-  beforeLoad: () => requireRole('STUDENT'),
-  component: StudentMyCourses,
-});

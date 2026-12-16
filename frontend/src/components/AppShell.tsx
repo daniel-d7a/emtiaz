@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,6 +11,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { api, authApi } from '../lib/api';
 import { useLang, type Key } from '../lib/i18n';
+import { useEscapeDismiss } from '../lib/useEscapeDismiss';
 import { isSyntheticEmail, sessionQuery, useAdminPermissions } from '../lib/session';
 import type { AdminPermission, SessionUser } from '../../../shared/api';
 import { NotificationBell } from './NotificationBell';
@@ -127,6 +128,9 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
   const qc = useQueryClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useEscapeDismiss(menuOpen, closeMenu, menuTriggerRef);
   const [verifySent, setVerifySent] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState(false);
   const showVerifyBanner =
@@ -217,9 +221,11 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
             </button>
             <div className="relative">
               <button
+                ref={menuTriggerRef}
                 type="button"
                 aria-label={user.name}
                 title={user.name}
+                aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((v) => !v)}
                 className="flex min-h-11 min-w-11 items-center justify-center rounded-xl p-1 hover:bg-line/50"

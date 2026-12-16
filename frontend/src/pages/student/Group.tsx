@@ -1,17 +1,18 @@
 import { useState } from 'react';
-import { Link, createRoute, useParams } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight, CheckCircle2, Clock, Lock, NotebookPen, Paperclip, Trophy,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { studentCurriculumQuery } from '../../lib/queries';
 import { useLang } from '../../lib/i18n';
 import { Badge, Button, Card, ErrorBox, Loading, Page } from '../../components/ui';
 import { ThemeHero, ThemeSurface } from '../../components/TeacherTheme';
+import { StudentLiveSessionsCard } from '../../features/live-sessions';
 import type {
   QuizPayload,
   QuizSubmission,
-  StudentCurriculum as Curriculum,
   StudentGrades as Grades,
   StudentLesson,
 } from '../../../../shared/api';
@@ -86,6 +87,7 @@ export default function StudentGroup() {
 
             {tab === 'lessons' && (
               <div className="flex min-w-0 flex-col gap-5">
+                <StudentLiveSessionsCard groupId={groupId} />
                 {data.modules.map((mod) => {
                   const isCurrent = mod.id === currentModuleId;
                   const items = [
@@ -268,20 +270,3 @@ export function StudentQuiz({ lessonId, quizId, groupId }: { lessonId?: string; 
     </Card>
   );
 }
-
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';
-import { queryClient } from '../../lib/queryClient';
-
-export const studentCurriculumQuery = (groupId: string) => ({
-  queryKey: ['curriculum', groupId] as const,
-  queryFn: () => api<Curriculum>(`/api/student/groups/${groupId}/curriculum`),
-});
-
-export const studentGroupRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/student/groups/$groupId',
-  beforeLoad: () => requireRole('STUDENT'),
-  loader: ({ params }) => queryClient.ensureQueryData(studentCurriculumQuery(params.groupId)),
-  component: StudentGroup,
-});

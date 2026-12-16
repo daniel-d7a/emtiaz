@@ -1,22 +1,11 @@
-import { createRoute } from '@tanstack/react-router';
-import { queryClient } from '../../lib/queryClient';
-import { rootRoute } from '../../routes/__root';
-import { requireRole, useAdminPermissions } from '../../lib/session';
 import { useQuery } from '@tanstack/react-query';
 import { BookOpen, GraduationCap, Users, UsersRound } from 'lucide-react';
 import { api } from '../../lib/api';
+import { adminOverviewQuery } from '../../lib/queries';
+import { useAdminPermissions } from '../../lib/session';
 import { formatDateTime, useLang } from '../../lib/i18n';
 import { Card, ErrorBox, Loading, Page, StatCard } from '../../components/ui';
 
-type Overview = {
-  totalTeachers: number;
-  totalStudents: number;
-  totalCourses: number;
-  academicCourses: number;
-  generalCourses: number;
-  totalGroups: number;
-  activeGroups: number;
-};
 type NotificationRow = {
   id: string;
   channel: string;
@@ -126,16 +115,3 @@ function OverviewChart({
     </Card>
   );
 }
-
-export const adminOverviewQuery = {
-  queryKey: ['admin-overview'] as const,
-  queryFn: () => api<Overview>('/api/admin/overview'),
-};
-
-export const adminDashboardRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/admin/dashboard',
-  beforeLoad: () => requireRole('ADMIN'),
-  loader: () => queryClient.ensureQueryData(adminOverviewQuery),
-  component: AdminDashboard,
-});

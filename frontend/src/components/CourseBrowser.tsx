@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { BookOpen, Search } from 'lucide-react';
 import { useState } from 'react';
@@ -28,9 +28,10 @@ export function CourseBrowser() {
   if (semester) params.set('semester', semester);
   const query = params.toString();
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isPlaceholderData, error } = useQuery({
     queryKey: ['course-catalogue', query],
     queryFn: () => api<CourseCatalogue>(`/api/public/courses${query ? `?${query}` : ''}`),
+    placeholderData: keepPreviousData,
   });
 
   const hasFilters = !!(search.trim() || teacherId || subjectId || gradeId || courseType || semester);
@@ -91,7 +92,7 @@ export function CourseBrowser() {
       }
     >
       {isLoading ? <Loading /> : error ? <ErrorBox error={error} /> : data?.courses.length ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className={`grid gap-4 sm:grid-cols-2 xl:grid-cols-3 transition-opacity ${isPlaceholderData ? 'opacity-65' : ''}`}>
           {data.courses.map((c) => (
             <ThemeSurface key={c.id} theme={c.teacher.theme} className="h-full">
               <Link to="/t/$slug/courses/$courseId" params={{ slug: c.teacher.slug, courseId: c.id }} className="block h-full">

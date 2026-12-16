@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { createRoute, Link } from '@tanstack/react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useSearch } from '@tanstack/react-router';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   flexRender, getCoreRowModel, getSortedRowModel, useReactTable,
   type ColumnDef,
@@ -16,8 +16,7 @@ import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { ActionMenu, type ActionMenuItem, Badge, Button, Card, ConfirmDialog, Dialog, ErrorBox, FilterLayout, IconButton, Input, Loading, Page, Progress, Select, Sheet } from '../../components/ui';
 import { ResetPasswordModal, type ResetTargetUser } from '../../components/ResetPasswordModal';
 import type { TaxonomyItem } from '../../../../shared/api';
-import { rootRoute } from '../../routes/__root';
-import { requireRole, useAdminPermissions } from '../../lib/session';
+import { useAdminPermissions } from '../../lib/session';
 
 type TeacherRow = {
   id: string;
@@ -58,7 +57,7 @@ export default function AdminTeachers() {
   const { t, lang } = useLang();
   const qc = useQueryClient();
   const canManageUsers = useAdminPermissions()('users');
-  const { name: linkedName } = adminTeachersRoute.useSearch();
+  const { name: linkedName } = useSearch({ from: '/admin/teachers' });
   const [name, setName] = useState(linkedName ?? '');
   const [phone, setPhone] = useState('');
   const debouncedName = useDebouncedValue(name);
@@ -84,6 +83,7 @@ export default function AdminTeachers() {
       if (subjectId) params.set('subjectId', subjectId);
       return api<TeacherRow[]>(`/api/admin/teachers?${params}`);
     },
+    placeholderData: keepPreviousData,
   });
   const categories = useQuery({
     queryKey: ['categories-list'],
@@ -1116,13 +1116,3 @@ function GrantGiftDialog({
     </Dialog>
   );
 }
-
-export const adminTeachersRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/admin/teachers',
-  validateSearch: (search: Record<string, unknown>): { name?: string } => ({
-    name: typeof search.name === 'string' ? search.name : undefined,
-  }),
-  beforeLoad: () => requireRole('ADMIN'),
-  component: AdminTeachers,
-});

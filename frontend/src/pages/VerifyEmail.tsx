@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
-import { createRoute, Link, useSearch } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import { CheckCircle2, MailWarning } from 'lucide-react';
-import { rootRoute } from '../routes/__root';
 import { authApi } from '../lib/api';
 import { useLang } from '../lib/i18n';
 import { isSyntheticEmail } from '../lib/session';
 import { Button, Card, ErrorBox } from '../components/ui';
 import type { Session } from '../../../shared/api';
 
-function VerifyEmailPage() {
+export default function VerifyEmailPage() {
   const { t } = useLang();
-  const search = useSearch({ from: verifyEmailRoute.id }) as { error?: string; token?: string };
+  const search = useSearch({ from: '/verify-email' }) as { error?: string; token?: string };
   const [session, setSession] = useState<Session>(null);
   const [resent, setResent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -86,13 +85,3 @@ function VerifyEmailPage() {
     </div>
   );
 }
-
-export const verifyEmailRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/verify-email',
-  validateSearch: (s: Record<string, unknown>) => ({
-    error: typeof s.error === 'string' ? s.error : undefined,
-    token: typeof s.token === 'string' ? s.token : undefined,
-  }),
-  component: VerifyEmailPage,
-});

@@ -1,9 +1,8 @@
 import { useEffect } from 'react';
-import { createRoute, Link, useParams } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ExternalLink, Mail, Phone, PlayCircle } from 'lucide-react';
 import { api } from '../../lib/api';
-import { rootRoute } from '../../routes/__root';
 import { localizeName, useLang } from '../../lib/i18n';
 import { applyPageMeta } from '../../lib/meta';
 import { Badge, Card, ErrorBox, Loading } from '../../components/ui';
@@ -129,9 +128,3 @@ export default function PublicCourse() {
     </ThemeSurface>
   );
 }
-
-export const publicCourseRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/t/$slug/courses/$courseId',
-  component: PublicCourse,
-});

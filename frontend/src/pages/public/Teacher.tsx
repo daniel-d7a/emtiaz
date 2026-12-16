@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
-import { createRoute, Link, useParams } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, BookOpen, GraduationCap } from 'lucide-react';
 import { api } from '../../lib/api';
-import { rootRoute } from '../../routes/__root';
 import { localizeName, useLang } from '../../lib/i18n';
 import { applyPageMeta } from '../../lib/meta';
 import { Card, ErrorBox, Loading } from '../../components/ui';
@@ -148,9 +147,3 @@ function CourseSection({
     </section>
   );
 }
-
-export const teacherLandingRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/t/$slug',
-  component: TeacherLanding,
-});

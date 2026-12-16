@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, createRoute } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Shield, ArrowRight, ArrowLeft } from 'lucide-react';
 import { authApi } from '../../lib/api';
@@ -7,7 +7,6 @@ import { sessionQuery, useSession } from '../../lib/session';
 import { useLang } from '../../lib/i18n';
 import { localizeError } from '../../lib/errors';
 import { Button, Card, ErrorBox, Input } from '../../components/ui';
-import { rootRoute } from '../../routes/__root';
 
 export default function AdminLogin() {
   const { t, lang } = useLang();
@@ -119,9 +118,3 @@ export default function AdminLogin() {
     </div>
   );
 }
-
-export const adminLoginRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/admin/login',
-  component: AdminLogin,
-});

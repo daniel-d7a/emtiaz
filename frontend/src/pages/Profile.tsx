@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { createRoute } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, QrCode, Sparkles } from 'lucide-react';
 import QRCode from 'qrcode';
 import { toast } from 'sonner';
 import { api, teacherApi, type SessionUser } from '../lib/api';
+import { sessionQuery } from '../lib/session';
 import { formatDateTime, localizeName, useLang } from '../lib/i18n';
 import { localizeError } from '../lib/errors';
 import { Badge, Button, Card, ErrorBox, IconButton, InfoHint, Input, Loading, Page, Progress, Select } from '../components/ui';
@@ -474,16 +474,14 @@ export default function Profile() {
                       <option value="cairo">{t('fontCairo')}</option>
                     </Select>
                   </div>
-                  <label className="block">
-                    <span className="mb-1 block text-sm font-semibold text-ink-soft">{t('marquee')}</span>
-                    <Input
-                      value={theme.marquee}
-                      maxLength={200}
-                      onChange={(e) => setTheme({ ...theme, marquee: e.target.value })}
-                      placeholder={t('marqueeHint')}
-                    />
-                    <span className="mt-1 block text-xs text-ink-soft">{t('marqueeHint')}</span>
-                  </label>
+                  <Input
+                    label={t('marquee')}
+                    hint={t('marqueeHint')}
+                    value={theme.marquee}
+                    maxLength={200}
+                    onChange={(e) => setTheme({ ...theme, marquee: e.target.value })}
+                    placeholder={t('marqueeHint')}
+                  />
                   <div>
                     <span className="mb-1 block text-sm font-semibold text-ink-soft">{t('banner')}</span>
                     {bannerPreview || (me?.bannerUrl && !removeBanner) ? (
@@ -954,15 +952,3 @@ function ColorField({
     </label>
   );
 }
-
-import { rootRoute } from '../routes/__root';
-import { requireRole, sessionQuery } from '../lib/session';
-import { queryClient } from '../lib/queryClient';
-
-export const profileRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/profile',
-  beforeLoad: () => requireRole(),
-  loader: () => queryClient.ensureQueryData(sessionQuery),
-  component: Profile,
-});

@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { createRoute } from '@tanstack/react-router';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { formatDateTime, useLang } from '../../lib/i18n';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
@@ -15,8 +14,6 @@ import {
   Page,
   Select,
 } from '../../components/ui';
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';
 import {
   AUDIT_CATEGORIES,
   type AuditCategory,
@@ -112,6 +109,7 @@ export default function AdminAudit() {
       return api<AuditRow[]>(`/api/admin/audit?${params}`);
     },
     refetchInterval: 10_000,
+    placeholderData: keepPreviousData,
   });
 
   const errors = useQuery({
@@ -436,10 +434,3 @@ export default function AdminAudit() {
     </Page>
   );
 }
-
-export const adminAuditRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/admin/audit',
-  beforeLoad: () => requireRole('ADMIN'),
-  component: AdminAudit,
-});

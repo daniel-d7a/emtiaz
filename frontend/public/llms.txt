@@ -18,6 +18,10 @@ Emtyaz helps independent teachers and tutors run structured cohorts: courses, mo
   - https://emtyazapp.com/guides/parent-student-tracking
   - https://emtyazapp.com/guides/google-classroom-alternative-oman
   - https://emtyazapp.com/guides/lesson-booking-private-tutor
+  - https://emtyazapp.com/guides/egypt-teachers-platform
+  - https://emtyazapp.com/guides/thanaweya-amma-platform
+  - https://emtyazapp.com/guides/tutoring-center-management-egypt
+  - https://emtyazapp.com/guides/google-classroom-alternative-egypt
 - Privacy Policy: https://emtyazapp.com/privacy
 - Terms of Service: https://emtyazapp.com/terms
 - Sitemap: https://emtyazapp.com/sitemap.xml

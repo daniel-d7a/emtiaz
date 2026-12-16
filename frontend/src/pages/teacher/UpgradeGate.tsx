@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { createRoute, Link } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowRight, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
@@ -7,7 +7,6 @@ import { Badge, Button, Card, Input, Loading, Page, Progress } from '../../compo
 import { useLang } from '../../lib/i18n';
 import { localizeError } from '../../lib/errors';
 import { api, type RedeemCodeResponse, type Session } from '../../lib/api';
-import { rootRoute } from '../../routes/__root';
 
 export default function UpgradeGate() {
   const { t, lang } = useLang();
@@ -255,9 +254,3 @@ export default function UpgradeGate() {
     </Page>
   );
 }
-
-export const teacherUpgradeGateRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/teacher/upgrade-gate',
-  component: UpgradeGate,
-});

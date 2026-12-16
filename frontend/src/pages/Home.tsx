@@ -1,9 +1,8 @@
 import { useEffect } from 'react';
-import { Link, createRoute, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { BookOpen } from 'lucide-react';
 import { useLang } from '../lib/i18n';
 import { useSession } from '../lib/session';
-import { rootRoute } from '../routes/__root';
 
 export default function Home() {
   const { t } = useLang();
@@ -43,9 +42,3 @@ export default function Home() {
     </div>
   );
 }
-
-export const homeRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/',
-  component: Home,
-});

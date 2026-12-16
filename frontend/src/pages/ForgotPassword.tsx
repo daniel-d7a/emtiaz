@@ -3,15 +3,14 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation } from '@tanstack/react-query';
-import { createRoute, Link } from '@tanstack/react-router';
-import { rootRoute } from '../routes/__root';
+import { Link } from '@tanstack/react-router';
 import { authApi } from '../lib/api';
 import { useLang } from '../lib/i18n';
 import { Button, Card, ErrorBox, Input } from '../components/ui';
 
 type ForgotPasswordForm = { email: string };
 
-function ForgotPasswordPage() {
+export default function ForgotPasswordPage() {
   const { t } = useLang();
   const [sent, setSent] = useState(false);
 
@@ -75,9 +74,3 @@ function ForgotPasswordPage() {
     </div>
   );
 }
-
-export const forgotPasswordRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/forgot-password',
-  component: ForgotPasswordPage,
-});

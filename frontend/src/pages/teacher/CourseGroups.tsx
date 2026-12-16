@@ -1,10 +1,10 @@
-import { Link, createRoute, useParams } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Copy, ExternalLink, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatDateTime, formatDays, useLang } from '../../lib/i18n';
+import { teacherCoursesQuery } from '../../lib/queries';
 import { Badge, Button, Card, EmptyState, ErrorBox, IconButton, InfoHint, Loading, Page, Progress } from '../../components/ui';
-import { teacherCoursesQuery } from './Dashboard';
 
 export default function TeacherCourseGroups() {
   const { courseId } = useParams({ from: '/teacher/courses/$courseId/groups' });
@@ -113,15 +113,3 @@ export default function TeacherCourseGroups() {
     </Page>
   );
 }
-
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';
-import { queryClient } from '../../lib/queryClient';
-
-export const teacherCourseGroupsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/teacher/courses/$courseId/groups',
-  beforeLoad: () => requireRole('TEACHER'),
-  loader: () => queryClient.ensureQueryData(teacherCoursesQuery),
-  component: TeacherCourseGroups,
-});

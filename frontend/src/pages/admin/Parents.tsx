@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { createRoute, Link } from '@tanstack/react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, CheckCircle2, KeyRound, Pencil, Plus, RotateCcw, Trash2, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
@@ -13,8 +13,7 @@ import {
   ActionMenu, Button, Card, ConfirmDialog, Dialog, ErrorBox, FilterLayout, IconButton, Input, Loading, Page, Select,
 } from '../../components/ui';
 import { ResetPasswordModal, type ResetTargetUser } from '../../components/ResetPasswordModal';
-import { rootRoute } from '../../routes/__root';
-import { requireRole, useAdminPermissions } from '../../lib/session';
+import { useAdminPermissions } from '../../lib/session';
 
 type Child = {
   id: string;
@@ -101,6 +100,7 @@ export default function AdminParents() {
       if (debouncedPhone.trim()) params.set('phone', debouncedPhone.trim());
       return api<ParentRow[]>(`/api/admin/parents?${params}`);
     },
+    placeholderData: keepPreviousData,
   });
   const deletedLinks = useQuery({
     queryKey: ['admin-parent-links', 'deleted'],
@@ -612,10 +612,3 @@ function ParentProfileDialog({
     </Dialog>
   );
 }
-
-export const adminParentsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/admin/parents',
-  beforeLoad: () => requireRole('ADMIN'),
-  component: AdminParents,
-});

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreVertical } from 'lucide-react';
+import { useEscapeDismiss } from '../../lib/useEscapeDismiss';
 import { IconButton } from './IconButton';
 
 export type ActionMenuItem = {
@@ -23,20 +24,25 @@ export function ActionMenu({
   const [open, setOpen] = useState(false);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   const containerRef = useRef<HTMLDivElement>(null);
+  const closeMenu = useCallback(() => setOpen(false), []);
+  const focusTrigger = useCallback(() => {
+    containerRef.current?.querySelector('button')?.focus();
+  }, []);
+  const handleEscape = useCallback(() => {
+    closeMenu();
+    focusTrigger();
+  }, [closeMenu, focusTrigger]);
+
+  useEscapeDismiss(open, handleEscape);
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
     const onScrollOrResize = () => {
       setOpen(false);
     };
-    document.addEventListener('keydown', onKey);
     window.addEventListener('scroll', onScrollOrResize, true);
     window.addEventListener('resize', onScrollOrResize);
     return () => {
-      document.removeEventListener('keydown', onKey);
       window.removeEventListener('scroll', onScrollOrResize, true);
       window.removeEventListener('resize', onScrollOrResize);
     };

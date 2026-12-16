@@ -44,6 +44,18 @@ const EXACT_MESSAGES: Record<string, { ar: string; en: string }> = {
     ar: 'انتهت صلاحية الرابط',
     en: 'Link has expired',
   },
+  'invalid, expired, or already used claim token': {
+    ar: 'رابط تفعيل الحساب غير صالح أو منتهي الصلاحية أو تم استخدامه بالفعل',
+    en: 'This claim link is invalid, expired, or has already been used',
+  },
+  'account not found': {
+    ar: 'الحساب غير موجود',
+    en: 'Account not found',
+  },
+  'account suspended': {
+    ar: 'هذا الحساب موقوف حالياً',
+    en: 'This account is currently suspended',
+  },
   'invalid origin': {
     ar: 'طلب غير مصرح به من هذا النطاق',
     en: 'Invalid request origin',
@@ -113,6 +125,32 @@ const EXACT_MESSAGES: Record<string, { ar: string; en: string }> = {
   'already enrolled': {
     ar: 'أنت مسجل في هذه المجموعة بالفعل',
     en: 'You are already enrolled in this group',
+  },
+
+  // Live sessions
+  'live session not found': {
+    ar: 'الحصة المباشرة غير موجودة',
+    en: 'Live session not found',
+  },
+  'not your live session': {
+    ar: 'ليست لديك صلاحية تعديل هذه الحصة المباشرة',
+    en: 'Not your live session',
+  },
+  'live session is unavailable': {
+    ar: 'الحصة المباشرة غير متاحة حالياً',
+    en: 'Live session is unavailable',
+  },
+  'not enrolled in this group': {
+    ar: 'أنت غير مسجل في هذه المجموعة',
+    en: 'Not enrolled in this group',
+  },
+  'lesson not found in course': {
+    ar: 'الدرس المحدد غير موجود في هذا المقرر',
+    en: 'Lesson not found in course',
+  },
+  'endsat must be after startsat': {
+    ar: 'يجب أن يكون وقت الانتهاء بعد وقت البدء',
+    en: 'End time must be after start time',
   },
 
   // Promo, referral & gift codes

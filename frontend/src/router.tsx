@@ -1,43 +1,378 @@
-import { createRoute, createRouter, redirect } from '@tanstack/react-router';
+import { createRoute, createRouter, lazyRouteComponent, redirect } from '@tanstack/react-router';
 import { rootRoute } from './routes/__root';
-import { homeRoute } from './pages/Home';
-import { loginRoute, loginRoleRoute } from './pages/Login';
-import { registerIndexRoute, registerRoute } from './pages/Register';
-import { verifyEmailRoute } from './pages/VerifyEmail';
-import { forgotPasswordRoute } from './pages/ForgotPassword';
-import { resetPasswordRoute } from './pages/ResetPassword';
-import { completeProfileRoute } from './pages/CompleteProfile';
-import { joinRoute } from './pages/Join';
-import { changePasswordRoute } from './pages/ChangePassword';
-import { profileRoute } from './pages/Profile';
-import { studentDashboardRoute } from './pages/student/Dashboard';
-import { studentGroupRoute } from './pages/student/Group';
-import { studentCoursesRoute } from './pages/student/Courses';
-import { studentMyCoursesRoute } from './pages/student/MyCourses';
-import { studentLessonRoute } from './pages/student/Lesson';
-import { studentQuizRoute } from './pages/student/Quiz';
-import { teacherDashboardRoute } from './pages/teacher/Dashboard';
-import { teacherNewCourseRoute } from './pages/teacher/NewCourse';
-import { teacherCourseGroupsRoute } from './pages/teacher/CourseGroups';
-import { teacherNewGroupRoute } from './pages/teacher/NewGroup';
-import { teacherCurriculumRoute } from './pages/teacher/Curriculum';
-import { teacherGroupRoute } from './pages/teacher/Group';
-import { teacherUpgradeGateRoute } from './pages/teacher/UpgradeGate';
-import { adminLoginRoute } from './pages/admin/AdminLogin';
-import { adminDashboardRoute } from './pages/admin/Dashboard';
-import { adminAnalyticsRoute } from './pages/admin/Analytics';
-import { adminTeachersRoute } from './pages/admin/Teachers';
-import { adminStudentsRoute } from './pages/admin/Students';
-import { adminParentsRoute } from './pages/admin/Parents';
-import { adminCoursesRoute } from './pages/admin/Courses';
-import { adminSettingsRoute } from './pages/admin/Settings';
-import { adminAuditRoute } from './pages/admin/Audit';
-import { parentChildrenRoute } from './pages/parent/Children';
-import { teacherLandingRoute } from './pages/public/Teacher';
-import { publicCourseRoute } from './pages/public/Course';
-import { publicCoursesRoute } from './pages/public/Courses';
-import { privacyRoute } from './pages/public/Privacy';
-import { termsRoute } from './pages/public/Terms';
+import { RouteErrorFallback } from './components/RouteErrorFallback';
+import { queryClient } from './lib/queryClient';
+import {
+  adminOverviewQuery,
+  pacingQuery,
+  studentCurriculumQuery,
+  studentHomeQuery,
+  teacherCoursesQuery,
+  teacherCurriculumQuery,
+  teacherStatsQuery,
+} from './lib/queries';
+import { homeForRole, requireAuth, requireRole, sessionQuery } from './lib/session';
+import { enterDemo, getDemoSession } from './demo/store';
+import type { DemoRole } from './demo/seed';
+import type { GroupTab } from './pages/teacher/Group';
+
+function activateDemoAndRedirect(
+  role: DemoRole,
+  to: '/teacher/dashboard' | '/student/dashboard' | '/parent/children',
+) {
+  const state = enterDemo(role);
+  queryClient.clear();
+  queryClient.setQueryData(sessionQuery.queryKey, getDemoSession(state));
+  throw redirect({ to });
+}
+
+const GROUP_TABS: GroupTab[] = ['pacing', 'live-sessions', 'attendance', 'gradebook', 'roster', 'stats', 'entry-codes', 'settings'];
+
+const validateAuthSearch = (s: Record<string, unknown>): { join?: string; entry?: string } => ({
+  join: typeof s.join === 'string' ? s.join : undefined,
+  entry: typeof s.entry === 'string' ? s.entry : undefined,
+});
+
+const validateTokenSearch = (s: Record<string, unknown>): { error?: string; token?: string } => ({
+  error: typeof s.error === 'string' ? s.error : undefined,
+  token: typeof s.token === 'string' ? s.token : undefined,
+});
+
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: lazyRouteComponent(() => import('./pages/Home')),
+});
+
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login',
+  validateSearch: validateAuthSearch,
+  component: lazyRouteComponent(() => import('./pages/Login')),
+});
+
+const loginRoleRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login/$role',
+  validateSearch: validateAuthSearch,
+  component: lazyRouteComponent(() => import('./pages/Login')),
+});
+
+const verifyEmailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/verify-email',
+  validateSearch: validateTokenSearch,
+  component: lazyRouteComponent(() => import('./pages/VerifyEmail')),
+});
+
+const forgotPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/forgot-password',
+  component: lazyRouteComponent(() => import('./pages/ForgotPassword')),
+});
+
+const resetPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/reset-password',
+  validateSearch: validateTokenSearch,
+  component: lazyRouteComponent(() => import('./pages/ResetPassword')),
+});
+
+const claimAccountRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/claim-account',
+  validateSearch: (s: Record<string, unknown>): { token?: string } => ({
+    token: typeof s.token === 'string' ? s.token : undefined,
+  }),
+  component: lazyRouteComponent(() => import('./pages/ClaimAccountPage')),
+});
+
+const completeProfileRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/complete-profile',
+  beforeLoad: async () => {
+    const session = await queryClient.ensureQueryData(sessionQuery);
+    if (!session?.user) throw redirect({ to: '/login' });
+    if (session.user.role === 'ADMIN' || session.user.phoneNumber) {
+      throw redirect({ to: homeForRole(session.user.role) as any });
+    }
+    return session;
+  },
+  component: lazyRouteComponent(() => import('./pages/CompleteProfile')),
+});
+
+const registerIndexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/register',
+  validateSearch: validateAuthSearch,
+  component: lazyRouteComponent(() => import('./pages/Register')),
+});
+
+const registerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/register/$role',
+  validateSearch: validateAuthSearch,
+  component: lazyRouteComponent(() => import('./pages/Register')),
+});
+
+const joinRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/join/$joinCode',
+  validateSearch: (s: Record<string, unknown>): { entry?: string } => ({
+    entry: typeof s.entry === 'string' ? s.entry : undefined,
+  }),
+  component: lazyRouteComponent(() => import('./pages/Join')),
+});
+
+const changePasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/change-password',
+  beforeLoad: () => requireAuth(),
+  component: lazyRouteComponent(() => import('./pages/ChangePassword')),
+});
+
+const profileRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/profile',
+  beforeLoad: () => requireRole(),
+  loader: () => queryClient.ensureQueryData(sessionQuery),
+  component: lazyRouteComponent(() => import('./pages/Profile')),
+});
+
+const studentDashboardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/student/dashboard',
+  beforeLoad: () => requireRole('STUDENT'),
+  loader: () => queryClient.ensureQueryData(studentHomeQuery),
+  component: lazyRouteComponent(() => import('./pages/student/Dashboard')),
+});
+
+const studentGroupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/student/groups/$groupId',
+  beforeLoad: () => requireRole('STUDENT'),
+  loader: ({ params }) => queryClient.ensureQueryData(studentCurriculumQuery(params.groupId)),
+  component: lazyRouteComponent(() => import('./pages/student/Group')),
+});
+
+const studentCoursesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/student/courses',
+  beforeLoad: () => requireRole('STUDENT'),
+  component: lazyRouteComponent(() => import('./pages/student/Courses')),
+});
+
+const studentMyCoursesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/student/my-courses',
+  beforeLoad: () => requireRole('STUDENT'),
+  component: lazyRouteComponent(() => import('./pages/student/MyCourses')),
+});
+
+const studentLessonRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/student/groups/$groupId/lessons/$lessonId',
+  beforeLoad: () => requireRole('STUDENT'),
+  component: lazyRouteComponent(() => import('./pages/student/Lesson')),
+});
+
+const studentQuizRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/student/groups/$groupId/quizzes/$quizId',
+  beforeLoad: () => requireRole('STUDENT'),
+  component: lazyRouteComponent(() => import('./pages/student/Quiz')),
+});
+
+const teacherDashboardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/teacher/dashboard',
+  beforeLoad: () => requireRole('TEACHER'),
+  loader: () => Promise.all([
+    queryClient.ensureQueryData(teacherCoursesQuery),
+    queryClient.ensureQueryData(teacherStatsQuery),
+  ]),
+  component: lazyRouteComponent(() => import('./pages/teacher/Dashboard')),
+});
+
+const teacherNewCourseRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/teacher/courses/new',
+  beforeLoad: () => requireRole('TEACHER'),
+  component: lazyRouteComponent(() => import('./pages/teacher/NewCourse')),
+});
+
+const teacherCourseGroupsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/teacher/courses/$courseId/groups',
+  beforeLoad: () => requireRole('TEACHER'),
+  loader: () => queryClient.ensureQueryData(teacherCoursesQuery),
+  component: lazyRouteComponent(() => import('./pages/teacher/CourseGroups')),
+});
+
+const teacherNewGroupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/teacher/courses/$courseId/groups/new',
+  beforeLoad: () => requireRole('TEACHER'),
+  component: lazyRouteComponent(() => import('./pages/teacher/NewGroup')),
+});
+
+const teacherCurriculumRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/teacher/courses/$courseId/curriculum',
+  beforeLoad: () => requireRole('TEACHER'),
+  loader: ({ params }) => queryClient.ensureQueryData(teacherCurriculumQuery(params.courseId)),
+  component: lazyRouteComponent(() => import('./pages/teacher/Curriculum')),
+});
+
+const teacherGroupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/teacher/groups/$groupId',
+  beforeLoad: () => requireRole('TEACHER'),
+  validateSearch: (search: Record<string, unknown>): { tab?: GroupTab } => ({
+    tab: GROUP_TABS.includes(search.tab as GroupTab) ? (search.tab as GroupTab) : undefined,
+  }),
+  loader: ({ params }) => queryClient.ensureQueryData(pacingQuery(params.groupId)),
+  component: lazyRouteComponent(() => import('./pages/teacher/Group')),
+});
+
+const teacherUpgradeGateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/teacher/upgrade-gate',
+  component: lazyRouteComponent(() => import('./pages/teacher/UpgradeGate')),
+});
+
+const adminLoginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/login',
+  component: lazyRouteComponent(() => import('./pages/admin/AdminLogin')),
+});
+
+const adminDashboardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/dashboard',
+  beforeLoad: () => requireRole('ADMIN'),
+  loader: () => queryClient.ensureQueryData(adminOverviewQuery),
+  component: lazyRouteComponent(() => import('./pages/admin/Dashboard')),
+});
+
+const adminAnalyticsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/analytics',
+  beforeLoad: () => requireRole('ADMIN'),
+  component: lazyRouteComponent(() => import('./pages/admin/Analytics')),
+});
+
+const adminTeachersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/teachers',
+  validateSearch: (search: Record<string, unknown>): { name?: string } => ({
+    name: typeof search.name === 'string' ? search.name : undefined,
+  }),
+  beforeLoad: () => requireRole('ADMIN'),
+  component: lazyRouteComponent(() => import('./pages/admin/Teachers')),
+});
+
+const adminStudentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/students',
+  validateSearch: (search: Record<string, unknown>): { studentId?: string; groupId?: string } => ({
+    studentId: typeof search.studentId === 'string' ? search.studentId : undefined,
+    groupId: typeof search.groupId === 'string' ? search.groupId : undefined,
+  }),
+  beforeLoad: () => requireRole('ADMIN'),
+  component: lazyRouteComponent(() => import('./pages/admin/Students')),
+});
+
+const adminParentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/parents',
+  beforeLoad: () => requireRole('ADMIN'),
+  component: lazyRouteComponent(() => import('./pages/admin/Parents')),
+});
+
+const adminCoursesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/courses',
+  beforeLoad: () => requireRole('ADMIN'),
+  component: lazyRouteComponent(() => import('./pages/admin/Courses')),
+});
+
+const adminSettingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/settings',
+  beforeLoad: () => requireRole('ADMIN'),
+  component: lazyRouteComponent(() => import('./pages/admin/Settings')),
+});
+
+const adminAuditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/audit',
+  beforeLoad: () => requireRole('ADMIN'),
+  component: lazyRouteComponent(() => import('./pages/admin/Audit')),
+});
+
+const parentChildrenRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/parent/children',
+  beforeLoad: () => requireRole('PARENT'),
+  component: lazyRouteComponent(() => import('./pages/parent/Children')),
+});
+
+const teacherLandingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/t/$slug',
+  component: lazyRouteComponent(() => import('./pages/public/Teacher')),
+});
+
+const publicCourseRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/t/$slug/courses/$courseId',
+  component: lazyRouteComponent(() => import('./pages/public/Course')),
+});
+
+const publicCoursesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/courses',
+  component: lazyRouteComponent(() => import('./pages/public/Courses')),
+});
+
+const demoIndexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/demo',
+  beforeLoad: () => {
+    throw redirect({ to: '/demo/teacher' });
+  },
+});
+
+const demoTeacherRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/demo/teacher',
+  beforeLoad: () => activateDemoAndRedirect('TEACHER', '/teacher/dashboard'),
+});
+
+const demoStudentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/demo/student',
+  beforeLoad: () => activateDemoAndRedirect('STUDENT', '/student/dashboard'),
+});
+
+const demoParentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/demo/parent',
+  beforeLoad: () => activateDemoAndRedirect('PARENT', '/parent/children'),
+});
+
+const privacyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/privacy',
+  component: lazyRouteComponent(() => import('./pages/public/Privacy')),
+});
+
+const termsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/terms',
+  component: lazyRouteComponent(() => import('./pages/public/Terms')),
+});
 
 const fallbackRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -54,6 +389,7 @@ const routeTree = rootRoute.addChildren([
   verifyEmailRoute,
   forgotPasswordRoute,
   resetPasswordRoute,
+  claimAccountRoute,
   completeProfileRoute,
   registerIndexRoute,
   registerRoute,
@@ -86,6 +422,10 @@ const routeTree = rootRoute.addChildren([
   teacherLandingRoute,
   publicCourseRoute,
   publicCoursesRoute,
+  demoIndexRoute,
+  demoTeacherRoute,
+  demoStudentRoute,
+  demoParentRoute,
   privacyRoute,
   termsRoute,
   fallbackRoute,
@@ -95,6 +435,7 @@ export const router = createRouter({
   routeTree,
   scrollRestoration: true,
   defaultPreload: 'intent',
+  defaultErrorComponent: RouteErrorFallback,
 });
 
 declare module '@tanstack/react-router' {

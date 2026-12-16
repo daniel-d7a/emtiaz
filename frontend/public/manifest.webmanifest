@@ -1,0 +1,31 @@
+{
+  "name": "امتياز — منصة إدارة التعلّم",
+  "short_name": "امتياز",
+  "description": "امتياز — منصة إدارة تعلّم بسيطة للمعلمين والطلبة في سلطنة عُمان.",
+  "dir": "rtl",
+  "lang": "ar",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#0F766E",
+  "icons": [
+    {
+      "src": "/web-app-manifest-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/web-app-manifest-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/favicon.ico",
+      "sizes": "48x48 32x32",
+      "type": "image/x-icon"
+    }
+  ]
+}

@@ -20,9 +20,41 @@ describe('UI primitives', () => {
     expect(screen.getByText('Phone number')).toBeTruthy();
   });
 
-  it('Input announces an inline error', () => {
-    render(<Input label="Phone number" value="" onChange={() => {}} error="Enter a valid phone number" />);
-    expect(screen.getByRole('alert').textContent).toContain('Enter a valid phone number');
+  it('Input announces an inline error and wires aria-describedby and aria-invalid', () => {
+    render(
+      <Input
+        label="Phone number"
+        hint="Include country code"
+        aria-describedby="extra-help"
+        value=""
+        onChange={() => {}}
+        error="Enter a valid phone number"
+      />,
+    );
+    const input = screen.getByLabelText('Phone number');
+    const alert = screen.getByRole('alert');
+    const hint = screen.getByText('Include country code');
+    expect(alert.textContent).toContain('Enter a valid phone number');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    const describedBy = input.getAttribute('aria-describedby') ?? '';
+    expect(describedBy).toContain('extra-help');
+    expect(describedBy).toContain(hint.id);
+    expect(describedBy).toContain(alert.id);
+  });
+
+  it('Select wires aria-describedby and aria-invalid for hint and error', () => {
+    render(
+      <Select label="Grade" hint="Pick one" error="Required" value="" onChange={() => {}}>
+        <option value="">Select</option>
+      </Select>,
+    );
+    const select = screen.getByLabelText('Grade');
+    const alert = screen.getByRole('alert');
+    const hint = screen.getByText('Pick one');
+    expect(select.getAttribute('aria-invalid')).toBe('true');
+    const describedBy = select.getAttribute('aria-describedby') ?? '';
+    expect(describedBy).toContain(hint.id);
+    expect(describedBy).toContain(alert.id);
   });
 
   it('ErrorBox is announced as an alert', () => {

@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
-import { createRoute, Link } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { AlertTriangle, ArrowLeft, Award, CheckCircle2, CreditCard, FileCheck, FileText, Scale, ShieldAlert, Sparkles } from 'lucide-react';
-import { rootRoute } from '../../routes/__root';
 import { useLang } from '../../lib/i18n';
 import { applyPageMeta } from '../../lib/meta';
 import { Badge, Card } from '../../components/ui';
@@ -262,9 +261,3 @@ export default function Terms() {
     </div>
   );
 }
-
-export const termsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/terms',
-  component: Terms,
-});

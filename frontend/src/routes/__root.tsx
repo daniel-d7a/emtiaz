@@ -1,10 +1,12 @@
 import { createRootRoute, Outlet, useRouterState } from '@tanstack/react-router';
 import { AppShell, PublicTopBar } from '../components/AppShell';
+import { RouteErrorFallback } from '../components/RouteErrorFallback';
 import { SiteBranding } from '../components/SiteBranding';
+import { DemoBanner } from '../demo/DemoBanner';
 import { useLang } from '../lib/i18n';
 import { useSession } from '../lib/session';
 
-const PUBLIC_ROUTE = /^\/($|login|register|join|t|privacy|terms|admin\/login)(\/|$)/;
+const PUBLIC_ROUTE = /^\/($|login|register|join|t|demo|privacy|terms|admin\/login|claim-account)(\/|$)/;
 
 function RootLayout() {
   const { lang } = useLang();
@@ -16,6 +18,7 @@ function RootLayout() {
   return (
     <div className="min-h-screen min-w-0 bg-background">
       <SiteBranding />
+      <DemoBanner />
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-white"
@@ -42,4 +45,7 @@ function RootLayout() {
   );
 }
 
-export const rootRoute = createRootRoute({ component: RootLayout });
+export const rootRoute = createRootRoute({
+  component: RootLayout,
+  errorComponent: RouteErrorFallback,
+});

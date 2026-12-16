@@ -69,9 +69,40 @@ import type {
   StudentGradebook,
   HomeworkColumn,
   HomeworkCell,
+  LiveSessionSource,
+  LiveSessionDto,
+  CreateLiveSessionDto,
+  UpdateLiveSessionDto,
+  LiveSessionJoinDto,
+  LiveSessionJoinsResponse,
+  StudentLiveSessionDto,
+  JoinLiveSessionResponse,
+  ClaimAccountDto,
+  ClaimAccountResponse,
 } from '../../../shared/api';
 import { normalizePhone } from './phone';
 import { localizeError } from './errors';
+import { ApiError } from './apiError';
+import { getDemoSession, isDemoMode } from '../demo/store';
+import { demoApi, demoPublicRead } from '../demo/mockApi';
+
+export { ApiError };
+
+type LimitReachedListener = (data: PlanLimitReachedResponse) => void;
+const limitListeners = new Set<LimitReachedListener>();
+
+export function onPlanLimitReached(listener: LimitReachedListener): () => void {
+  limitListeners.add(listener);
+  return () => {
+    limitListeners.delete(listener);
+  };
+}
+
+export function triggerPlanLimitReached(data: PlanLimitReachedResponse) {
+  for (const listener of limitListeners) {
+    listener(data);
+  }
+}
 
 export type {
   User,
@@ -145,49 +176,43 @@ export type {
   StudentGradebook,
   HomeworkColumn,
   HomeworkCell,
+  LiveSessionSource,
+  LiveSessionDto,
+  CreateLiveSessionDto,
+  UpdateLiveSessionDto,
+  LiveSessionJoinDto,
+  LiveSessionJoinsResponse,
+  StudentLiveSessionDto,
+  JoinLiveSessionResponse,
+  ClaimAccountDto,
+  ClaimAccountResponse,
 } from '../../../shared/api';
 
-export class ApiError extends Error {
-  status: number;
-  data: any;
-
-  constructor(message: string, status: number, data?: any) {
-    super(message);
-    this.name = 'ApiError';
-    this.status = status;
-    this.data = data;
-  }
-}
-
-type LimitReachedListener = (data: PlanLimitReachedResponse) => void;
-const limitListeners = new Set<LimitReachedListener>();
-
-export function onPlanLimitReached(listener: LimitReachedListener): () => void {
-  limitListeners.add(listener);
-  return () => {
-    limitListeners.delete(listener);
-  };
-}
-
-export function triggerPlanLimitReached(data: PlanLimitReachedResponse) {
-  for (const listener of limitListeners) {
-    listener(data);
-  }
-}
-
-/** Minimal fetch client: same-origin API, cookie sessions included. */
 const BASE = import.meta.env.VITE_API_URL ?? '';
 
 export async function api<T = any>(
   path: string,
   opts: { method?: string; body?: any } = {},
 ): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    method: opts.method ?? (opts.body ? 'POST' : 'GET'),
-    headers: opts.body ? { 'Content-Type': 'application/json' } : undefined,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-    credentials: 'include',
-  });
+  if (isDemoMode()) {
+    return demoApi<T>(path, opts);
+  }
+  const isDemoPublic = path.startsWith('/api/public/teachers/demo-teacher');
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method: opts.method ?? (opts.body ? 'POST' : 'GET'),
+      headers: opts.body ? { 'Content-Type': 'application/json' } : undefined,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      credentials: 'include',
+    });
+  } catch (err) {
+    if (isDemoPublic) {
+      const fallback = demoPublicRead(path);
+      if (fallback !== null) return fallback as T;
+    }
+    throw err;
+  }
   if (res.status === 204) return undefined as T;
   let parsedJson = true;
   const data = await res.json().catch(() => {
@@ -195,6 +220,10 @@ export async function api<T = any>(
     return {};
   });
   if (!res.ok || !parsedJson) {
+    if (isDemoPublic) {
+      const fallback = demoPublicRead(path);
+      if (fallback !== null) return fallback as T;
+    }
     const rawMessage =
       (data as any)?.message ||
       (data as any)?.error ||
@@ -257,6 +286,9 @@ export function setLastGoogleEmail(email: string | null): void {
 
 export const authApi = {
   session: async (): Promise<Session> => {
+    if (isDemoMode()) {
+      return getDemoSession();
+    }
     const session: Session = await fetch(`${BASE}/api/auth/get-session?disableCookieCache=true`, {
       credentials: 'include',
       cache: 'no-store',
@@ -357,6 +389,35 @@ export const parentApi = {
     api<ParentChildHomeworkDto[]>(`/api/parent/children/${studentId}/homework`),
 };
 
+export const liveSessionsApi = {
+  listGroupSessions: (groupId: string) =>
+    api<LiveSessionDto[]>(`/api/teacher/groups/${groupId}/live-sessions`),
+  createSession: (groupId: string, dto: CreateLiveSessionDto) =>
+    api<LiveSessionDto>(`/api/teacher/groups/${groupId}/live-sessions`, {
+      method: 'POST',
+      body: dto,
+    }),
+  updateSession: (sessionId: string, dto: UpdateLiveSessionDto) =>
+    api<LiveSessionDto>(`/api/teacher/live-sessions/${sessionId}`, {
+      method: 'PATCH',
+      body: dto,
+    }),
+  deleteSession: (sessionId: string) =>
+    api<{ ok: boolean }>(`/api/teacher/live-sessions/${sessionId}`, {
+      method: 'DELETE',
+    }),
+  getSessionJoins: (sessionId: string) =>
+    api<LiveSessionJoinsResponse>(`/api/teacher/live-sessions/${sessionId}/joins`),
+  listStudentSessions: (groupId?: string) =>
+    api<StudentLiveSessionDto[]>(
+      `/api/student/live-sessions${groupId ? `?groupId=${encodeURIComponent(groupId)}` : ''}`,
+    ),
+  joinSession: (sessionId: string) =>
+    api<JoinLiveSessionResponse>(`/api/student/live-sessions/${sessionId}/join`, {
+      method: 'POST',
+    }),
+};
+
 export const onboardingApi = {
   checkAvailability: (dto: CheckAvailabilityDto) =>
     api<CheckAvailabilityResponse>('/api/onboarding/check-availability', { body: dto }),
@@ -373,6 +434,11 @@ export const onboardingApi = {
   joinByCode: (joinCode: string, entryCode?: string) =>
     api(`/api/onboarding/join/${encodeURIComponent(joinCode.trim().toUpperCase())}`, {
       body: { entryCode: entryCode?.trim().toUpperCase() || undefined },
+    }),
+  claimAccount: (token: string) =>
+    api<ClaimAccountResponse>('/api/onboarding/claim-account', {
+      method: 'POST',
+      body: { token } satisfies ClaimAccountDto,
     }),
 };
 

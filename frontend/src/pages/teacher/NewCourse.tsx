@@ -2,15 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Link, createRoute, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
+import { teacherCoursesQuery, teacherStatsQuery } from '../../lib/queries';
 import { deleteUploadedObject } from '../../lib/upload';
 import { localizeName, useLang } from '../../lib/i18n';
 import { Button, Card, ErrorBox, Input, Page, Select } from '../../components/ui';
 import type { CategoryItem, Course, GradeItem, MeResponse, PresignedUpload, TaxonomyItem } from '../../../../shared/api';
-import { teacherCoursesQuery, teacherStatsQuery } from './Dashboard';
 
 const schema = z
   .object({
@@ -302,13 +302,3 @@ export default function NewCourse() {
     </Page>
   );
 }
-
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';
-
-export const teacherNewCourseRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/teacher/courses/new',
-  beforeLoad: () => requireRole('TEACHER'),
-  component: NewCourse,
-});

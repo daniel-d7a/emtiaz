@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { createRoute, Link } from '@tanstack/react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useSearch } from '@tanstack/react-router';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, CheckCircle2, KeyRound, Pencil, Plus, RotateCcw, Trash2, UserRound, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
@@ -14,8 +14,7 @@ import {
 } from '../../components/ui';
 import { ResetPasswordModal, type ResetTargetUser } from '../../components/ResetPasswordModal';
 import type { TaxonomyItem } from '../../../../shared/api';
-import { rootRoute } from '../../routes/__root';
-import { requireRole, useAdminPermissions } from '../../lib/session';
+import { useAdminPermissions } from '../../lib/session';
 
 type StudentRow = {
   id: string;
@@ -84,7 +83,7 @@ export default function AdminStudents() {
   const [editing, setEditing] = useState<StudentRow | null>(null);
   const [profileId, setProfileId] = useState<string | null>(null);
   const [groupsModalStudent, setGroupsModalStudent] = useState<StudentRow | null>(null);
-  const { studentId: linkedStudentId, groupId: linkedGroupId } = adminStudentsRoute.useSearch();
+  const { studentId: linkedStudentId, groupId: linkedGroupId } = useSearch({ from: '/admin/students' });
   useEffect(() => {
     if (linkedStudentId) setProfileId(linkedStudentId);
   }, [linkedStudentId]);
@@ -103,6 +102,7 @@ export default function AdminStudents() {
       if (linkedGroupId) params.set('groupId', linkedGroupId);
       return api<StudentRow[]>(`/api/admin/students?${params}`);
     },
+    placeholderData: keepPreviousData,
   });
   const grades = useQuery({
     queryKey: ['grades-list'],
@@ -765,14 +765,3 @@ function StudentProfileDialog({
 function enrollmentError(...errors: Array<Error | null>) {
   return errors.find((error): error is Error => Boolean(error)) ?? null;
 }
-
-export const adminStudentsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/admin/students',
-  validateSearch: (search: Record<string, unknown>): { studentId?: string; groupId?: string } => ({
-    studentId: typeof search.studentId === 'string' ? search.studentId : undefined,
-    groupId: typeof search.groupId === 'string' ? search.groupId : undefined,
-  }),
-  beforeLoad: () => requireRole('ADMIN'),
-  component: AdminStudents,
-});

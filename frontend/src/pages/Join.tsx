@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { createRoute, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { sessionQuery, useSession } from '../lib/session';
 import { api, authApi, onboardingApi } from '../lib/api';
@@ -86,14 +86,3 @@ export default function JoinPage() {
     </div>
   );
 }
-
-import { rootRoute } from '../routes/__root';
-
-export const joinRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/join/$joinCode',
-  validateSearch: (s: Record<string, unknown>): { entry?: string } => ({
-    entry: typeof s.entry === 'string' ? s.entry : undefined,
-  }),
-  component: JoinPage,
-});

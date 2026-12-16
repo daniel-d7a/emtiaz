@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { createRoute, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { authApi } from '../lib/api';
 import { useLang } from '../lib/i18n';
-import { requireAuth, sessionQuery, useSession } from '../lib/session';
+import { sessionQuery, useSession } from '../lib/session';
 import { Button, Card, ErrorBox, Input } from '../components/ui';
-import { rootRoute } from '../routes/__root';
 
 const HOME = {
   TEACHER: '/teacher/dashboard',
@@ -89,10 +88,3 @@ export default function ChangePassword() {
     </div>
   );
 }
-
-export const changePasswordRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/change-password',
-  beforeLoad: () => requireAuth(),
-  component: ChangePassword,
-});

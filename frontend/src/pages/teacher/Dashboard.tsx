@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { Link, createRoute, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, Clock, Eye, EyeOff, ListTree, Pencil, Plus, TrendingUp, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
+import { teacherCoursesQuery, teacherStatsQuery } from '../../lib/queries';
 import { deleteUploadedObject } from '../../lib/upload';
 import { useLang } from '../../lib/i18n';
 import { ActionMenu, Badge, Button, Card, Dialog, EmptyState, ErrorBox, InfoHint, Input, Loading, Page, StatCard } from '../../components/ui';
-import type { MeResponse, PresignedUpload, TeacherCourse as Course, TeacherStats } from '../../../../shared/api';
+import type { MeResponse, PresignedUpload, TeacherCourse as Course } from '../../../../shared/api';
 import { ThemeStrip, ThemeSurface } from '../../components/TeacherTheme';
 import { OnboardingGuide } from '../../components/OnboardingGuide';
 
@@ -372,28 +373,3 @@ function EditCourseDialog({
     </Dialog>
   );
 }
-
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';
-import { queryClient } from '../../lib/queryClient';
-
-export const teacherCoursesQuery = {
-  queryKey: ['teacher-courses'] as const,
-  queryFn: () => api<Course[]>('/api/teacher/courses'),
-};
-
-export const teacherStatsQuery = {
-  queryKey: ['teacher-stats'] as const,
-  queryFn: () => api<TeacherStats>('/api/teacher/stats'),
-};
-
-export const teacherDashboardRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/teacher/dashboard',
-  beforeLoad: () => requireRole('TEACHER'),
-  loader: () => Promise.all([
-    queryClient.ensureQueryData(teacherCoursesQuery),
-    queryClient.ensureQueryData(teacherStatsQuery),
-  ]),
-  component: TeacherDashboard,
-});

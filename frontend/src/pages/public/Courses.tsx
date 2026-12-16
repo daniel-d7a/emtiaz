@@ -1,5 +1,3 @@
-import { createRoute } from '@tanstack/react-router';
-import { rootRoute } from '../../routes/__root';
 import { CourseBrowser } from '../../components/CourseBrowser';
 import { useLang } from '../../lib/i18n';
 
@@ -12,9 +10,3 @@ export default function PublicCourses() {
     </div>
   );
 }
-
-export const publicCoursesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/courses',
-  component: PublicCourses,
-});

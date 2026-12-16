@@ -2,21 +2,13 @@ import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { createRoute, redirect, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { rootRoute } from '../routes/__root';
 import { api, authApi } from '../lib/api';
-import { sessionQuery } from '../lib/session';
+import { homeForRole, sessionQuery } from '../lib/session';
 import { localizeName, useLang } from '../lib/i18n';
 import { Button, Card, ErrorBox, Input, Select } from '../components/ui';
-import type { GradeItem, Role } from '../../../shared/api';
-
-function homeForRole(role: Role): string {
-  if (role === 'TEACHER') return '/teacher/dashboard';
-  if (role === 'PARENT') return '/parent/children';
-  if (role === 'ADMIN') return '/admin/dashboard';
-  return '/student/dashboard';
-}
+import type { GradeItem } from '../../../shared/api';
 
 type CompleteProfileForm = {
   role: 'TEACHER' | 'STUDENT' | 'PARENT';
@@ -28,7 +20,7 @@ type CompleteProfileForm = {
   monitoringCode: string;
 };
 
-function CompleteProfilePage() {
+export default function CompleteProfilePage() {
   const { t, lang } = useLang();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -202,23 +194,4 @@ function CompleteProfilePage() {
       </Card>
     </div>
   );
-}
-
-export const completeProfileRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/complete-profile',
-  beforeLoad: async () => {
-    const session = await qcEnsure();
-    if (!session?.user) throw redirect({ to: '/login' });
-    if (session.user.role === 'ADMIN' || session.user.phoneNumber) {
-      throw redirect({ to: homeForRole(session.user.role) as any });
-    }
-    return session;
-  },
-  component: CompleteProfilePage,
-});
-
-async function qcEnsure() {
-  const { queryClient } = await import('../lib/queryClient');
-  return queryClient.ensureQueryData(sessionQuery);
 }

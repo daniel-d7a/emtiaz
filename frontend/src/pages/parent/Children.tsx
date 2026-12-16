@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { createRoute } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Clock, FileText, GraduationCap, Link2, MessageSquare, RotateCcw, Unlink } from 'lucide-react';
 import { toast } from 'sonner';
@@ -72,13 +71,13 @@ export default function ParentChildren() {
             <div className="grow">
               <Input
                 label={t('studentMonitoringCode')}
+                hint={t('studentMonitoringCodeHint')}
                 error={errors.monitoringCode?.message}
                 placeholder={t('monitoringCodePlaceholder')}
                 dir="ltr"
                 maxLength={8}
                 {...register('monitoringCode')}
               />
-              <p className="mt-1 text-xs text-ink-soft">{t('studentMonitoringCodeHint')}</p>
             </div>
             <Button type="submit" disabled={link.isPending}>
               <Link2 className="inline" size={18} /> {t('linkChild')}
@@ -352,13 +351,3 @@ export function ChildHomeworkSection({ studentId }: { studentId: string }) {
     </div>
   );
 }
-
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';
-
-export const parentChildrenRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/parent/children',
-  beforeLoad: () => requireRole('PARENT'),
-  component: ParentChildren,
-});

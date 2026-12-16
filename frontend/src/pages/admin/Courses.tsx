@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { createRoute, Link } from '@tanstack/react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
@@ -13,8 +13,6 @@ import {
   Badge, Button, Card, ConfirmDialog, Dialog, ErrorBox, FilterLayout, IconButton, Input, Loading, Page, Select,
 } from '../../components/ui';
 import type { TaxonomyItem } from '../../../../shared/api';
-import { rootRoute } from '../../routes/__root';
-import { requireRole } from '../../lib/session';
 
 type CourseRow = {
   id: string;
@@ -98,6 +96,7 @@ export default function AdminCourses() {
       if (teacherId) params.set('teacherId', teacherId);
       return api<CourseRow[]>(`/api/admin/courses?${params}`);
     },
+    placeholderData: keepPreviousData,
   });
   const categories = useQuery({
     queryKey: ['categories-list'],
@@ -497,10 +496,3 @@ function CourseProfileDialog({ course, onClose }: { course: CourseRow; onClose: 
     </Dialog>
   );
 }
-
-export const adminCoursesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/admin/courses',
-  beforeLoad: () => requireRole('ADMIN'),
-  component: AdminCourses,
-});

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearch, createRoute } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { GraduationCap, HeartHandshake, Shield, Users } from 'lucide-react';
 import { authApi } from '../lib/api';
@@ -8,7 +8,6 @@ import { useLang } from '../lib/i18n';
 import { Button, Card, ErrorBox, Input } from '../components/ui';
 import { ReportProblemButton } from '../components/ReportProblemButton';
 import { GoogleSignInSection } from '../components/GoogleSignInButton';
-import { rootRoute } from '../routes/__root';
 
 export type AuthRoleSlug = 'teacher' | 'student' | 'parent';
 
@@ -198,22 +197,3 @@ export default function Login() {
     </div>
   );
 }
-
-const validateLoginSearch = (s: Record<string, unknown>): { join?: string; entry?: string } => ({
-  join: typeof s.join === 'string' ? s.join : undefined,
-  entry: typeof s.entry === 'string' ? s.entry : undefined,
-});
-
-export const loginRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/login',
-  validateSearch: validateLoginSearch,
-  component: Login,
-});
-
-export const loginRoleRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/login/$role',
-  validateSearch: validateLoginSearch,
-  component: Login,
-});
