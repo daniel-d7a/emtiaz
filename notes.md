@@ -2,7 +2,7 @@
 
 The backlog and UI audit that lived here are now tracked elsewhere:
 
-- Work items: [`.scratch/lms-overhaul/issues/`](.scratch/lms-overhaul/issues/), [`.scratch/group-entry-codes/issues/`](.scratch/group-entry-codes/issues/), [`.scratch/top-teacher/issues/`](.scratch/top-teacher/issues/), [`.scratch/teacher-plans/issues/`](.scratch/teacher-plans/issues/), [`.scratch/onboarding-and-guidance/issues/`](.scratch/onboarding-and-guidance/issues/), [`.scratch/homework/issues/`](.scratch/homework/issues/), [`.scratch/platform-ops/issues/`](.scratch/platform-ops/issues/), [`.scratch/security-audit/issues/`](.scratch/security-audit/issues/), [`.scratch/logic-and-adr-audit/issues/`](.scratch/logic-and-adr-audit/issues/)
+- Work items: [`.scratch/lms-upgrade-2026/issues/`](.scratch/lms-upgrade-2026/issues/), [`.scratch/lms-overhaul/issues/`](.scratch/lms-overhaul/issues/), [`.scratch/group-entry-codes/issues/`](.scratch/group-entry-codes/issues/), [`.scratch/top-teacher/issues/`](.scratch/top-teacher/issues/), [`.scratch/teacher-plans/issues/`](.scratch/teacher-plans/issues/), [`.scratch/onboarding-and-guidance/issues/`](.scratch/onboarding-and-guidance/issues/), [`.scratch/homework/issues/`](.scratch/homework/issues/), [`.scratch/platform-ops/issues/`](.scratch/platform-ops/issues/), [`.scratch/security-audit/issues/`](.scratch/security-audit/issues/), [`.scratch/logic-and-adr-audit/issues/`](.scratch/logic-and-adr-audit/issues/)
 - Decisions: [`docs/adr/`](docs/adr/)
 - Architecture: [`docs/architecture.md`](docs/architecture.md)
 - Access rules: [`docs/security.md`](docs/security.md)
@@ -11,24 +11,15 @@ Add new work as a ticket under the matching `.scratch/<feature>/issues/`
 directory. Record a structural decision as an ADR. Do not keep a parallel
 checklist here.
 
-- add jest types for the backend
-- how to test backups
-- setup staging on railway
-- try out email
-- stop sentry in local dev please
-- check what is done
-- integrate google meet asap
+- integrate google meet v1 (manual link + scheduling + timezone-aware auto-attendance)
+- Google Meet v2 (later): Google Calendar OAuth (`teacher_integrations` with encrypted tokens) for 1-click auto-created Meet links once Google OAuth consent screen verification is complete
 
 ### Production Readiness & Infrastructure
 
-- buy a domain & configure SSL/DNS
-- transactional gateway (WhatsApp Business API / SMS gateway for Oman & Egypt, and email provider)
+- WhatsApp Business API / SMS gateway for Oman & Egypt
   - attendance absent alerts
   - homework / quiz deadlines
-  - admin password delivery
-- automated database backups (`pg_dump` encrypted & pushed to Cloudflare R2 bucket)
-- production error tracking & observability (Sentry / APM)
-- global NestJS `PostgresExceptionFilter` (map `22P02` invalid UUID to 400 Bad Request, `23505` to 409 Conflict)
+- deploy Railway cron service for automated R2 backups (`ops/backup/Dockerfile`, see `Pending verification` below)
 
 ### Developer Experience
 
@@ -99,8 +90,6 @@ marketplace that owns your students.**
 - Content: short Instagram/TikTok/YouTube videos in Arabic and English — "one
   link for your class", "how parents see progress", "auto-graded quizzes in 5
   minutes".
-- SEO pages for `منصة تعليمية للمعلمين في عمان`, `إدارة صفوف اللغة الإنجليزية`,
-  `بديل Google Classroom`, `متابعة أولياء الأمور`.
 - Referrals: teacher-refers-teacher, parent invites, student join links.
 - Paid ads only after activation works: small Meta/Instagram and Google Search
   budget targeted at Oman English teachers.
@@ -111,14 +100,9 @@ marketplace that owns your students.**
 - Group QR codes and join links.
 - Parent portal invites — each parent is a user and a distribution channel.
 
-### Metrics to track in the admin dashboard
+### Remaining analytics to add
 
-- Activation: teacher creates a course, a group, and gets a first student within
-  7 days.
-- Time to first student; students per teacher; parent adoption.
-- DAU/WAU/MAU; weekly active teachers; last-active time per teacher.
-- Referral rate; churn (no activity for 30 days); signups by landing page/UTM.
-- Follow-up lists: inactive teachers, onboarding incomplete, at-risk groups.
+- Signups by landing page / UTM attribution.
 
 ### Avoid
 

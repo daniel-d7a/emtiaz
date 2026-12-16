@@ -47,10 +47,14 @@ Docker Compose runs `web`, `api`, `db`, `redis`, and `rustfs`; a one-shot
 | `public` | Published course catalogue, teacher storefront/course detail, avatar/banner, branding/support, sitemap, robots |
 | `storage` | Presigned uploads, attachment records/downloads, avatars, banners |
 | `notifications` | In-app inbox, announcements, enrollment notices, monthly parent summaries, channel settings |
+| `live-sessions` | Group live-session scheduling (Google Meet v1), join logs, UTC auto-attendance |
+| `admin-mcp` | Scoped API-key-protected admin onboarding/provisioning endpoints (`/api/admin/mcp/*`, no DELETE routes) and 48h teacher claim link issuance |
+| `redis` | Global `RedisModule` / `RedisService`: single shared `ioredis` connection (fail-open when `REDIS_URL` is unset), atomic Lua throttling/lockout storage, read caching with explicit invalidation (`notification_settings`, taxonomy, `plans`, `/t/:slug`, `sitemap.xml`), session revocation bypass, and entitlements cache |
+| `jobs` | Global `JobsModule` / `JobsService`: BullMQ queue/worker over Redis when `REDIS_URL` is set, with synchronous inline fallback when unset; processes `monthly-summary`, `bulk-enrollment-notify`, and `group-announcement` jobs |
 
-Global providers in `app.module.ts`: Redis-backed throttler (when configured),
+Global providers in `app.module.ts`: `RedisModule`, `JobsModule`, Redis-backed throttler (when configured),
 `AuthGuard`, `RolesGuard`, and `AdminPermissionGuard`. Better Auth handles `/api/auth/*` directly; a
-login-lockout middleware runs in front of its sign-in routes.
+login-lockout middleware runs in front of its sign-in routes, and HTTP `compression` middleware is enabled in `main.ts`.
 
 ## Identity and data model
 
@@ -85,6 +89,9 @@ Core relationships:
   (default 10)
 - `lesson_completions(lesson_id, student_id)` — unique pair
 - `lesson_attendance(lesson_id, student_id, is_present)` — unique pair
+- `live_sessions(group_id, teacher_id, lesson_id)` — scheduled live sessions (`timestamptz` UTC + `teacher_timezone`, `source` `'manual' | 'google_calendar'`)
+- `live_session_joins(session_id, student_id)` — unique pair recording student joins for join logs and UTC auto-attendance
+- `teacher_claim_tokens(user_id, token_hash, expires_at, used_at, created_by_admin_id)` — SHA-256-hashed 48h single-use claim tokens for `POST /api/onboarding/claim-account`
 - `parent_reports(parent_id, student_id, message)` — delivered monthly summaries
 - `manual_grade_columns` + `manual_grade_values` — teacher-entered columns
 - `inbox_notifications.user_id`, `notifications`, `audit_logs.actor_id`
@@ -136,12 +143,9 @@ the bucket and sets browser CORS for the configured frontend origins.
 ## Notifications
 
 - In-app inbox: list, unread count, mark one/all read.
-- Teacher announcements notify enrolled students and deduplicated linked
-  parents.
-- Manual/bulk enrollment and moves notify the student and linked parents.
-- Monthly parent summary runs on the 1st, with a Redis `SET NX` lock so only
-  one replica sends it. It uses in-app, email, and WhatsApp adapters and stores
-  one delivered report per child in `parent_reports`.
+- Teacher announcements and bulk-enrollment welcome notifications enqueue through `JobsModule` (BullMQ when `REDIS_URL` is set, inline otherwise) and notify enrolled students and deduplicated linked parents.
+- Manual enrollment and moves notify the student and linked parents.
+- Monthly parent summary runs on the 1st, with a Redis `SET NX` lock and BullMQ job deduplication so only one replica sends it. It uses in-app, email, and WhatsApp adapters and stores one delivered report per child in `parent_reports`.
 - WhatsApp/email adapters are selected by environment; without provider
   configuration they fall back to mock senders. Notification failures are
   logged and never fail the primary action.

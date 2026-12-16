@@ -14,9 +14,21 @@ the checklist to keep in mind when adding endpoints or screens.
   and `must_change_password = true`. The web and mobile apps force those users
   to `/change-password` before any other screen. `POST /api/me/change-password`
   requires the current password and clears the flag.
-- The global `AuthGuard` verifies the session against the database on every
-  guarded request and ignores Better Auth's 5-minute cookie cache, so a
-  suspended or deleted user cannot keep using a cached session.
+- Admin-provisioned teachers can claim their account via a 48-hour single-use
+  magic login link (`POST /api/onboarding/claim-account`, rate-limited to 10/min
+  per IP). Tokens are 32 random bytes stored only as SHA-256 hex digests in
+  `teacher_claim_tokens`, consumed atomically (`used_at IS NULL AND expires_at > now()`),
+  rejected for suspended or soft-deleted users, and issue a Better Auth session
+  cookie with `must_change_password = true`. Re-issuing a login link deletes all
+  prior unused tokens for that teacher.
+- The global `AuthGuard` trusts Better Auth's signed 5-minute `cookieCache` on
+  public and non-sensitive `GET`/`HEAD`/`OPTIONS` routes unless the user has
+  `must_change_password = true` or is flagged in `SessionRevocationStore`
+  (Redis-backed when `REDIS_URL` is set, with a 310s bypass window marked on
+  suspension, soft-delete, password change, or profile updates, failing closed
+  to DB verification on Redis errors). Mutations, `/api/admin/*`, and `/api/me*`
+  always bypass `cookieCache` (`disableCookieCache: true`) and verify fresh
+  against PostgreSQL.
 - Suspended users (`is_active = false`) get `403`. Deleting a user is a soft
   delete that also sets `is_active = false` and revokes sessions while keeping
   `group_students` rows intact (roster, gradebook, attendance, count, and
@@ -43,10 +55,10 @@ the checklist to keep in mind when adding endpoints or screens.
   email or phone number within `LOGIN_LOCKOUT_WINDOW_MS` (default 15 min), sign-in
   returns `429` with `Retry-After` for `LOGIN_LOCKOUT_MS` (default 15 min). A
   successful sign-in clears the counter.
-- IP limits: 300 requests/min globally per IP; Better Auth adds 100/min overall
+- IP limits: 300 requests/min globally per IP (with stricter route limits: 10/min on `POST /api/onboarding/claim-account`, 20/min on `POST /api/onboarding/check-availability`, and 60/min on `GET /api/public/courses`); Better Auth adds 100/min overall
   and 10/min on sign-in/sign-up email and phone sign-in.
-- With `REDIS_URL` set, throttle counters and lockout state are shared across
-  API replicas; otherwise they are per-process. See
+- With `REDIS_URL` set, throttle counters and lockout state are shared atomically across
+  API replicas via Lua `EVAL` in `RedisModule`; otherwise they are per-process. See
   [ADR-0014](./adr/0014-redis-shared-state.md).
 - `trust proxy` is enabled so limits use the forwarded client IP behind Caddy.
 
@@ -63,6 +75,20 @@ permission list and `user.admin_role_id` links an admin to one; the global
 assigned role keeps full access. Assigning a role never grants teacher, student,
 or parent ownership rights. Anonymous attempts to access `/admin/*` route guards redirect to `/admin/login`.
 
+### Admin MCP API Key (`/api/admin/mcp/*`)
+
+- Endpoints under `/api/admin/mcp/*` are `@Public()` to Better Auth's session
+  `AuthGuard` and guarded instead by `AdminMcpAuthGuard`.
+- `AdminMcpAuthGuard` fails closed with `401` whenever `ADMIN_MCP_API_KEY` is
+  unset or shorter than 32 characters, or when `X-Admin-Mcp-Key` is missing or
+  does not match (compared in constant time with `crypto.timingSafeEqual` over
+  SHA-256 digests).
+- On success, `AdminMcpAuthGuard` attaches the designated active, non-deleted
+  `ADMIN` user (`ADMIN_MCP_ACTOR_EMAIL` if configured, otherwise the earliest
+  active `ADMIN`) to `req.user` so `AuditInterceptor` logs every mutating
+  `/api/admin/mcp/*` request with full secret redaction.
+- v1 exposes strictly read, create, and update operations — no `DELETE` routes.
+
 ## Authorization matrix
 
 | Action | Admin | Teacher | Student | Parent |
@@ -71,6 +97,8 @@ or parent ownership rights. Anonymous attempts to access `/admin/*` route guards
 | Create/edit own courses, modules, lessons, quizzes | no* | owner | no | no |
 | Create groups, pacing, roster, announcements, gradebook | no* | owner | no | no |
 | Read/write lesson attendance | no | owner | no | no |
+| Schedule/edit/delete live sessions & view join logs | no | owner | no | no |
+| Read/join upcoming & live sessions | no | no | enrolled | no |
 | Read group statistics | no* | owner | no | no |
 | Search students by phone to add to a roster | no | students only | no | no |
 | Join a group by code | no | no | yes | no |
@@ -126,6 +154,15 @@ name into the taxonomy; editing or deleting taxonomy entries stays admin-only.
   Parent, Admin, and Teacher views divides `is_present = true` marks by total
   marked (`is_present` recorded) visible lessons for that student (`0%` when no
   lessons have been marked yet).
+- Live sessions (`live_sessions`, `live_session_joins`) enforce group/course
+  ownership for teachers (and reject `lessonId` outside the group's course,
+  non-`https://` URLs, invalid IANA timezones, and `endsAt <= startsAt`).
+  Student reads and joins require active enrollment in a non-deleted group and
+  course owned by an active, non-deleted teacher; joins also require
+  `groups.is_active = true`. Auto-attendance only inserts `is_present = true`
+  when `auto_mark_attendance = true`, `lesson_id` is set, and `now` falls in
+  `[starts_at - 15m, ends_at + 30m]` UTC, using `ON CONFLICT DO NOTHING` so
+  existing manual teacher marks are never overwritten.
 - Lesson completion is an upsert only after the enrollment + unlock check.
   Uncompleting is allowed for the student's own completion row.
 - Direct quiz reads resolve the quiz's course (lesson, module, or course quiz),
@@ -215,8 +252,9 @@ formula-injection sanitization:
 
 ## Secrets and configuration
 
-- `BETTER_AUTH_SECRET`, database credentials, and R2 credentials are
-  environment variables, never committed.
+- `BETTER_AUTH_SECRET`, `ADMIN_MCP_API_KEY`, database credentials, and R2 credentials are
+  environment variables, never committed. `ADMIN_MCP_API_KEY` (and optional `ADMIN_MCP_ACTOR_EMAIL`)
+  is backend-only and must never be referenced or bundled in `frontend/`.
 - `FRONTEND_URL` controls CORS and trusted origins; `BETTER_AUTH_URL` must match
   the public API origin.
 - `.env` files are local only. Production should inject secrets through the
