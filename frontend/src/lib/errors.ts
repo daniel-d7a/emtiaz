@@ -372,46 +372,48 @@ export function localizeError(errorOrMessage: unknown, explicitLang?: Lang): str
 }
 
 export function installZodErrorMap(): void {
-  z.setErrorMap((issue, ctx) => {
-    const lang = currentLang();
-    if (issue.code === z.ZodIssueCode.invalid_type) {
-      if (issue.received === 'undefined' || issue.received === 'null') {
+  z.config({
+    customError: (issue) => {
+      const lang = currentLang();
+      if (issue.code === 'invalid_type') {
+        if (issue.input === undefined || issue.input === null) {
+          return { message: translate('requiredField', lang) };
+        }
+      }
+      if (issue.code === 'too_small') {
+        if (issue.origin === 'string' && issue.minimum <= 1) {
+          return { message: translate('requiredField', lang) };
+        }
+        if (issue.origin === 'string' && issue.minimum >= 8) {
+          return { message: translate('passwordMin', lang) };
+        }
+        return {
+          message:
+            lang === 'ar'
+              ? `القيمة يجب أن تكون ${issue.minimum} على الأقل`
+              : `Must be at least ${issue.minimum}`,
+        };
+      }
+      if (issue.code === 'too_big') {
+        return {
+          message:
+            lang === 'ar'
+              ? `القيمة يجب ألا تتجاوز ${issue.maximum}`
+              : `Must be at most ${issue.maximum}`,
+        };
+      }
+      if (issue.code === 'invalid_format') {
+        if (issue.format === 'email') {
+          return { message: translate('emailInvalid', lang) };
+        }
+        if (issue.format === 'url') {
+          return { message: translate('invalidUrl', lang) };
+        }
+      }
+      if (issue.code === 'custom' && !issue.message) {
         return { message: translate('requiredField', lang) };
       }
-    }
-    if (issue.code === z.ZodIssueCode.too_small) {
-      if (issue.type === 'string' && issue.minimum <= 1) {
-        return { message: translate('requiredField', lang) };
-      }
-      if (issue.type === 'string' && issue.minimum >= 8) {
-        return { message: translate('passwordMin', lang) };
-      }
-      return {
-        message:
-          lang === 'ar'
-            ? `القيمة يجب أن تكون ${issue.minimum} على الأقل`
-            : `Must be at least ${issue.minimum}`,
-      };
-    }
-    if (issue.code === z.ZodIssueCode.too_big) {
-      return {
-        message:
-          lang === 'ar'
-            ? `القيمة يجب ألا تتجاوز ${issue.maximum}`
-            : `Must be at most ${issue.maximum}`,
-      };
-    }
-    if (issue.code === z.ZodIssueCode.invalid_string) {
-      if (issue.validation === 'email') {
-        return { message: translate('emailInvalid', lang) };
-      }
-      if (issue.validation === 'url') {
-        return { message: translate('invalidUrl', lang) };
-      }
-    }
-    if (issue.code === z.ZodIssueCode.custom && !issue.message) {
-      return { message: translate('requiredField', lang) };
-    }
-    return { message: ctx.defaultError };
+      return undefined;
+    },
   });
 }

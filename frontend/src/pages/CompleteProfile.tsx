@@ -38,14 +38,14 @@ export default function CompleteProfilePage() {
     .superRefine((data, ctx) => {
       if (data.role === 'STUDENT' && !data.gradeId.trim()) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: 'custom',
           message: t('gradeRequired'),
           path: ['gradeId'],
         });
       }
       if (data.role === 'TEACHER' && !data.subject.trim()) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: 'custom',
           message: t('subjectRequired'),
           path: ['subject'],
         });

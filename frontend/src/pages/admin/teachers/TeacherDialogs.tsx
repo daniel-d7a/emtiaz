@@ -23,7 +23,7 @@ const editSchema = z.object({
   name: z.string().trim().min(1),
   phoneNumber: z.string().trim(),
   subjectId: z.string(),
-  isTopTeacher: z.boolean().default(false),
+  isTopTeacher: z.boolean(),
 });
 type EditValues = z.infer<typeof editSchema>;
 
