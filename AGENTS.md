@@ -23,7 +23,7 @@ cd mobile && npm run dev:tunnel                # Expo Go + compose tunnel
 - **Authorization is explicit.** Role never grants access on its own; also check ownership, enrollment, unlock, parent link, and soft-delete/suspension per `docs/security.md`.
 - **Arabic is the source.** Both languages in `frontend/src/lib/i18n.tsx`; RTL is the default layout, not a text swap.
 - **Docs travel with the change.** Access change → `docs/security.md`; module or relationship → `docs/architecture.md`; structural decision → ADR in `docs/adr/`.
-- **Pre-launch means no legacy.** Remove unused columns and dead code; reseed instead of backfilling.
+- **Migrations are append-only.** Live users exist in production: never squash, edit, or delete already-applied Drizzle migrations, and never assume wiping or reseeding the database is safe. Always generate forward-only incremental migrations and backfill existing rows safely.
 - **SPA Routing on Cloudflare Workers Static Assets.** The frontend is deployed as a Cloudflare Worker with Static Assets (`emtiaz`), NOT legacy Cloudflare Pages. SPA fallback is configured via `"not_found_handling": "single-page-application"` in `wrangler.jsonc` (and `frontend/wrangler.jsonc`). Never put `200` rewrite rules to `/index.html` in `frontend/public/_redirects` (triggers Cloudflare error `100324`), and never add `_worker.js` or `functions/` as those are Pages-only features.
 
 ## Agent skills
