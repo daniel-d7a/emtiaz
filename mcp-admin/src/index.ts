@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { AdminMcpApiError, AdminMcpClient, loadConfig } from './client.js';
 
 const uuidSchema = z.string().uuid();
+const teacherIdSchema = z.string().trim().min(1).describe('Teacher user ID (from list_teachers)');
 const slugSchema = z
   .string()
   .trim()
@@ -64,7 +65,7 @@ function createServer(client: AdminMcpClient): McpServer {
     {
       description: 'Get full onboarding summary for a teacher (profile, subject, public page status, courses, groups, student count).',
       inputSchema: {
-        teacherId: uuidSchema.describe('Teacher user UUID'),
+        teacherId: teacherIdSchema,
       },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     },
@@ -99,7 +100,7 @@ function createServer(client: AdminMcpClient): McpServer {
     {
       description: 'Generate a fresh 48h one-time /claim-account magic login link for an existing teacher (revokes prior unused links).',
       inputSchema: {
-        teacherId: uuidSchema.describe('Teacher user UUID'),
+        teacherId: teacherIdSchema,
       },
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
@@ -111,7 +112,7 @@ function createServer(client: AdminMcpClient): McpServer {
     {
       description: 'Publish or unpublish a teacher public landing page and optionally update slug or bio.',
       inputSchema: {
-        teacherId: uuidSchema.describe('Teacher user UUID'),
+        teacherId: teacherIdSchema,
         published: z.boolean(),
         slug: slugSchema.optional(),
         bio: z.string().trim().max(500).optional(),
@@ -126,7 +127,7 @@ function createServer(client: AdminMcpClient): McpServer {
     {
       description: 'Create a course with nested modules (units) and lessons for a teacher in a single call.',
       inputSchema: {
-        teacherId: uuidSchema.describe('Teacher user UUID'),
+        teacherId: teacherIdSchema,
         title: z.string().trim().min(1).max(160),
         description: z.string().trim().max(2000).optional(),
         courseType: courseTypeSchema.optional().default('ACADEMIC'),
@@ -165,7 +166,7 @@ function createServer(client: AdminMcpClient): McpServer {
     {
       description: 'Create a cohort group for a teacher course and return joinCode, joinUrl, and WhatsApp invite URL.',
       inputSchema: {
-        teacherId: uuidSchema.describe('Teacher user UUID'),
+        teacherId: teacherIdSchema,
         courseId: uuidSchema.describe('Course UUID'),
         name: z.string().trim().min(1).max(120),
         days: z.string().trim().max(200).nullable().optional(),
@@ -184,7 +185,7 @@ function createServer(client: AdminMcpClient): McpServer {
     {
       description: 'Create an exam/quiz with MCQ, TRUE_FALSE, or WRITTEN questions attached to a course, module, or lesson.',
       inputSchema: {
-        teacherId: uuidSchema.describe('Teacher user UUID'),
+        teacherId: teacherIdSchema,
         title: z.string().trim().min(1).max(160),
         targetType: z.enum(['course', 'module', 'lesson']),
         targetId: uuidSchema.describe('Target course, module, or lesson UUID'),
