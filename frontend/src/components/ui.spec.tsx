@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { ActionMenu, Button, ConfirmDialog, Dialog, ErrorBox, InfoHint, Input, Progress, Select, Sheet } from './ui';
+import { CountrySelect } from './CountrySelect';
+import { COUNTRY_CODES, type Country } from '../lib/phone';
 import { OnboardingGuide } from './OnboardingGuide';
 import { LanguageProvider } from '../lib/i18n';
 
@@ -95,6 +99,36 @@ describe('UI primitives', () => {
     expect(screen.getByTestId('watched-type').textContent).toBe('ACADEMIC');
     fireEvent.change(select, { target: { value: 'GENERAL' } });
     expect(screen.getByTestId('watched-type').textContent).toBe('GENERAL');
+  });
+
+  it('CountrySelect forwards ref and submits selected country with react-hook-form + zod', async () => {
+    const onSubmit = vi.fn();
+    const schema = z.object({ country: z.enum(COUNTRY_CODES) });
+
+    function TestForm() {
+      const { register, handleSubmit, watch } = useForm<{ country: Country }>({
+        resolver: zodResolver(schema),
+        defaultValues: { country: 'OM' },
+      });
+      return (
+        <form onSubmit={handleSubmit((data) => onSubmit(data))}>
+          <CountrySelect label="Country" {...register('country')} />
+          <span data-testid="watched-country">{watch('country')}</span>
+          <button type="submit">Submit</button>
+        </form>
+      );
+    }
+
+    render(
+      <LanguageProvider>
+        <TestForm />
+      </LanguageProvider>,
+    );
+    const select = screen.getByLabelText('Country') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'EG' } });
+    expect(screen.getByTestId('watched-country').textContent).toBe('EG');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ country: 'EG' }));
   });
 });
 

@@ -811,9 +811,10 @@ describe('Phase 2: auth & onboarding', () => {
       expect(completeRes.body.role).toBe('STUDENT');
 
       // OAuth callback error path (denied consent / missing state)
+      expect(auth.options.onAPIError?.errorURL).toMatch(/\/login$/);
       const callbackErr = await request(server).get('/api/auth/callback/google?error=access_denied');
-      expect(callbackErr.status).toBeGreaterThanOrEqual(300);
-      expect(callbackErr.status).toBeLessThan(500);
+      expect(callbackErr.status).toBe(302);
+      expect(callbackErr.headers.location).toMatch(/^https?:\/\/.+\/login\?error=state_not_found$/);
     });
   });
 });

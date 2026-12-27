@@ -310,7 +310,11 @@ formula-injection sanitization:
   environment variables, never committed. `ADMIN_MCP_API_KEY` (and optional `ADMIN_MCP_ACTOR_EMAIL`)
   is backend-only and must never be referenced or bundled in `frontend/`.
 - `FRONTEND_URL` controls CORS and trusted origins; `BETTER_AUTH_URL` must match
-  the public API origin.
+  the public origin that serves `/api/auth` to browsers (for example,
+  `https://emtyazapp.com` when the Cloudflare Worker proxies `/api/*`, not the
+  direct `api.emtyazapp.com` backend host). Otherwise host-only OAuth state and
+  session cookies set on the frontend origin are not sent to the OAuth callback.
+  `onAPIError.errorURL` redirects auth errors back to `<FRONTEND_URL>/login`.
 - `.env` files are local only. Production should inject secrets through the
   platform or a secret manager.
 

@@ -143,8 +143,13 @@ function buildAuthEmailHtml(opts: {
 </html>`;
 }
 
+const authErrorOrigin = (config.trustedOrigins[0] ?? config.publicBaseUrl).replace(/\/$/, '');
+
 export const auth = betterAuth({
   baseURL: config.env.BETTER_AUTH_URL,
+  onAPIError: {
+    errorURL: `${authErrorOrigin}/login`,
+  },
   database: drizzleAdapter(db, {
     provider: 'pg',
     schema: {
