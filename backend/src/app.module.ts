@@ -26,6 +26,7 @@ import { LiveSessionsModule } from './modules/live-sessions/live-sessions.module
 import { AdminMcpModule } from './modules/admin-mcp/admin-mcp.module';
 import { QuestionBankModule } from './modules/question-bank/question-bank.module';
 import { CertificatesModule } from './modules/certificates/certificates.module';
+import { ReviewsModule } from './modules/reviews/reviews.module';
 import { DatabaseLifecycle } from './db';
 import { ConfigModule } from './config/config.module';
 
@@ -57,6 +58,7 @@ import { ConfigModule } from './config/config.module';
     AdminMcpModule,
     QuestionBankModule,
     CertificatesModule,
+    ReviewsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },

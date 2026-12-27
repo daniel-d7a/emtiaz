@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
-import { ActionMenu, Button, ConfirmDialog, ErrorBox, InfoHint, Input, Progress, Select } from './ui';
+import { ActionMenu, Button, ConfirmDialog, Dialog, ErrorBox, InfoHint, Input, Progress, Select, Sheet } from './ui';
 import { OnboardingGuide } from './OnboardingGuide';
 import { LanguageProvider } from '../lib/i18n';
 
@@ -13,6 +13,8 @@ describe('UI primitives', () => {
     render(<Button disabled>Save</Button>);
     const btn = screen.getByRole('button', { name: 'Save' });
     expect(btn.hasAttribute('disabled')).toBe(true);
+    expect(btn.className).toContain('inline-flex');
+    expect(btn.className).toContain('whitespace-nowrap');
   });
 
   it('Input renders with visible label', () => {
@@ -139,6 +141,70 @@ describe('ActionMenu', () => {
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('closes when clicking outside', () => {
+    render(
+      <div>
+        <button type="button">Outside</button>
+        <ActionMenu
+          label="More actions"
+          items={[{ label: 'Edit', onClick: vi.fn() }]}
+        />
+      </div>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menu')).toBeTruthy();
+
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Outside' }));
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+});
+
+describe('Dialog and Sheet', () => {
+  it('Dialog closes on backdrop click but not on inner content click', () => {
+    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      this.open = false;
+      this.dispatchEvent(new Event('close'));
+    };
+    const onOpenChange = vi.fn();
+    render(
+      <Dialog open onOpenChange={onOpenChange} title="Test dialog">
+        <p>Inner content</p>
+      </Dialog>,
+    );
+
+    fireEvent.click(screen.getByText('Inner content'));
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('dialog'));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('Sheet closes on backdrop click but not on inner content click', () => {
+    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      this.open = false;
+      this.dispatchEvent(new Event('close'));
+    };
+    const onOpenChange = vi.fn();
+    render(
+      <Sheet open onOpenChange={onOpenChange} title="Test sheet" closeLabel="Close">
+        <p>Sheet content</p>
+      </Sheet>,
+    );
+
+    fireEvent.click(screen.getByText('Sheet content'));
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('dialog'));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });
 

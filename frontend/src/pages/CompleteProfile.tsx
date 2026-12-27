@@ -8,11 +8,14 @@ import { api, authApi } from '../lib/api';
 import { homeForRole, sessionQuery } from '../lib/session';
 import { localizeName, useLang } from '../lib/i18n';
 import { Button, Card, ErrorBox, Input, Select } from '../components/ui';
+import { CountrySelect } from '../components/CountrySelect';
+import { clearSignupAttribution, getSignupAttribution } from '../lib/attribution';
+import { COUNTRY_CODES, getCountryMeta, type Country } from '../lib/phone';
 import type { GradeItem } from '../../../shared/api';
 
 type CompleteProfileForm = {
   role: 'TEACHER' | 'STUDENT' | 'PARENT';
-  country: 'OM' | 'EG';
+  country: Country;
   phoneNumber: string;
   gradeId: string;
   courseFocus: 'ACADEMIC' | 'GENERAL';
@@ -28,7 +31,7 @@ export default function CompleteProfilePage() {
   const schema = z
     .object({
       role: z.enum(['STUDENT', 'TEACHER', 'PARENT']),
-      country: z.enum(['OM', 'EG']),
+      country: z.enum(COUNTRY_CODES),
       phoneNumber: z.string().trim().min(1, t('phoneInvalid')),
       gradeId: z.string(),
       courseFocus: z.enum(['ACADEMIC', 'GENERAL']),
@@ -96,8 +99,10 @@ export default function CompleteProfilePage() {
         ...(data.role === 'PARENT' && data.monitoringCode.trim()
           ? { monitoringCode: data.monitoringCode.trim() }
           : {}),
+        ...getSignupAttribution(),
       }),
     onSuccess: async (_res, data) => {
+      clearSignupAttribution();
       await qc.invalidateQueries({ queryKey: ['session'] });
       await navigate({ to: homeForRole(data.role) as any });
     },
@@ -125,18 +130,15 @@ export default function CompleteProfilePage() {
             <option value="PARENT">{t('parent')}</option>
           </Select>
 
-          <Select
+          <CountrySelect
             label={t('country')}
             {...register('country')}
             error={errors.country?.message}
-          >
-            <option value="OM">{t('oman')}</option>
-            <option value="EG">{t('egypt')}</option>
-          </Select>
+          />
 
           <Input
             label={t('phoneWhatsapp')}
-            placeholder={country === 'OM' ? '9XXXXXXX' : '01XXXXXXXXX'}
+            placeholder={getCountryMeta(country).phonePlaceholder}
             dir="ltr"
             {...register('phoneNumber')}
             error={errors.phoneNumber?.message}

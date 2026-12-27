@@ -42,7 +42,7 @@ export default function StudentLesson() {
 
   return (
     <ThemeSurface theme={curriculum.data?.teacher.theme}>
-      <Page title={data?.title ?? '…'}>
+      <Page wide title={data?.title ?? '…'}>
         <div className="mb-5">
           <Link
             to="/student/groups/$groupId"
@@ -54,7 +54,7 @@ export default function StudentLesson() {
         </div>
 
         {isLoading ? <Loading /> : error ? <ErrorBox error={error} /> : data ? (
-          <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <section aria-label={data.title} className="flex min-w-0 flex-col gap-5">
               <Card>
                 <div className="mb-3 flex flex-wrap items-center gap-2">

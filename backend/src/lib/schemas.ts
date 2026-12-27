@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { normalizeDays } from './days';
 import { normalizePhone, isValidPhoneForCountry } from './phone';
 import { ADMIN_PERMISSIONS } from './admin-permissions';
+import { COUNTRY_CODES } from '../../shared/countries';
+import { isSupportedIntroVideoUrl } from './video-url';
 
 @Injectable()
 export class ZodBodyPipe implements PipeTransform {
@@ -47,12 +49,20 @@ const TeacherThemeDto = z.object({
 });
 
 // ---------- onboarding ----------
-export const countrySchema = z.enum(['OM', 'EG']).default('OM');
+export const countrySchema = z.enum(COUNTRY_CODES).default('OM');
+
+const signupAttributionFields = {
+  signupSource: optText(100),
+  signupMedium: optText(100),
+  signupCampaign: optText(150),
+  signupLandingPage: optText(250),
+  signupReferrer: optText(300),
+};
 
 export const CheckAvailabilityDto = z.object({
   email: z.string().trim().optional(),
   phoneNumber: z.string().trim().optional(),
-  country: z.enum(['OM', 'EG']).optional(),
+  country: z.enum(COUNTRY_CODES).optional(),
 });
 
 export const TeacherSignupDto = z
@@ -66,6 +76,7 @@ export const TeacherSignupDto = z
     gradeIds: z.array(uuid).max(24).optional(),
     customGrades: z.array(safeText(80)).max(20).optional(),
     subject: optText(80),
+    ...signupAttributionFields,
   })
   .transform((dto) => ({
     ...dto,
@@ -100,6 +111,7 @@ export const StudentSignupDto = z
     country: countrySchema,
     email: z.email().optional(),
     gradeId: uuid.optional(),
+    ...signupAttributionFields,
   })
   .transform((dto) => ({
     ...dto,
@@ -118,7 +130,7 @@ export const ChangePasswordDto = z.object({
 export const CompleteProfileDto = z
   .object({
     role: z.enum(['TEACHER', 'STUDENT', 'PARENT']),
-    country: z.enum(['OM', 'EG']),
+    country: z.enum(COUNTRY_CODES),
     phoneNumber: z.string().trim().min(6).max(20),
     gradeId: uuid.optional(),
     courseFocus: z.enum(['ACADEMIC', 'GENERAL']).optional(),
@@ -126,6 +138,7 @@ export const CompleteProfileDto = z
     gradeIds: z.array(uuid).max(24).optional(),
     customGrades: z.array(safeText(80)).max(20).optional(),
     monitoringCode: z.string().trim().max(24).optional(),
+    ...signupAttributionFields,
   })
   .superRefine((dto, ctx) => {
     if (dto.role === 'STUDENT' && !dto.gradeId) {
@@ -146,7 +159,7 @@ export const CompleteProfileDto = z
 export const UpdateMeDto = z
   .object({
     name: safeText(120).optional(),
-    country: z.enum(['OM', 'EG']).optional(),
+    country: z.enum(COUNTRY_CODES).optional(),
     phoneNumber: z
       .string()
       .trim()
@@ -174,6 +187,15 @@ export const UpdateMeDto = z
       })
       .optional(),
     landingBio: optText(500),
+    landingVideoUrl: z
+      .string()
+      .trim()
+      .max(500)
+      .refine((v) => v === '' || isSupportedIntroVideoUrl(v), {
+        message: 'Video URL must be a valid HTTPS YouTube, Vimeo, Loom, or Bunny Stream link',
+      })
+      .nullable()
+      .optional(),
     landingBanner: z.string().trim().max(512).nullable().optional(),
     landingTheme: TeacherThemeDto.optional(),
     landingPublished: z.boolean().optional(),
@@ -348,6 +370,7 @@ export const QuizQuestionDto = z
     explanation: optText(1000).nullable(),
     points: z.number().int().positive().optional(),
     displayOrder: z.number().int().default(0),
+    bankItemId: uuid.nullable().optional(),
   })
   .transform((q) => ({
     ...q,
@@ -367,6 +390,7 @@ export const UpsertQuizDto = z.object({
   shuffleQuestions: z.boolean().optional(),
   shuffleOptions: z.boolean().optional(),
   maxAttempts: z.number().int().min(1).max(100).nullable().optional(),
+  saveToBank: z.boolean().optional(),
 });
 export const CreateQuizDto = UpsertQuizDto.extend({
   targetType: z.enum(['course', 'module', 'lesson']),
@@ -393,7 +417,8 @@ export const CreateQuestionBankItemDto = z
       .default([])
       .transform((tags) => [...new Set(tags)]),
     questionType: z.enum(['MCQ', 'TRUE_FALSE', 'WRITTEN']),
-    prompt: safeText(1000),
+    prompt: z.string().trim().max(1000).default(''),
+    imageKey: z.string().trim().max(512).nullable().optional(),
     options: z.array(z.string().trim().min(1).max(100)).min(2).max(4).nullable().optional(),
     correctAnswer: z.string().trim().min(1).max(200),
     explanation: optText(1000).nullable(),
@@ -402,11 +427,16 @@ export const CreateQuestionBankItemDto = z
   .transform((q) => ({
     ...q,
     subject: q.subject?.trim() ? q.subject.trim() : null,
+    imageKey: q.imageKey?.trim() ? q.imageKey.trim() : null,
     options: q.questionType === 'MCQ' ? (q.options ?? null) : null,
     correctAnswer:
       q.questionType === 'TRUE_FALSE' ? q.correctAnswer.toLowerCase() : q.correctAnswer,
     points: q.points ?? (q.questionType === 'WRITTEN' ? 10 : 1),
   }))
+  .refine(
+    (q) => q.prompt.length > 0 || !!q.imageKey,
+    { message: 'A question needs text or an image', path: ['prompt'] },
+  )
   .refine(
     (q) => q.questionType !== 'MCQ' || (q.options !== null && q.options.length >= 2),
     { message: 'MCQ questions need 2–4 options', path: ['options'] },
@@ -431,7 +461,8 @@ export const UpdateQuestionBankItemDto = z
       .transform((tags) => [...new Set(tags)])
       .optional(),
     questionType: z.enum(['MCQ', 'TRUE_FALSE', 'WRITTEN']).optional(),
-    prompt: safeText(1000).optional(),
+    prompt: z.string().trim().max(1000).optional(),
+    imageKey: z.string().trim().max(512).nullable().optional(),
     options: z.array(z.string().trim().min(1).max(100)).min(2).max(4).nullable().optional(),
     correctAnswer: z.string().trim().min(1).max(200).optional(),
     explanation: optText(1000).nullable(),
@@ -577,6 +608,11 @@ export const CourseImageUploadDto = z.object({
   fileSizeBytes: z.number().int().min(1).max(5 * 1024 * 1024),
 });
 export const QuizImageUploadDto = CourseImageUploadDto;
+export const QuestionBankImageUploadDto = z.object({
+  fileName: safeText(200),
+  mimeType: z.string().regex(/^image\//, 'must be an image'),
+  fileSizeBytes: z.number().int().min(1).max(5 * 1024 * 1024),
+});
 export const PresignedUploadDto = z
   .object({
     courseId: uuid,
@@ -647,6 +683,7 @@ export const ParentSignupDto = z
       .max(30)
       .optional()
       .or(z.literal('').transform(() => undefined)),
+    ...signupAttributionFields,
   })
   .transform((dto) => ({
     ...dto,
@@ -681,7 +718,7 @@ export const GradeCreateDto = z
     name: safeText(80).optional(),
     nameAr: safeText(80).optional(),
     nameEn: safeText(80).optional(),
-    country: z.enum(['OM', 'EG']).optional(),
+    country: z.enum(COUNTRY_CODES).optional(),
     displayOrder: z.number().int().min(0).optional(),
   })
   .refine((v) => Boolean(v.name || v.nameAr || v.nameEn), {
@@ -693,7 +730,7 @@ export const GradeUpdateDto = z
     name: safeText(80).optional(),
     nameAr: safeText(80).optional(),
     nameEn: safeText(80).optional(),
-    country: z.enum(['OM', 'EG']).optional(),
+    country: z.enum(COUNTRY_CODES).optional(),
     displayOrder: z.number().int().min(0).optional(),
   })
   .refine(
@@ -797,6 +834,7 @@ const hexColor = z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, 'must be a hex col
 export const NotificationSettingsDto = z
   .object({
     whatsappEnabled: z.boolean().optional(),
+    telegramEnabled: z.boolean().optional(),
     emailEnabled: z.boolean().optional(),
     inAppEnabled: z.boolean().optional(),
     adminEnabled: z.boolean().optional(),
@@ -830,6 +868,8 @@ export const AdminCreatePlanDto = z.object({
   yearlyMonthlyPriceOmr: z.number().int().min(0).default(0),
   monthlyPriceEgp: z.number().int().min(0).default(0),
   yearlyMonthlyPriceEgp: z.number().int().min(0).default(0),
+  monthlyPriceUsd: z.number().int().min(0).default(0),
+  yearlyMonthlyPriceUsd: z.number().int().min(0).default(0),
   maxStudents: z.number().int().positive().nullish(),
   maxStorageBytes: z.number().int().positive().nullish(),
   maxGroups: z.number().int().positive().nullish(),
@@ -850,6 +890,8 @@ export const AdminUpdatePlanDto = z
     yearlyMonthlyPriceOmr: z.number().int().min(0).optional(),
     monthlyPriceEgp: z.number().int().min(0).optional(),
     yearlyMonthlyPriceEgp: z.number().int().min(0).optional(),
+    monthlyPriceUsd: z.number().int().min(0).optional(),
+    yearlyMonthlyPriceUsd: z.number().int().min(0).optional(),
     maxStudents: z.number().int().positive().nullish(),
     maxStorageBytes: z.number().int().positive().nullish(),
     maxGroups: z.number().int().positive().nullish(),
@@ -883,7 +925,7 @@ export const AdminUpdatePromoCodeDto = z
 
 export const AdminAssignSubscriptionDto = z.object({
   planId: z.string().uuid(),
-  currency: z.enum(['OMR', 'EGP']),
+  currency: z.enum(['OMR', 'EGP', 'USD']),
   billingCycle: z.enum(['MONTHLY', 'YEARLY']),
   durationDays: z.number().int().positive().nullish(),
   pricePaid: z.number().int().min(0).nullish(),
@@ -1128,4 +1170,71 @@ export const RevokeCertificateDto = z
     revokedReason: z.string().trim().max(500).nullish(),
   })
   .default({});
+
+// ---------- teacher reviews ----------
+export const SubmitStudentReviewDto = z.object({
+  rating: z.number().int().min(1).max(5),
+  comment: safeText(1000),
+});
+
+export const CreateTeacherReviewDto = z.object({
+  authorName: safeText(120),
+  rating: z.number().int().min(1).max(5),
+  comment: safeText(1000),
+});
+
+export const ModerateTeacherReviewDto = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'HIDDEN']),
+});
+
+// ---------- landing analytics & changelog ----------
+export const LandingVisitDto = z.object({
+  path: safeText(250),
+  utmSource: optText(100),
+  utmMedium: optText(100),
+  utmCampaign: optText(150),
+  referrer: optText(300),
+});
+
+export const MarkChangelogSeenDto = z.object({
+  lastSeenChangelogId: safeText(64),
+});
+
+// ---------- notification dispatcher & telegram ----------
+export const NOTIFICATION_EVENT_TYPES = [
+  'NEW_LECTURE',
+  'NEW_HOMEWORK',
+  'LIVE_SESSION_SCHEDULED',
+  'ABSENT_ALERT',
+  'HOMEWORK_GRADED',
+  'CERTIFICATE_ISSUED',
+  'PARENT_WEEKLY_REPORT',
+] as const;
+
+export const NOTIFICATION_CHANNELS = [
+  'IN_APP',
+  'TELEGRAM_DM',
+  'TELEGRAM_CHANNEL',
+  'WHATSAPP',
+] as const;
+
+export const UpdateTeacherNotificationRulesDto = z.object({
+  rules: z
+    .array(
+      z.object({
+        eventType: z.enum(NOTIFICATION_EVENT_TYPES),
+        channel: z.enum(NOTIFICATION_CHANNELS),
+        enabled: z.boolean(),
+      }),
+    )
+    .min(1)
+    .max(50),
+});
+
+export const CreateTelegramChannelLinkDto = z
+  .object({
+    groupId: uuid.nullish(),
+  })
+  .default({});
+
 

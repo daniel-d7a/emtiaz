@@ -84,28 +84,66 @@ describe('PublicCertificatePage', () => {
     mockRouteCode = 'EMT-ABCD-1234';
   });
 
-  it('renders valid state with green badge, immutable snapshot, QR code, and print action', async () => {
+  it('renders valid state with logo, patterned layout, teacher attribution, compact QR, date-only, no group name, and no valid pill', async () => {
     vi.spyOn(apiModule.certificatesApi, 'verifyPublic').mockResolvedValue(validPublicCert);
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
 
     renderWithProviders(<PublicCertificatePage />);
 
     expect(await screen.findByText('أحمد الحارثي')).toBeTruthy();
-    expect(screen.getByText('أ. سالم السعيدي')).toBeTruthy();
+    // Teacher name appears in both the main area and the lower attribution footer
+    expect(screen.getAllByText('أ. سالم السعيدي').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('الفيزياء المتقدمة — الصف 12')).toBeTruthy();
-    expect(screen.getByText('مجموعة التميز المسائية')).toBeTruthy();
+    // Group name and student prefix label are removed
+    expect(screen.queryByText('مجموعة التميز المسائية')).toBeNull();
+    expect(screen.queryByText(/الطالب\s*\/\s*الطالبة/)).toBeNull();
+    // Valid pill is removed everywhere
+    expect(screen.queryByText('صالحة وموثّقة')).toBeNull();
+    // Grade summary is shown when non-empty
+    expect(screen.getByTestId('certificate-score-summary')).toBeTruthy();
     expect(screen.getByText('96% — ممتاز')).toBeTruthy();
+    // Emtyaz brand logo is rendered
+    const logo = screen.getByTestId('certificate-brand-logo');
+    expect(logo.getAttribute('src')).toBe('/web-app-manifest-512x512.png');
+    // Date is rendered date-only (no time)
+    const sheet = screen.getByRole('article');
+    expect(sheet.textContent).toContain('2026');
+    expect(sheet.textContent).not.toMatch(/\d{1,2}:\d{2}/);
     expect(screen.getAllByText('EMT-ABCD-1234').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('صالحة وموثّقة').length).toBeGreaterThanOrEqual(1);
 
     await waitFor(() => {
       const qrImg = screen.getByAltText(/EMT-ABCD-1234/);
       expect(qrImg.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+      expect(Number(qrImg.getAttribute('width'))).toBeLessThanOrEqual(72);
     });
 
     fireEvent.click(screen.getByTestId('public-certificate-print-btn'));
     expect(printSpy).toHaveBeenCalledTimes(1);
     printSpy.mockRestore();
+  });
+
+  it('renders completion-only certificate with no grade box when scoreSummary is null or blank', async () => {
+    vi.spyOn(apiModule.certificatesApi, 'verifyPublic').mockResolvedValue({
+      ...validPublicCert,
+      scoreSummary: null,
+    });
+
+    const { unmount } = renderWithProviders(<PublicCertificatePage />);
+
+    expect(await screen.findByText('أحمد الحارثي')).toBeTruthy();
+    expect(screen.queryByTestId('certificate-score-summary')).toBeNull();
+    expect(screen.queryByText(/التقدير \/ النتيجة/)).toBeNull();
+    expect(screen.queryByText('صالحة وموثّقة')).toBeNull();
+    unmount();
+
+    vi.spyOn(apiModule.certificatesApi, 'verifyPublic').mockResolvedValue({
+      ...validPublicCert,
+      scoreSummary: '   ',
+    });
+
+    renderWithProviders(<PublicCertificatePage />);
+    expect(await screen.findByText('أحمد الحارثي')).toBeTruthy();
+    expect(screen.queryByTestId('certificate-score-summary')).toBeNull();
   });
 
   it('renders revoked state with red badge and revocation reason', async () => {
@@ -218,6 +256,7 @@ describe('TeacherCertificatesTab', () => {
 
     expect(await screen.findByText('EMT-1111-2222')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'خالد البلوشي' })).toBeTruthy();
+    expect(screen.queryByText('صالحة وموثّقة')).toBeNull();
 
     // Open Issue Certificates dialog and bulk-issue to students at 20% and 50% progress
     fireEvent.click(screen.getByTestId('open-issue-certificates-btn'));
@@ -293,10 +332,13 @@ describe('StudentCertificatesPage', () => {
 
     expect(await screen.findByText('الكيمياء العضوية')).toBeTruthy();
     expect(screen.getByText('EMT-STUD-5678')).toBeTruthy();
+    expect(screen.queryByText('صالحة وموثّقة')).toBeNull();
 
     fireEvent.click(screen.getByTestId('print-certificate-cert-s1'));
 
     expect(await screen.findByText('فاطمة المعمرية')).toBeTruthy();
+    expect(screen.queryByText('صالحة وموثّقة')).toBeNull();
+    expect(screen.getByTestId('certificate-brand-logo')).toBeTruthy();
     await waitFor(() => {
       const qrImg = screen.getByAltText(/EMT-STUD-5678/);
       expect(qrImg.getAttribute('src')).toMatch(/^data:image\/png;base64,/);

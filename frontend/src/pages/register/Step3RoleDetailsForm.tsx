@@ -1,4 +1,5 @@
 import { localizeName, useLang } from '../../lib/i18n';
+import { getCountryMeta } from '../../lib/phone';
 import { Button, ErrorBox, Input, Select } from '../../components/ui';
 import type { CategoryItem, Country, CourseType, GradeItem } from '../../lib/api';
 import { LegalTermsNotice } from './LegalTermsNotice';
@@ -122,7 +123,7 @@ export function Step3RoleDetailsForm({
             <>
               <div>
                 <span className="mb-1.5 block text-sm font-medium text-ink">
-                  {t('selectYourGrades')} ({country === 'EG' ? t('egypt') : t('oman')})
+                  {t('selectYourGrades')} ({lang === 'ar' ? getCountryMeta(country).nameAr : getCountryMeta(country).nameEn})
                 </span>
                 <div className="grid max-h-48 grid-cols-2 gap-1.5 overflow-y-auto rounded-xl border border-line bg-background p-2">
                   {grades.map((g) => {
@@ -220,7 +221,7 @@ export function Step3RoleDetailsForm({
           label={t('parentChildPhoneOrCodeOptional')}
           value={studentPhoneOrCode}
           onChange={(e) => onStudentPhoneOrCodeChange(e.target.value)}
-          placeholder={country === 'EG' ? '010XXXXXXXX / ABCD2345' : '94XXXXXX / ABCD2345'}
+          placeholder={`${getCountryMeta(country).phonePlaceholder} / ABCD2345`}
           dir="ltr"
         />
       )}

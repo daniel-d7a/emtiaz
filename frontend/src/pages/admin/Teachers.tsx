@@ -1,15 +1,15 @@
 import { useState } from 'react';
-import { useSearch } from '@tanstack/react-router';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { api } from '../../lib/api';
+import { adminApi, api } from '../../lib/api';
 import { localizeName, useLang } from '../../lib/i18n';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { Button, ConfirmDialog, FilterLayout, Input, Page, Select } from '../../components/ui';
 import { ResetPasswordModal, type ResetTargetUser } from '../../components/ResetPasswordModal';
 import type { TaxonomyItem } from '../../../../shared/api';
-import { useAdminPermissions } from '../../lib/session';
+import { sessionQuery, useAdminPermissions } from '../../lib/session';
 import { CreateTeacherDialog, EditTeacherDialog } from './teachers/TeacherDialogs';
 import { TeacherEntitlementsDrawer } from './teachers/TeacherEntitlementsDrawer';
 import { TeachersTable } from './teachers/TeachersTable';
@@ -18,6 +18,7 @@ import type { TeacherRow } from './teachers/types';
 export default function AdminTeachers() {
   const { t, lang } = useLang();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const canManageUsers = useAdminPermissions()('users');
   const { name: linkedName } = useSearch({ from: '/admin/teachers' });
   const [name, setName] = useState(linkedName ?? '');
@@ -32,6 +33,7 @@ export default function AdminTeachers() {
   const [deleteTarget, setDeleteTarget] = useState<TeacherRow | null>(null);
   const [entitlementsTeacher, setEntitlementsTeacher] = useState<TeacherRow | null>(null);
   const [resetPasswordTarget, setResetPasswordTarget] = useState<ResetTargetUser | null>(null);
+  const [impersonateTarget, setImpersonateTarget] = useState<TeacherRow | null>(null);
 
   const teachers = useQuery({
     queryKey: ['admin-teachers', debouncedName, debouncedPhone, subjectId, showDeleted, limit],
@@ -86,6 +88,15 @@ export default function AdminTeachers() {
       invalidate();
     },
   });
+  const impersonateTeacher = useMutation({
+    mutationFn: (id: string) => adminApi.impersonateTeacher(id),
+    onSuccess: async () => {
+      setImpersonateTarget(null);
+      qc.clear();
+      await qc.fetchQuery(sessionQuery);
+      void navigate({ to: '/teacher/dashboard' });
+    },
+  });
 
   const hasFilters = !!(name.trim() || phone.trim() || subjectId || showDeleted);
   const clearFilters = () => {
@@ -138,7 +149,7 @@ export default function AdminTeachers() {
           data={teachers.data ?? []}
           isLoading={teachers.isLoading}
           error={teachers.error}
-          actionError={setStatus.error ?? restoreUser.error ?? deleteUser.error}
+          actionError={setStatus.error ?? restoreUser.error ?? deleteUser.error ?? impersonateTeacher.error}
           canManageUsers={canManageUsers}
           limit={limit}
           onLoadMore={() => setLimit((l) => l + 20)}
@@ -153,6 +164,7 @@ export default function AdminTeachers() {
           onRestore={(id) => restoreUser.mutate(id)}
           onDelete={setDeleteTarget}
           onResetPassword={setResetPasswordTarget}
+          onImpersonate={setImpersonateTarget}
         />
       </FilterLayout>
 
@@ -180,6 +192,16 @@ export default function AdminTeachers() {
         cancelLabel={t('cancel')}
         destructive
         onConfirm={() => deleteTarget && deleteUser.mutate(deleteTarget.id)}
+      />
+      <ConfirmDialog
+        open={Boolean(impersonateTarget)}
+        onOpenChange={(next) => !next && setImpersonateTarget(null)}
+        title={`${t('impersonateTeacherTitle')} — ${impersonateTarget?.name ?? ''}`}
+        description={t('impersonateTeacherDescription').replace('{name}', impersonateTarget?.name ?? '')}
+        confirmLabel={t('impersonateTeacherConfirm')}
+        cancelLabel={t('cancel')}
+        confirmDisabled={impersonateTeacher.isPending}
+        onConfirm={() => impersonateTarget && impersonateTeacher.mutate(impersonateTarget.id)}
       />
       {entitlementsTeacher && (
         <TeacherEntitlementsDrawer

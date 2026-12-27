@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { Roles } from '../../auth/roles.decorator';
@@ -45,6 +45,25 @@ export class TeacherGroupsController {
   @Roles('TEACHER')
   entryCodes(@Req() req: Request, @Param('groupId') groupId: string) {
     return this.groups.entryCodes(req.user!, groupId);
+  }
+
+  @Get('api/teacher/groups/:groupId/entry-codes/:codeId/usages')
+  @Roles('TEACHER')
+  entryCodeUsages(
+    @Req() req: Request,
+    @Param('groupId') groupId: string,
+    @Param('codeId', ParseUUIDPipe) codeId: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('q') q?: string,
+  ) {
+    const parsedPage = Math.max(1, parseInt(page ?? '1', 10) || 1);
+    const parsedLimit = Math.min(100, Math.max(1, parseInt(limit ?? '20', 10) || 20));
+    return this.groups.entryCodeUsages(req.user!, groupId, codeId, {
+      page: parsedPage,
+      limit: parsedLimit,
+      q,
+    });
   }
 
   @Post('api/teacher/groups/:groupId/entry-codes')

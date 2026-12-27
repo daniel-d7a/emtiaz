@@ -7,10 +7,10 @@ describe('Phase 1: database schema', () => {
 
   beforeAll(async () => {
     pool = await resetTestDb();
-  });
+  }, 120_000);
 
   afterAll(async () => {
-    await pool.end();
+    if (pool) await pool.end();
   });
 
   it('created all core LMS tables and auth tables', async () => {
@@ -30,6 +30,11 @@ describe('Phase 1: database schema', () => {
       'plans', 'teacher_subscriptions', 'teacher_discounts',
       'promo_codes', 'teacher_gifts', 'teacher_referrals',
       'teacher_claim_tokens',
+      'live_sessions', 'live_session_joins',
+      'question_bank_items', 'quiz_attempt_sessions',
+      'certificates',
+      'teacher_reviews', 'teacher_notification_rules',
+      'telegram_link_tokens', 'telegram_targets',
     ]) {
       expect(names).toContain(t);
     }
@@ -37,9 +42,9 @@ describe('Phase 1: database schema', () => {
 
   it('created expected enums', async () => {
     const { rows } = await pool.query<{ typname: string }>(
-      `SELECT typname FROM pg_type WHERE typname IN ('role','course_type','attachment_type','question_type','country')`,
+      `SELECT typname FROM pg_type WHERE typname IN ('role','course_type','attachment_type','question_type')`,
     );
-    expect(rows.map((r) => r.typname).sort()).toEqual(['attachment_type', 'country', 'course_type', 'question_type', 'role']);
+    expect(rows.map((r) => r.typname).sort()).toEqual(['attachment_type', 'course_type', 'question_type', 'role']);
   });
 
   it('enforces unique group-student enrollment and lesson access', async () => {

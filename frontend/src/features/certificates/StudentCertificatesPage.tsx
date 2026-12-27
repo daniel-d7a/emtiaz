@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Award, Copy, ExternalLink, Printer } from 'lucide-react';
 import { certificatesApi, type CertificateDto } from '../../lib/api';
-import { formatDateTime, useLang } from '../../lib/i18n';
+import { useLang } from '../../lib/i18n';
 import {
   Badge,
   Button,
@@ -17,6 +17,7 @@ import {
 import {
   CertificateStatusBadge,
   copyCertificateVerifyLink,
+  formatCertificateDate,
   PrintableCertificate,
 } from './PrintableCertificate';
 
@@ -51,10 +52,12 @@ export function StudentCertificatesPage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="mb-2 flex flex-wrap items-center gap-2">
-                    <CertificateStatusBadge status={cert.status} />
-                    {cert.scoreSummary && (
+                    {cert.status === 'revoked' && (
+                      <CertificateStatusBadge status={cert.status} />
+                    )}
+                    {cert.scoreSummary?.trim() && (
                       <Badge tone="primary" className="tabular-nums">
-                        {cert.scoreSummary}
+                        {cert.scoreSummary.trim()}
                       </Badge>
                     )}
                     <span
@@ -70,7 +73,7 @@ export function StudentCertificatesPage() {
                     <span className="font-semibold text-ink">{cert.teacherName}</span>
                   </p>
                   <p className="mt-1 text-xs text-ink-soft">
-                    {t('certificateIssuedAt')}: {formatDateTime(cert.issuedAt, lang)}
+                    {t('certificateIssuedAt')}: {formatCertificateDate(cert.issuedAt, lang)}
                   </p>
                 </div>
               </div>
@@ -126,7 +129,7 @@ export function StudentCertificatesPage() {
           if (!open) setPrintingCert(null);
         }}
         title={t('certificatePrintSavePdf')}
-        className="max-w-3xl print:m-0 print:w-full print:max-w-none print:border-0 print:p-0"
+        className="max-w-4xl print:m-0 print:w-full print:max-w-none print:border-0 print:p-0"
       >
         {printingCert && (
           <div className="flex flex-col gap-4">

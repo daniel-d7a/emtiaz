@@ -1,0 +1,168 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "1914242e-d1f7-4227-9e9d-1e3f8d021d11",
+  "prevIds": [
+    "99e43dd6-658f-422e-b3b3-a8d1d81ecae4"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "session",
+        "impersonated_by"
+      ],
+      "writes": [
+        "s|col|public.session.impersonated_by",
+        "n|col|public.session.impersonated_by",
+        "e|col|public.session.impersonated_by"
+      ],
+      "reads": [
+        "n|tbl|public.session",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "session",
+        "impersonator_session_id"
+      ],
+      "writes": [
+        "s|col|public.session.impersonator_session_id",
+        "n|col|public.session.impersonator_session_id",
+        "e|col|public.session.impersonator_session_id"
+      ],
+      "reads": [
+        "n|tbl|public.session",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "session",
+        "session_impersonated_by_idx"
+      ],
+      "writes": [
+        "s|idx|public.session_impersonated_by_idx",
+        "n|idx|public.session_impersonated_by_idx",
+        "e|idx|public.session_impersonated_by_idx",
+        "n|rel|public.session_impersonated_by_idx"
+      ],
+      "reads": [
+        "n|tbl|public.session",
+        "n|sch|public",
+        "n|col|public.session.impersonated_by"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "session"
+      ],
+      "writes": [
+        "s|fk|public.session.session_impersonated_by_user_id_fkey",
+        "n|fk|public.session.session_impersonated_by_user_id_fkey",
+        "e|fk|public.session.session_impersonated_by_user_id_fkey",
+        "n|con|public.session.session_impersonated_by_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.session",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.session.impersonated_by",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "session",
+        "name": "impersonated_by",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "session",
+        "name": "impersonator_session_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "session",
+        "name": "session_impersonated_by_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "impersonated_by",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "session",
+        "name": "session_impersonated_by_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "impersonated_by"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    }
+  ]
+}

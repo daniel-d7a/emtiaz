@@ -62,9 +62,10 @@ describe('parent role', () => {
     expect(students.status).toBe(200);
     expect(students.body).toHaveLength(1);
     expect(students.body[0].name).toBe(STUDENT1.name);
-    expect(students.body[0].groups[0].group.id).toBe(world.group1);
-    expect(students.body[0].groups[0].attendance).toEqual({ present: 1, total: 2, percent: 50 });
-    expect(students.body[0].groups[0].averageGrade).toBe(0);
+    const g1 = students.body[0].groups.find((g: any) => g.group.id === world.group1);
+    expect(g1).toBeTruthy();
+    expect(g1.attendance).toEqual({ present: 1, total: 2, percent: 50 });
+    expect(g1.averageGrade).toBe(0);
     expect(students.body[0].reports[0].message).toBe('Monthly report');
 
     const grades = await parent.get(
@@ -145,21 +146,23 @@ describe('parent role', () => {
     await testPool.query(`DELETE FROM lesson_attendance WHERE student_id = $1`, [world.s1.id]);
 
     let students = await parent.get('/api/parent/students');
-    expect(students.body[0].groups[0].attendance).toEqual({ present: 0, total: 0, percent: 0 });
+    const getG1 = (body: any[]) =>
+      body[0].groups.find((g: any) => g.group.id === world.group1);
+    expect(getG1(students.body).attendance).toEqual({ present: 0, total: 0, percent: 0 });
 
     await testPool.query(
       `INSERT INTO lesson_attendance (lesson_id, student_id, is_present) VALUES ($1,$2,true)`,
       [world.lesson1, world.s1.id],
     );
     students = await parent.get('/api/parent/students');
-    expect(students.body[0].groups[0].attendance).toEqual({ present: 1, total: 1, percent: 100 });
+    expect(getG1(students.body).attendance).toEqual({ present: 1, total: 1, percent: 100 });
 
     await testPool.query(
       `INSERT INTO lesson_attendance (lesson_id, student_id, is_present) VALUES ($1,$2,false)`,
       [world.lesson2, world.s1.id],
     );
     students = await parent.get('/api/parent/students');
-    expect(students.body[0].groups[0].attendance).toEqual({ present: 1, total: 2, percent: 50 });
+    expect(getG1(students.body).attendance).toEqual({ present: 1, total: 2, percent: 50 });
 
     await testPool.query(
       `INSERT INTO group_lesson_access (group_id, lesson_id, is_hidden)
@@ -168,7 +171,7 @@ describe('parent role', () => {
       [world.group1, world.lesson2],
     );
     students = await parent.get('/api/parent/students');
-    expect(students.body[0].groups[0].attendance).toEqual({ present: 1, total: 1, percent: 100 });
+    expect(getG1(students.body).attendance).toEqual({ present: 1, total: 1, percent: 100 });
 
     await testPool.query(
       `UPDATE group_lesson_access SET is_hidden = false WHERE group_id = $1 AND lesson_id = $2`,
@@ -248,5 +251,115 @@ describe('parent role', () => {
 
     // Clean up
     await testPool.query(`DELETE FROM homework WHERE id = $1`, [hwId]);
+  });
+
+  it('returns child avatar fields and groups sorted by joinedAt descending', async () => {
+    const parent = (await login(server, PARENT.email, PARENT.password)).session;
+    const s1User = await getUserByEmail(STUDENT1.email);
+    await parent.post('/api/parent/link').send({ monitoringCode: s1User.monitoringCode });
+
+    const originalImage = (
+      await testPool.query(`SELECT image FROM "user" WHERE id = $1`, [world.s1.id])
+    ).rows[0].image;
+    const testAvatarUrl = 'https://example.com/s1-avatar.png';
+    await testPool.query(`UPDATE "user" SET image = $1 WHERE id = $2`, [testAvatarUrl, world.s1.id]);
+
+    try {
+      const res = await parent.get('/api/parent/students');
+      expect(res.status).toBe(200);
+      const child = res.body.find((c: any) => c.id === world.s1.id);
+      expect(child).toBeTruthy();
+      expect(child.image).toBe(testAvatarUrl);
+      expect(child.avatarUrl).toBe(testAvatarUrl);
+      for (let i = 1; i < child.groups.length; i++) {
+        expect(new Date(child.groups[i - 1].joinedAt).getTime()).toBeGreaterThanOrEqual(
+          new Date(child.groups[i].joinedAt).getTime(),
+        );
+      }
+    } finally {
+      await testPool.query(`UPDATE "user" SET image = $1 WHERE id = $2`, [originalImage, world.s1.id]);
+    }
+  });
+
+  it('returns weekly and monthly period reports scoped to linked children and date window', async () => {
+    const parent = (await login(server, PARENT.email, PARENT.password)).session;
+    const s1User = await getUserByEmail(STUDENT1.email);
+    await parent.post('/api/parent/link').send({ monitoringCode: s1User.monitoringCode });
+
+    // Unlinked student rejected
+    const forbidden = await parent.get(
+      `/api/parent/students/${world.s2.id}/report?period=week&date=2026-12-23`,
+    );
+    expect(forbidden.status).toBe(403);
+
+    // Invalid query params rejected
+    expect(
+      (await parent.get(`/api/parent/students/${world.s1.id}/report?period=year`)).status,
+    ).toBe(400);
+    expect(
+      (await parent.get(`/api/parent/students/${world.s1.id}/report?date=2026-02-30`)).status,
+    ).toBe(400);
+
+    // Seed dated rows inside week 2026-12-20..2026-12-26 (Sun..Sat) and outside it (2026-12-10)
+    await testPool.query(`DELETE FROM lesson_attendance WHERE student_id = $1`, [world.s1.id]);
+    await testPool.query(
+      `INSERT INTO lesson_attendance (lesson_id, student_id, is_present, marked_at)
+       VALUES ($1, $2, true, '2026-12-21T10:00:00Z'), ($3, $2, false, '2026-12-10T10:00:00Z')`,
+      [world.lesson1, world.s1.id, world.lesson2],
+    );
+
+    const { rows: [hw] } = await testPool.query(
+      `INSERT INTO homework (lesson_id, title, max_score) VALUES ($1, 'Report HW', 10) RETURNING id`,
+      [world.lesson1],
+    );
+    await testPool.query(
+      `INSERT INTO homework_submissions (homework_id, group_id, student_id, status, score, is_late, teacher_feedback, submitted_at)
+       VALUES ($1, $2, $3, 'GRADED', 8, true, 'Good effort', '2026-12-22T15:00:00Z')`,
+      [hw.id, world.group1, world.s1.id],
+    );
+
+    const { rows: [inWeekAttempt] } = await testPool.query(
+      `INSERT INTO quiz_attempts (quiz_id, student_id, group_id, score, max_score, answers_json, pending, submitted_at)
+       VALUES ($1, $2, $3, 4, 5, '{}'::jsonb, false, '2026-12-23T12:00:00Z')
+       RETURNING id`,
+      [world.quiz, world.s1.id, world.group1],
+    );
+
+    try {
+      const weekRes = await parent.get(
+        `/api/parent/students/${world.s1.id}/report?period=week&date=2026-12-23`,
+      );
+      expect(weekRes.status).toBe(200);
+      expect(weekRes.body).toMatchObject({
+        studentId: world.s1.id,
+        period: 'week',
+        startDate: '2026-12-20',
+        endDate: '2026-12-26',
+        attendance: { present: 1, absent: 0, total: 1, percent: 100 },
+        grades: { averagePercent: 80, quizCount: 1 },
+        homework: { submitted: 1, graded: 1, late: 1, pending: 0 },
+      });
+      expect(weekRes.body.attendance.items).toHaveLength(1);
+      expect(weekRes.body.grades.items).toHaveLength(1);
+      expect(weekRes.body.homework.items).toHaveLength(1);
+
+      const monthRes = await parent.get(
+        `/api/parent/students/${world.s1.id}/report?period=month&date=2026-12-23`,
+      );
+      expect(monthRes.status).toBe(200);
+      expect(monthRes.body).toMatchObject({
+        studentId: world.s1.id,
+        period: 'month',
+        startDate: '2026-12-01',
+        endDate: '2026-12-31',
+        attendance: { present: 1, absent: 1, total: 2, percent: 50 },
+        grades: { averagePercent: 80, quizCount: 1 },
+        homework: { submitted: 1, graded: 1, late: 1, pending: 0 },
+      });
+    } finally {
+      await testPool.query(`DELETE FROM quiz_attempts WHERE id = $1`, [inWeekAttempt.id]);
+      await testPool.query(`DELETE FROM homework WHERE id = $1`, [hw.id]);
+      await testPool.query(`DELETE FROM lesson_attendance WHERE student_id = $1`, [world.s1.id]);
+    }
   });
 });

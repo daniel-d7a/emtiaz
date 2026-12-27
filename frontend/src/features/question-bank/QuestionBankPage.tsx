@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookMarked, Pencil, Plus, Search, Tag, Trash2, X } from 'lucide-react';
+import { BookMarked, ImagePlus, Pencil, Plus, Search, Tag, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   onboardingApi,
@@ -263,6 +263,14 @@ export default function QuestionBankPage() {
 
                 <p className="text-base font-semibold text-ink">{item.prompt}</p>
 
+                {item.imageUrl && (
+                  <img
+                    src={item.imageUrl}
+                    alt=""
+                    className="max-h-48 w-fit max-w-full rounded-xl border border-line bg-background object-contain"
+                  />
+                )}
+
                 {item.questionType === 'MCQ' && item.options && (
                   <ul className="grid gap-1.5 sm:grid-cols-2">
                     {item.options.map((opt, idx) => {
@@ -376,7 +384,16 @@ function QuestionBankItemDialog({
   const [tagsText, setTagsText] = useState('');
   const [points, setPoints] = useState(1);
   const [explanation, setExplanation] = useState('');
+  const [imageKey, setImageKey] = useState<string | null>(null);
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [imageUploading, setImageUploading] = useState(false);
   const [validationError, setValidationError] = useState<Error | null>(null);
+
+  const revokeIfBlob = (url: string | null) => {
+    if (url && url.startsWith('blob:') && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(url);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -400,6 +417,8 @@ function QuestionBankItemDialog({
       setTagsText(editing.tags.join(', '));
       setPoints(editing.points);
       setExplanation(editing.explanation ?? '');
+      setImageKey(editing.imageKey ?? null);
+      setImageUrl(editing.imageUrl ?? null);
     } else {
       setQuestionType('MCQ');
       setPrompt('');
@@ -413,9 +432,54 @@ function QuestionBankItemDialog({
       setTagsText('');
       setPoints(1);
       setExplanation('');
+      setImageKey(null);
+      setImageUrl(null);
     }
+    setImageUploading(false);
     setValidationError(null);
   }, [open, editing]);
+
+  const handleUploadImage = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setValidationError(new Error(t('requiredField')));
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setValidationError(new Error(t('imageTooLarge')));
+      return;
+    }
+    setImageUploading(true);
+    setValidationError(null);
+    try {
+      const up = await questionBankApi.presignImage({
+        fileName: file.name,
+        mimeType: file.type,
+        fileSizeBytes: file.size,
+      });
+      const put = await fetch(up.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': file.type },
+        body: file,
+      });
+      if (!put.ok) throw new Error(`Upload failed: ${put.status}`);
+      revokeIfBlob(imageUrl);
+      const preview =
+        typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : null;
+      setImageKey(up.objectKey);
+      setImageUrl(preview);
+    } catch (err) {
+      setValidationError(err as Error);
+      toast.error((err as Error).message || t('errorOccurred'));
+    } finally {
+      setImageUploading(false);
+    }
+  };
+
+  const handleRemoveImage = () => {
+    revokeIfBlob(imageUrl);
+    setImageKey(null);
+    setImageUrl(null);
+  };
 
   const mutation = useMutation({
     mutationFn: (dto: CreateQuestionBankItemDto) =>
@@ -433,8 +497,8 @@ function QuestionBankItemDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prompt.trim()) {
-      setValidationError(new Error(t('quizValidation')));
+    if (!prompt.trim() && !imageKey) {
+      setValidationError(new Error(t('questionMissingPrompt')));
       return;
     }
 
@@ -468,6 +532,7 @@ function QuestionBankItemDialog({
     mutation.mutate({
       questionType,
       prompt: prompt.trim(),
+      imageKey,
       options: cleanedOptions,
       correctAnswer,
       difficulty,
@@ -525,6 +590,48 @@ function QuestionBankItemDialog({
             placeholder={t('questionPrompt')}
           />
         </label>
+
+        <div className="flex flex-col gap-2">
+          <span className="text-sm font-semibold text-ink-soft">{t('questionImage')}</span>
+          {(imageUrl || imageKey) && (
+            <div className="flex flex-wrap items-start gap-3">
+              {imageUrl && (
+                <img
+                  src={imageUrl}
+                  alt=""
+                  className="max-h-40 min-w-0 max-w-full rounded-xl border border-line bg-background object-contain"
+                />
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                className="!min-h-9 !px-3 text-sm text-danger"
+                onClick={handleRemoveImage}
+              >
+                <X className="inline" size={14} /> {t('removeImage')}
+              </Button>
+            </div>
+          )}
+          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line bg-background px-3 py-2 text-sm font-semibold text-ink-soft hover:border-primary">
+            <ImagePlus size={16} className="shrink-0" />
+            <span className="min-w-0 truncate">
+              {imageUploading ? '…' : t('uploadImage')}
+            </span>
+            <input
+              type="file"
+              accept="image/*"
+              data-testid="question-bank-image-input"
+              className="hidden"
+              disabled={imageUploading}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleUploadImage(file);
+                e.target.value = '';
+              }}
+            />
+          </label>
+          <p className="text-xs text-ink-soft">{t('imageHint')}</p>
+        </div>
 
         {questionType === 'MCQ' && (
           <div className="flex flex-col gap-2">
@@ -672,7 +779,7 @@ function QuestionBankItemDialog({
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t('cancel')}
           </Button>
-          <Button type="submit" disabled={mutation.isPending}>
+          <Button type="submit" disabled={mutation.isPending || imageUploading}>
             {mutation.isPending ? '…' : t('save')}
           </Button>
         </div>

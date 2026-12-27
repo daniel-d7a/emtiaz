@@ -32,6 +32,8 @@ Forms use `react-hook-form` + zod. Directories and the gradebook use `@tanstack/
 - **One accent.** Terracotta (`secondary`) marks the single attention point; ordinary headings use ink/teal.
 - **Type.** 16px body, 18px titles, weights 400/600–700 only, tabular numerals for grades and counts.
 - **Every mutation** gets a success/error toast and a pending/disabled state. Destructive actions use a focus-trapped `ConfirmDialog` (Escape, scroll lock, focus return).
+- **Dismiss-on-outside-click.** Every modal, dialog, drawer/sheet, and floating window/popover (such as notifications, action menus, and dropdowns) MUST close when clicking outside of it as well as on `Escape`.
+- **Pill restraint.** Reserve full-radius pills strictly for essential status or high-signal metadata (at most 1–2 per card/header). Never add decorative, redundant, or action-echoing pills (like "بدء الاختبار", "صالحة وموثّقة", "شهادة منقولة").
 - **Icon-only controls** get `aria-label` plus an Arabic/English tooltip.
 - **Role pages are separate.** Never one page with role-conditional sections. Build one `AppShell` with per-role sidebars and a mobile bottom nav.
 - **i18n.** Add both `ar` and `en` to `frontend/src/lib/i18n.tsx`; never hardcode copy. Mirror layout, chevrons, table order, and dialogs for RTL. Phone/code inputs set `dir="ltr"` on the value only. Taxonomy names use `localizeName`; dates use `formatDateTime` with the active lang, never a forced `dir="ltr"`.

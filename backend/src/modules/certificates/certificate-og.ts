@@ -29,22 +29,18 @@ export function renderCertificateOgPng(cert: PublicCertificateDto): Buffer {
   const isRevoked = cert.status === 'revoked';
   const studentName = escapeXml(sanitizeText(cert.studentName, 44));
   const courseTitle = escapeXml(sanitizeText(cert.courseTitle, 56));
-  const groupName = escapeXml(sanitizeText(cert.groupName, 36));
   const teacherName = escapeXml(sanitizeText(cert.teacherName, 36));
   const verificationCode = escapeXml(sanitizeText(cert.verificationCode, 32));
   const issuedDate = escapeXml(formatIsoDate(cert.issuedAt));
-  const scoreSummary = cert.scoreSummary
-    ? escapeXml(sanitizeText(cert.scoreSummary, 32))
-    : null;
+  const scoreSummary =
+    cert.scoreSummary && cert.scoreSummary.trim().length > 0
+      ? escapeXml(sanitizeText(cert.scoreSummary, 32))
+      : null;
   const revokedReason =
     isRevoked && cert.revokedReason
       ? escapeXml(sanitizeText(cert.revokedReason, 64))
       : null;
 
-  const statusBg = isRevoked ? '#FEF2F2' : '#ECFDF5';
-  const statusBorder = isRevoked ? '#DC2626' : '#059669';
-  const statusTextColor = isRevoked ? '#991B1B' : '#065F46';
-  const statusLabel = isRevoked ? 'REVOKED' : 'VERIFIED CERTIFICATE';
   const accentColor = isRevoked ? '#991B1B' : '#0F766E';
 
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
@@ -68,12 +64,16 @@ export function renderCertificateOgPng(cert: PublicCertificateDto): Buffer {
   <rect x="36" y="36" width="1128" height="558" rx="24" fill="#FAF8F4"/>
   <rect x="52" y="52" width="1096" height="526" rx="16" fill="none" stroke="#D97706" stroke-opacity="0.45" stroke-width="2"/>
 
-  <!-- Top bar: Brand + Verification Status -->
+  <!-- Top bar: Brand + Optional Revoked Status -->
   <rect x="84" y="82" width="232" height="44" rx="22" fill="#0F766E"/>
   <text x="200" y="110" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="18" font-weight="bold" fill="#FFFFFF">EMTYAZ  |  امتياز</text>
 
-  <rect x="826" y="82" width="290" height="44" rx="22" fill="${statusBg}" stroke="${statusBorder}" stroke-width="2"/>
-  <text x="971" y="110" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="${statusTextColor}">${statusLabel}</text>
+  ${
+    isRevoked
+      ? `<rect x="896" y="82" width="220" height="44" rx="22" fill="#FEF2F2" stroke="#DC2626" stroke-width="2"/>
+  <text x="1006" y="110" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="16" font-weight="bold" fill="#991B1B">REVOKED</text>`
+      : ''
+  }
 
   <!-- Title -->
   <text x="600" y="182" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="bold" letter-spacing="3" fill="${accentColor}">CERTIFICATE OF COMPLETION</text>
@@ -85,8 +85,8 @@ export function renderCertificateOgPng(cert: PublicCertificateDto): Buffer {
   <!-- Course -->
   <text x="600" y="324" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="28" font-weight="bold" fill="#1F2937">${courseTitle}</text>
 
-  <!-- Group & Teacher -->
-  <text x="600" y="370" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="20" fill="#4B5563">${groupName}  •  Instructor: ${teacherName}</text>
+  <!-- Teacher -->
+  <text x="600" y="370" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="20" fill="#4B5563">Instructor: ${teacherName}</text>
 
   ${
     scoreSummary

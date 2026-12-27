@@ -12,6 +12,8 @@ import pinoHttp from 'pino-http';
 import { logger, requestId } from './lib/logger';
 import { LoginLockout, RedisLoginLockout, loginLockoutMiddleware } from './auth/login-lockout';
 import { authAuditMiddleware } from './auth/auth-audit';
+import { impersonationAuthMiddleware } from './auth/auth-impersonation.middleware';
+import { impersonationContextMiddleware } from './auth/impersonation-context';
 import { RedisService } from './modules/redis/redis.service';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { config } from './config/env';
@@ -40,11 +42,13 @@ export async function createApp(): Promise<INestApplication> {
     credentials: true,
   });
   app.use(json({ limit: '2mb' }), urlencoded({ extended: true }));
+  app.use(impersonationContextMiddleware());
   app.enableShutdownHooks();
   const redis = app.get(RedisService).getClient();
   const lockout = redis ? new RedisLoginLockout(redis) : new LoginLockout();
   app.use('/api/auth', authAuditMiddleware());
   app.use('/api/auth', loginLockoutMiddleware(lockout));
+  app.use('/api/auth', impersonationAuthMiddleware());
   app.use('/api/auth', toNodeHandler(auth.handler));
   if (docsEnabled) {
     const config = new DocumentBuilder()

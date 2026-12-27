@@ -74,14 +74,49 @@ export class QuestionBankService {
     return grade.name;
   }
 
+  private async assertOwnsImageKey(teacherId: string, imageKey: string | null) {
+    if (!imageKey) return;
+    if (imageKey.startsWith(`question-bank/${teacherId}/`)) {
+      return;
+    }
+    const match = /^courses\/([0-9a-f-]{36})\/quiz\//i.exec(imageKey);
+    if (match) {
+      const courseId = match[1];
+      const [course] = await db
+        .select({ teacherId: courses.teacherId })
+        .from(courses)
+        .where(and(eq(courses.id, courseId), isNull(courses.deletedAt)))
+        .limit(1);
+      if (course && course.teacherId === teacherId) {
+        return;
+      }
+    }
+    throw new ForbiddenException('Question image does not belong to you');
+  }
+
+  private async resolveImageUrls(
+    keys: Array<string | null | undefined>,
+  ): Promise<Map<string, string | null>> {
+    const imageUrls = new Map<string, string | null>();
+    for (const key of new Set(keys.filter((k): k is string => !!k))) {
+      try {
+        imageUrls.set(key, await this.storage.presignedGet(key));
+      } catch {
+        imageUrls.set(key, null);
+      }
+    }
+    return imageUrls;
+  }
+
   private validateMergedQuestion(item: {
     questionType: 'MCQ' | 'TRUE_FALSE' | 'WRITTEN';
     prompt: string;
+    imageKey?: string | null;
     options: string[] | null;
     correctAnswer: string;
   }) {
-    if (!item.prompt.trim()) {
-      throw new BadRequestException('Prompt is required');
+    if (!item.prompt.trim() && !item.imageKey) {
+      throw new BadRequestException('A question needs text or an image');
     }
     if (item.questionType === 'MCQ') {
       if (!item.options || item.options.length < 2 || item.options.length > 4) {
@@ -158,7 +193,15 @@ export class QuestionBankService {
       .where(and(...conditions))
       .orderBy(desc(questionBankItems.updatedAt), desc(questionBankItems.createdAt));
 
-    return rows.map((r) => serializeQuestionBankItem(r.item, r.gradeName ?? null));
+    const imageUrls = await this.resolveImageUrls(rows.map((r) => r.item.imageKey));
+
+    return rows.map((r) =>
+      serializeQuestionBankItem(
+        r.item,
+        r.gradeName ?? null,
+        r.item.imageKey ? imageUrls.get(r.item.imageKey) ?? null : null,
+      ),
+    );
   }
 
   async create(
@@ -167,6 +210,8 @@ export class QuestionBankService {
   ): Promise<QuestionBankItemDto> {
     const gradeId = dto.gradeId ?? null;
     const gradeName = await this.resolveGradeName(gradeId);
+    const imageKey = dto.imageKey?.trim() ? dto.imageKey.trim() : null;
+    await this.assertOwnsImageKey(teacherId, imageKey);
 
     const [created] = await db
       .insert(questionBankItems)
@@ -178,6 +223,7 @@ export class QuestionBankService {
         tags: dto.tags,
         questionType: dto.questionType,
         prompt: dto.prompt,
+        imageKey,
         options: dto.options ?? null,
         correctAnswer: dto.correctAnswer,
         explanation: dto.explanation ?? null,
@@ -193,7 +239,12 @@ export class QuestionBankService {
       { questionType: created.questionType, difficulty: created.difficulty },
     );
 
-    return serializeQuestionBankItem(created, gradeName);
+    const imageUrls = await this.resolveImageUrls([created.imageKey]);
+    return serializeQuestionBankItem(
+      created,
+      gradeName,
+      created.imageKey ? imageUrls.get(created.imageKey) ?? null : null,
+    );
   }
 
   async update(
@@ -215,6 +266,15 @@ export class QuestionBankService {
 
     const nextType = dto.questionType ?? existing.questionType;
     const nextPrompt = dto.prompt !== undefined ? dto.prompt : existing.prompt;
+    const nextImageKey =
+      dto.imageKey !== undefined
+        ? dto.imageKey?.trim()
+          ? dto.imageKey.trim()
+          : null
+        : existing.imageKey;
+    if (dto.imageKey !== undefined) {
+      await this.assertOwnsImageKey(teacherId, nextImageKey);
+    }
     const nextOptions =
       nextType === 'MCQ'
         ? dto.options !== undefined
@@ -237,6 +297,7 @@ export class QuestionBankService {
     this.validateMergedQuestion({
       questionType: nextType,
       prompt: nextPrompt,
+      imageKey: nextImageKey,
       options: nextOptions,
       correctAnswer: nextCorrect,
     });
@@ -252,6 +313,7 @@ export class QuestionBankService {
         tags: dto.tags ?? existing.tags,
         questionType: nextType,
         prompt: nextPrompt,
+        imageKey: nextImageKey,
         options: nextOptions,
         correctAnswer: nextCorrect,
         explanation:
@@ -270,7 +332,12 @@ export class QuestionBankService {
       { questionType: updated.questionType, difficulty: updated.difficulty },
     );
 
-    return serializeQuestionBankItem(updated, gradeName);
+    const imageUrls = await this.resolveImageUrls([updated.imageKey]);
+    return serializeQuestionBankItem(
+      updated,
+      gradeName,
+      updated.imageKey ? imageUrls.get(updated.imageKey) ?? null : null,
+    );
   }
 
   async remove(teacherId: string, id: string): Promise<{ ok: true }> {
@@ -421,9 +488,10 @@ export class QuestionBankService {
             .values(
               selectedItems.map((item, idx) => ({
                 quizId,
+                bankItemId: item.id,
                 questionType: item.questionType,
                 prompt: item.prompt,
-                imageKey: null,
+                imageKey: item.imageKey ?? null,
                 options: item.options,
                 correctAnswer: item.correctAnswer,
                 explanation: item.explanation,
@@ -451,16 +519,7 @@ export class QuestionBankService {
       return { importedCount: inserted.length, allQuestions: updatedQuestions };
     });
 
-    const imageUrls = new Map<string, string | null>();
-    for (const key of new Set(
-      allQuestions.map((q) => q.imageKey).filter((k): k is string => !!k),
-    )) {
-      try {
-        imageUrls.set(key, await this.storage.presignedGet(key));
-      } catch {
-        imageUrls.set(key, null);
-      }
-    }
+    const imageUrls = await this.resolveImageUrls(allQuestions.map((q) => q.imageKey));
 
     await this.admin.audit(teacherId, 'quiz.import_from_bank', 'quiz', quizId, {
       courseId,

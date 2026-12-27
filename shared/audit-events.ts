@@ -378,6 +378,20 @@ export const AUDIT_EVENTS: Record<string, AuditEventDefinition> = {
     nameEn: 'Assign Admin Role',
     targetType: 'user',
   },
+  'admin.impersonate.start': {
+    action: 'admin.impersonate.start',
+    category: 'USERS_AUTH',
+    nameAr: 'بدء الدخول بحساب معلم',
+    nameEn: 'Start Teacher Impersonation',
+    targetType: 'user',
+  },
+  'admin.impersonate.stop': {
+    action: 'admin.impersonate.stop',
+    category: 'USERS_AUTH',
+    nameAr: 'إنهاء الدخول بحساب معلم',
+    nameEn: 'Stop Teacher Impersonation',
+    targetType: 'user',
+  },
 
   // Billing
   'plan.create': {

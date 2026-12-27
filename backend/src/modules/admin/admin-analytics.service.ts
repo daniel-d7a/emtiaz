@@ -18,12 +18,18 @@ import type {
   AdminAnalyticsFunnelDto,
   AdminAnalyticsOverviewDto,
   AdminAnalyticsQueryParams,
+  AdminLandingAnalyticsDto,
   AdminTeacherUsageRowDto,
   TeacherFollowupStatus,
   TeacherRiskFlag,
   UpdateTeacherFollowupDto,
 } from '../../../shared/api';
 
+import {
+  countActiveUsersInRange,
+  findLandingVisitsInRange,
+  findSignupAttributionsInRange,
+} from './admin-analytics.queries';
 function clampDays(raw?: number): number {
   if (!raw || Number.isNaN(raw)) return 30;
   return Math.max(1, Math.min(365, Math.floor(raw)));
@@ -86,14 +92,8 @@ function sanitizeCsvCell(value: unknown): string {
 
 @Injectable()
 export class AdminAnalyticsService {
-  private async activeUserCountBetween(since: Date, until: Date, role?: string): Promise<number> {
-    const conds = [gte(usageEvents.createdAt, since), lte(usageEvents.createdAt, until)];
-    if (role) conds.push(eq(usageEvents.role, role));
-    const [row] = await db
-      .select({ cnt: sql<number>`count(distinct ${usageEvents.userId})::int` })
-      .from(usageEvents)
-      .where(and(...conds));
-    return row?.cnt ?? 0;
+  private activeUserCountBetween(since: Date, until: Date, role?: string): Promise<number> {
+    return countActiveUsersInRange(since, until, role);
   }
 
   async overview(raw?: number | AdminAnalyticsQueryParams): Promise<AdminAnalyticsOverviewDto> {
@@ -607,6 +607,104 @@ export class AdminAnalyticsService {
       status: saved.status as TeacherFollowupStatus,
       note: saved.note,
       updatedAt: saved.updatedAt.toISOString(),
+    };
+  }
+
+  async landingAttribution(
+    raw?: number | AdminAnalyticsQueryParams,
+  ): Promise<AdminLandingAnalyticsDto> {
+    const { days, since, until } = resolveRange(raw);
+
+    const [visitRows, signupRows] = await Promise.all([
+      findLandingVisitsInRange(since, until),
+      findSignupAttributionsInRange(since, until),
+    ]);
+
+    const sourceMap = new Map<
+      string,
+      {
+        source: string;
+        medium: string | null;
+        campaign: string | null;
+        visits: number;
+        signups: number;
+        teacherSignups: number;
+      }
+    >();
+    const pageMap = new Map<string, { path: string; visits: number; signups: number }>();
+
+    const keyFor = (source: string, medium: string | null, campaign: string | null) =>
+      `${source}::${medium ?? ''}::${campaign ?? ''}`;
+
+    for (const v of visitRows) {
+      const meta = (v.metadata ?? {}) as Record<string, unknown>;
+      const source = typeof meta.utmSource === 'string' && meta.utmSource ? meta.utmSource : 'direct';
+      const medium = typeof meta.utmMedium === 'string' && meta.utmMedium ? meta.utmMedium : null;
+      const campaign = typeof meta.utmCampaign === 'string' && meta.utmCampaign ? meta.utmCampaign : null;
+      const path = typeof meta.path === 'string' && meta.path ? meta.path : '/';
+
+      const sk = keyFor(source, medium, campaign);
+      const sEntry = sourceMap.get(sk) ?? { source, medium, campaign, visits: 0, signups: 0, teacherSignups: 0 };
+      sEntry.visits += 1;
+      sourceMap.set(sk, sEntry);
+
+      const pEntry = pageMap.get(path) ?? { path, visits: 0, signups: 0 };
+      pEntry.visits += 1;
+      pageMap.set(path, pEntry);
+    }
+
+    let attributedSignups = 0;
+    let attributedTeacherSignups = 0;
+
+    for (const u of signupRows) {
+      const hasAttr = Boolean(u.signupSource || u.signupMedium || u.signupCampaign || u.signupLandingPage);
+      if (!hasAttr) continue;
+      attributedSignups += 1;
+      if (u.role === 'TEACHER') attributedTeacherSignups += 1;
+
+      const source = u.signupSource || 'direct';
+      const medium = u.signupMedium || null;
+      const campaign = u.signupCampaign || null;
+      const sk = keyFor(source, medium, campaign);
+      const sEntry = sourceMap.get(sk) ?? { source, medium, campaign, visits: 0, signups: 0, teacherSignups: 0 };
+      sEntry.signups += 1;
+      if (u.role === 'TEACHER') sEntry.teacherSignups += 1;
+      sourceMap.set(sk, sEntry);
+
+      if (u.signupLandingPage) {
+        const pEntry = pageMap.get(u.signupLandingPage) ?? {
+          path: u.signupLandingPage,
+          visits: 0,
+          signups: 0,
+        };
+        pEntry.signups += 1;
+        pageMap.set(u.signupLandingPage, pEntry);
+      }
+    }
+
+    const totalVisits = visitRows.length;
+    const bySource = [...sourceMap.values()]
+      .sort((a, b) => b.signups - a.signups || b.visits - a.visits)
+      .slice(0, 30)
+      .map((row) => ({
+        ...row,
+        conversionRate:
+          row.visits > 0 ? Math.round((row.signups / row.visits) * 1000) / 10 : 0,
+      }));
+
+    const byPage = [...pageMap.values()]
+      .sort((a, b) => b.visits - a.visits || b.signups - a.signups)
+      .slice(0, 30);
+
+    return {
+      days,
+      totalVisits,
+      attributedSignups,
+      attributedTeacherSignups,
+      conversionRate:
+        totalVisits > 0 ? Math.round((attributedSignups / totalVisits) * 1000) / 10 : 0,
+      bySource,
+      byPage,
     };
   }
 }

@@ -21,7 +21,7 @@ export function isSyntheticEmail(email: string | null | undefined): boolean {
 
 export const sessionQuery = {
   queryKey: ['session'] as const,
-  queryFn: authApi.session,
+  queryFn: () => authApi.session(),
   staleTime: 15_000,
 };
 
@@ -55,6 +55,6 @@ export async function requireRole(role?: string) {
     throw redirect({ to: '/complete-profile' });
   }
   if (role && session.user.role !== role) throw redirect({ to: fallback });
-  if (session.user.mustChangePassword) throw redirect({ to: '/change-password' });
+  if (session.user.mustChangePassword && !session.impersonation) throw redirect({ to: '/change-password' });
   return session;
 }

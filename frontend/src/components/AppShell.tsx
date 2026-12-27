@@ -6,19 +6,22 @@ import { toast } from 'sonner';
 import {
   Award,
   BarChart3,
+  Bell,
   BookMarked, BookOpen, Globe, GraduationCap, HeartHandshake, Home, LayoutDashboard, LogOut,
-  ScrollText, Settings, UserRound, Users,
+  ScrollText, Settings, Sparkles, UserRound, Users,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { api, authApi } from '../lib/api';
 import { useLang, type Key } from '../lib/i18n';
 import { useEscapeDismiss } from '../lib/useEscapeDismiss';
-import { isSyntheticEmail, sessionQuery, useAdminPermissions } from '../lib/session';
+import { isSyntheticEmail, sessionQuery, useAdminPermissions, useSession } from '../lib/session';
+import { useDemoStatus } from '../demo/store';
 import type { AdminPermission, SessionUser } from '../../../shared/api';
 import { NotificationBell } from './NotificationBell';
 import { ReportProblemButton } from './ReportProblemButton';
 import { BrandMark } from './SiteBranding';
 import { UpgradeModal } from './UpgradeModal';
+import { WhatsNewModal } from './WhatsNewModal';
 
 type NavTarget =
   | '/student/dashboard'
@@ -27,6 +30,8 @@ type NavTarget =
   | '/student/certificates'
   | '/teacher/dashboard'
   | '/teacher/question-bank'
+  | '/teacher/notifications'
+  | '/updates'
   | '/parent/children'
   | '/admin/dashboard'
   | '/admin/analytics'
@@ -64,6 +69,8 @@ const ROLE_NAV: Record<SessionUser['role'], NavItem[]> = {
   TEACHER: [
     { to: '/teacher/dashboard', label: 'myWorkspace', icon: LayoutDashboard },
     { to: '/teacher/question-bank', label: 'questionBank', icon: BookMarked },
+    { to: '/teacher/notifications', label: 'notificationsSettings', icon: Bell },
+    { to: '/updates', label: 'updatesLog', icon: Sparkles },
   ],
   PARENT: [{ to: '/parent/children', label: 'myChildren', icon: Users }],
   ADMIN: [
@@ -145,8 +152,13 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
     !isSyntheticEmail(user.email) &&
     user.emailVerified === false;
   const can = useAdminPermissions();
+  const { data: sessionData } = useSession();
+  const isImpersonating = Boolean(sessionData?.impersonation);
+  const { active: demoMode } = useDemoStatus();
   const items = navFor(user.role).filter(
-    (item) => !item.permissions || can(...item.permissions),
+    (item) =>
+      (!item.permissions || can(...item.permissions)) &&
+      !(demoMode && item.to === '/teacher/notifications'),
   );
   const home = items[0]?.to ?? ROLE_HOME[user.role];
 
@@ -325,7 +337,12 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
               </Link>
             </div>
           </div>
-          {user.role === 'TEACHER' && <UpgradeModal />}
+          {user.role === 'TEACHER' && (
+            <>
+              <UpgradeModal />
+              {!isImpersonating && <WhatsNewModal user={user} />}
+            </>
+          )}
         </main>
       </div>
 

@@ -104,7 +104,7 @@ export function PlansAndBillingTab({ settings }: { settings: NotificationSetting
                   <th className="p-3 text-start">{t('planSlug')}</th>
                   <th className="p-3 text-start">{t('tierRank')}</th>
                   <th className="p-3 text-start">
-                    {t('monthlyPriceOmr')} / {t('monthlyPriceEgp')}
+                    OMR / EGP / USD
                   </th>
                   <th className="p-3 text-start">{t('maxStudents')}</th>
                   <th className="p-3 text-start">{t('maxStorageBytes')}</th>
@@ -132,6 +132,9 @@ export function PlansAndBillingTab({ settings }: { settings: NotificationSetting
                       </div>
                       <div className="text-xs text-ink-soft">
                         {p.monthlyPriceEgp} EGP ({p.yearlyMonthlyPriceEgp} /yr)
+                      </div>
+                      <div className="text-xs text-ink-soft">
+                        ${p.monthlyPriceUsd} USD (${p.yearlyMonthlyPriceUsd} /yr)
                       </div>
                     </td>
                     <td className="p-3 tabular-nums">

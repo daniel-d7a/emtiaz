@@ -6,10 +6,15 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { auth } from './auth';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { toWebHeaders } from './web-headers';
 import { sessionRevocationStore } from './session-revocation';
+import {
+  clearAuthCookies,
+  setImpersonationContext,
+  verifyImpersonatorSession,
+} from './impersonation-context';
 
 type AuthSession =
   | {
@@ -33,6 +38,7 @@ export class AuthGuard implements CanActivate {
       context.getClass(),
     ]);
     const request = context.switchToHttp().getRequest<Request>();
+    const response = context.switchToHttp().getResponse<Response>();
     const hasAuthCredential =
       Boolean(request.headers.cookie?.includes('better-auth.')) ||
       Boolean(request.headers.authorization);
@@ -51,31 +57,60 @@ export class AuthGuard implements CanActivate {
         path === '/api/me' ||
         path.startsWith('/api/me/'));
 
-    // Trust Better Auth's signed cookieCache on public and non-sensitive GET routes,
-    // while always verifying fresh against DB for mutations, /api/admin/*, /api/me*,
-    // or users flagged in sessionRevocationStore (suspended/deleted/password-changed).
+    // Always pass disableRefresh: true so guard checks never extend short-lived
+    // impersonation sessions to 30 days. Trust cookieCache on public/non-sensitive GETs
+    // unless impersonating, mustChangePassword is set, or sessionRevocationStore is flagged.
     let session: AuthSession = await auth.api.getSession({
       headers,
-      ...(isSensitiveRoute ? { query: { disableCookieCache: true } } : {}),
+      query: {
+        ...(isSensitiveRoute ? { disableCookieCache: true } : {}),
+        disableRefresh: true,
+      },
     });
 
     if (
       session &&
       !isSensitiveRoute &&
-      (session.user.mustChangePassword ||
+      (Boolean(session.session?.impersonatedBy) ||
+        session.user.mustChangePassword ||
         (await sessionRevocationStore.isBypassed(session.user.id)))
     ) {
       session = await auth.api.getSession({
         headers,
-        query: { disableCookieCache: true },
+        query: { disableCookieCache: true, disableRefresh: true },
       });
     }
 
     if (session) {
-      if (!session.user.isActive) {
+      if (session.session?.impersonatedBy) {
+        const admin = await verifyImpersonatorSession(session.session);
+        if (!admin) {
+          const authCtx = await auth.$context;
+          clearAuthCookies(response, authCtx, [
+            'sessionToken',
+            'sessionData',
+            'dontRememberToken',
+          ]);
+          throw new ForbiddenException('Impersonator session invalid');
+        }
+        request.impersonator = admin;
+        setImpersonationContext(admin, {
+          id: session.user.id,
+          role: session.user.role,
+        });
+      }
+
+      const method = request.method.toUpperCase();
+      const isImpersonationEscapeHatch =
+        Boolean(request.impersonator) &&
+        ((path === '/api/admin/impersonation/stop' && method === 'POST') ||
+          (path === '/api/me/impersonation' && method === 'GET'));
+
+      if (!session.user.isActive && !isImpersonationEscapeHatch) {
         throw new ForbiddenException('Account suspended');
       }
-      if (session.user.mustChangePassword) {
+
+      if (session.user.mustChangePassword && !request.impersonator) {
         const allowedPaths = [
           '/api/me/change-password',
           '/api/me',

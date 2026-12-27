@@ -46,7 +46,7 @@ export function StatsTab({ groupId }: { groupId: string }) {
         </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="flex flex-col gap-6">
         <StatsChart
           title={t('attendanceChart')}
           bars={
@@ -150,7 +150,7 @@ function StatsChart({
       {bars.length === 0 ? (
         <p className="mt-3 text-sm text-ink-soft">{empty}</p>
       ) : (
-        <div className="mt-4 flex h-52 items-end gap-3 overflow-x-auto pb-1">
+        <div className="mt-4 flex items-end gap-3 overflow-x-auto overflow-y-hidden pt-2 pb-2">
           {bars.map((bar, index) => (
             <div
               key={`${bar.label}-${index}`}
@@ -160,13 +160,13 @@ function StatsChart({
               <span className="text-xs font-bold tabular-nums">
                 {bar.value === null ? '—' : `${bar.value}%`}
               </span>
-              <div className="flex h-32 w-10 items-end rounded-t bg-background">
+              <div className="flex h-36 w-10 items-end rounded-t bg-background">
                 <div
                   className="w-full rounded-t bg-primary"
                   style={{ height: `${Math.max(0, Math.min(100, bar.value ?? 0))}%` }}
                 />
               </div>
-              <span className="max-h-8 max-w-20 break-words text-center text-xs leading-4">
+              <span className="line-clamp-2 h-8 w-20 break-words text-center text-xs leading-4">
                 {bar.label}
               </span>
             </div>

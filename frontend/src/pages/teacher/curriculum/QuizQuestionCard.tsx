@@ -7,6 +7,8 @@ export function QuizQuestionCard({
   question: q,
   index: qi,
   isUploading,
+  error,
+  cardRef,
   onUpdate,
   onRemove,
   onUploadImage,
@@ -14,6 +16,8 @@ export function QuizQuestionCard({
   question: QuestionForm;
   index: number;
   isUploading: boolean;
+  error?: string;
+  cardRef?: (el: HTMLDivElement | null) => void;
   onUpdate: (patch: Partial<QuestionForm>) => void;
   onRemove: () => void;
   onUploadImage: (file: File) => void;
@@ -21,7 +25,15 @@ export function QuizQuestionCard({
   const { t } = useLang();
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-line bg-white p-3">
+    <div
+      ref={cardRef}
+      data-question-index={qi}
+      className={`flex flex-col gap-3 rounded-xl border p-3 transition-colors ${
+        error
+          ? 'border-danger bg-danger/5 ring-2 ring-danger/20'
+          : 'border-line bg-white'
+      }`}
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-bold">{t('question')} {qi + 1}</span>
         <button
@@ -34,6 +46,14 @@ export function QuizQuestionCard({
           <Trash2 size={15} />
         </button>
       </div>
+      {error && (
+        <p
+          role="alert"
+          className="rounded-lg bg-danger/10 px-3 py-2 text-xs font-semibold text-danger"
+        >
+          {error}
+        </p>
+      )}
       <Select
         label={t('question')}
         value={q.questionType}
@@ -79,7 +99,7 @@ export function QuizQuestionCard({
         <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line bg-background px-3 py-2 text-sm font-semibold text-ink-soft hover:border-primary">
           <ImagePlus size={16} className="shrink-0" />
           <span className="min-w-0 truncate">
-            {isUploading ? '…' : q.imageUrl ? t('removeImage') : t('questionImage')}
+            {isUploading ? '…' : t('uploadImage')}
           </span>
           <input
             type="file"

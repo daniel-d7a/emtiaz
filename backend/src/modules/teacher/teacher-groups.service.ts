@@ -8,7 +8,7 @@ import {
   Optional,
   type OnModuleInit,
 } from '@nestjs/common';
-import { and, asc, desc, eq, ilike, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { randomInt } from 'crypto';
 import { db } from '../../db';
 import { auth } from '../../auth/auth';
@@ -17,6 +17,7 @@ import { buildSyntheticEmail } from '../../lib/synthetic-email';
 import { ENTRY_ALPHABET, genJoinCode, generateUniqueMonitoringCode } from '../../lib/group-join';
 import { serializeGroup, serializeLesson, serializeQuiz } from '../../lib/serializers';
 import type {
+  PaginatedEntryCodeUsages,
   SentResponse,
   StudentSearchResult,
   TeacherEntryCodes,
@@ -24,6 +25,7 @@ import type {
   TeacherRoster,
 } from '../../../shared/api';
 import { NotificationsService } from '../notifications/notifications.service';
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import { TeacherEntitlementsService } from './teacher-entitlements.service';
 import { AdminService } from '../admin/admin.service';
 import { UsageService } from '../analytics/usage.service';
@@ -61,6 +63,7 @@ export class TeacherGroupsService implements OnModuleInit {
     private readonly admin: AdminService,
     private readonly usage: UsageService,
     @Optional() private readonly jobs?: JobsService,
+    @Optional() private readonly dispatcher?: NotificationDispatcherService,
   ) {}
 
   onModuleInit() {
@@ -116,6 +119,84 @@ export class TeacherGroupsService implements OnModuleInit {
             usedAt: usedAt.toISOString(),
           })),
       })),
+    };
+  }
+
+  async entryCodeUsages(
+    user: TeacherActor,
+    groupId: string,
+    codeId: string,
+    params: { page?: number; limit?: number; q?: string },
+  ): Promise<PaginatedEntryCodeUsages> {
+    const { group } = await assertOwnsGroup(user, groupId);
+    const [code] = await db
+      .select()
+      .from(groupEntryCodes)
+      .where(and(eq(groupEntryCodes.id, codeId), eq(groupEntryCodes.groupId, groupId)))
+      .limit(1);
+    if (!code) {
+      throw new NotFoundException('Entry code not found');
+    }
+
+    const page = Math.max(1, params.page ?? 1);
+    const limit = Math.min(100, Math.max(1, params.limit ?? 20));
+    const offset = (page - 1) * limit;
+
+    const conditions: SQL[] = [eq(groupEntryCodeUses.entryCodeId, code.id)];
+    const q = params.q?.trim();
+    if (q) {
+      const escaped = q.replace(/[\\%_]/g, '\\$&');
+      const pattern = `%${escaped}%`;
+      conditions.push(or(ilike(users.name, pattern), ilike(users.phoneNumber, pattern))!);
+    }
+
+    const whereCond = and(...conditions);
+
+    const [rows, [countRow]] = await Promise.all([
+      db
+        .select({
+          studentId: groupEntryCodeUses.studentId,
+          name: users.name,
+          phoneNumber: users.phoneNumber,
+          usedAt: groupEntryCodeUses.usedAt,
+        })
+        .from(groupEntryCodeUses)
+        .innerJoin(users, eq(groupEntryCodeUses.studentId, users.id))
+        .where(whereCond)
+        .orderBy(desc(groupEntryCodeUses.usedAt), asc(users.name))
+        .limit(limit)
+        .offset(offset),
+      db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(groupEntryCodeUses)
+        .innerJoin(users, eq(groupEntryCodeUses.studentId, users.id))
+        .where(whereCond),
+    ]);
+
+    const total = countRow?.total ?? 0;
+
+    return {
+      group: { id: group.id, name: group.name },
+      code: {
+        id: code.id,
+        code: code.code,
+        maxUses: code.maxUses,
+        usedCount: code.usedCount,
+        usedUp: code.usedCount >= code.maxUses,
+        createdAt: code.createdAt.toISOString(),
+      },
+      items: rows.map(({ studentId, name, phoneNumber, usedAt }) => ({
+        studentId,
+        name,
+        phoneNumber,
+        usedAt: usedAt.toISOString(),
+      })),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
     };
   }
 
@@ -394,6 +475,7 @@ export class TeacherGroupsService implements OnModuleInit {
       .where(
         and(eq(groupLessonAccess.groupId, groupId), eq(groupLessonAccess.lessonId, lessonId)),
       );
+    const wasUnlocked = existing?.isUnlocked ?? group.unlockAllByDefault;
     const isUnlocked = dto.isUnlocked ?? existing?.isUnlocked ?? group.unlockAllByDefault;
     const isHidden = dto.isHidden ?? existing?.isHidden ?? false;
     await db
@@ -403,6 +485,20 @@ export class TeacherGroupsService implements OnModuleInit {
         target: [groupLessonAccess.groupId, groupLessonAccess.lessonId],
         set: { isUnlocked, isHidden },
       });
+    if (!wasUnlocked && isUnlocked && !isHidden && this.dispatcher) {
+      const enrolled = await db
+        .select({ id: groupStudents.studentId })
+        .from(groupStudents)
+        .innerJoin(users, eq(groupStudents.studentId, users.id))
+        .where(and(eq(groupStudents.groupId, groupId), isNull(users.deletedAt)));
+      await this.dispatcher.dispatch({
+        teacherId: course.teacherId,
+        groupId,
+        eventType: 'NEW_LECTURE',
+        message: `📚 تم فتح درس جديد «${lesson.title}» في مجموعة ${group.name}`,
+        recipientUserIds: enrolled.map((s) => s.id),
+      });
+    }
     return { ok: true };
   }
 

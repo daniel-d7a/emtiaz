@@ -114,6 +114,7 @@
         <div class="curr-toggle" role="group" aria-label="Currency selection">
           <button type="button" class="active" id="btn-curr-omr" onclick="setCurrency('OMR')">ر.ع (OMR)</button>
           <button type="button" id="btn-curr-egp" onclick="setCurrency('EGP')">ج.م (EGP)</button>
+          <button type="button" id="btn-curr-usd" onclick="setCurrency('USD')">$ (USD)</button>
         </div>
       </div>
       <div class="plans" id="plans" style="max-width:880px; margin:36px auto 0;"></div>
@@ -234,32 +235,25 @@
     const tools = [
       { icon: 'unlock', h: { ar: 'فتح تدريجي', en: 'Paced unlocking' }, p: { ar: 'تحكم كامل في ما يراه الطالب الآن — لكل مجموعة.', en: 'Full control over what each group sees right now.' } },
       { icon: 'check', h: { ar: 'اختبارات ذاتية التصحيح', en: 'Self-grading quizzes' }, p: { ar: 'أنشئ أسئلة اختيار متعدد أو صح-خطأ أو إجابة قصيرة في دقيقة.', en: 'Build MCQ, true/false, or short-answer questions in a minute.' } },
+      { icon: 'brain', h: { ar: 'بنك أسئلة واختبارات موقوتة', en: 'Question bank & timed quizzes' }, p: { ar: 'مكتبة أسئلة خاصة بك مع مؤقت، خلط عشوائي للأسئلة، وتحديد عدد المحاولات.', en: 'Your private question bank with timers, shuffled questions, and attempt limits.' } },
       { icon: 'grid', h: { ar: 'سجل درجات مباشر', en: 'Live gradebook' }, p: { ar: 'درجات الاختبارات تلقائيًا، وأعمدة يدوية للمشاركة والواجبات.', en: 'Quiz marks automatically, manual columns for participation and assignments.' } },
-      { icon: 'whatsapp', h: { ar: 'دعوات واتساب', en: 'WhatsApp invites' }, p: { ar: 'رمز واحد، رسالة تأكيد للمنضمين الجدد، وصفر روابط معقدة.', en: 'One code, a confirmation message for new joiners, zero fiddly links.' } },
+      { icon: 'video', h: { ar: 'حصص مباشرة عبر Google Meet', en: 'Live Google Meet sessions' }, p: { ar: 'جدولة حصص مباشرة من داخل المنصة مع تسجيل حضور الطلاب تلقائيًا عند الدخول.', en: 'Schedule live classes directly in the platform with automatic attendance on join.' } },
+      { icon: 'award', h: { ar: 'شهادات إتمام موثقة', en: 'Verifiable completion certificates' }, p: { ar: 'أصدر شهادات رقمية قابلة للتحقق لطلابك داخل كل مجموعة بضغطة زر.', en: 'Issue verifiable digital completion certificates per group in one click.' } },
+      { icon: 'whatsapp', h: { ar: 'دعوات واتساب وتنبيهات تيليجرام', en: 'WhatsApp invites & Telegram alerts' }, p: { ar: 'رمز واحد للانضمام، وإشعارات تلقائية للدروس والواجبات والحضور عبر تيليجرام.', en: 'One join code, plus automatic Telegram alerts for lessons, homework, and attendance.' } },
       { icon: 'file', h: { ar: 'مكتبة ملفات', en: 'File library' }, p: { ar: 'ارفع PDF أو صورًا أو صوتًا لكل درس — وتنزيل بضغطة.', en: 'Upload PDFs, images, or audio per lesson — one-tap download.' } },
       { icon: 'users', h: { ar: 'إدارة مجموعات', en: 'Group management' }, p: { ar: 'انقل طالبًا بين مجموعات مقررك، أضف قائمة بالهاتف، وشاهد من نشط.', en: 'Move a student between your course groups, bulk-add by phone, see who is active.' } },
     ];
 
     const upcomingFeatures = [
       {
-        icon: 'video',
-        h: { ar: 'حصص عبر Google Meet', en: 'Live Google Meet Sessions' },
-        p: { ar: 'بث مباشر واجتماعات تفاعلية عبر Google Meet مدمجة بالمنصة وبنقرة زر واحدة.', en: 'Integrated live lessons and meetings via Google Meet launched with one tap.' }
-      },
-      {
         icon: 'sparkles',
         h: { ar: 'إعداد المواد بالذكاء الاصطناعي', en: 'AI Material Creation' },
         p: { ar: 'توليد أوراق عمل، شروحات، وملخصات جاهزة فورًا باستخدام نماذج الذكاء الاصطناعي.', en: 'Generate rich worksheets, lesson summaries, and teaching handouts in seconds using AI.' }
       },
       {
-        icon: 'chart',
-        h: { ar: 'تقارير أداء الطلاب الشاملة', en: 'Deep Student Reports' },
-        p: { ar: 'تحليلات تفصيلية للدرجات، نسب حضور الدروس، ومؤشرات الضعف والتقدم لكل طالب.', en: 'Comprehensive student analytics tracking grades, attendance rates, and progress.' }
-      },
-      {
         icon: 'brain',
-        h: { ar: 'بنك أسئلة واختبارات آلي', en: 'AI Quiz & Question Generator' },
-        p: { ar: 'استخراج أسئلة متنوعة (اختيار، صح/خطأ، مقالية) تلقائيًا من ملفات الـ PDF ومناهجك.', en: 'Automatically extract multiple-choice and short-answer questions directly from your PDFs.' }
+        h: { ar: 'استخراج أسئلة تلقائيًا من ملفات PDF بالذكاء الاصطناعي', en: 'AI Question Extraction from PDFs' },
+        p: { ar: 'ارفع ملخصك أو كتابك بصيغة PDF ودع الذكاء الاصطناعي يستخرج لك أسئلة جاهزة لإضافتها لبنك أسئلتك.', en: 'Upload your PDF handouts and let AI automatically extract draft questions straight into your question bank.' }
       },
       {
         icon: 'whatsapp',
@@ -272,19 +266,14 @@
         p: { ar: 'مساعد ذكي تفاعلي يرشد الطلاب خطوة بخطوة لفهم وحل المسائل دون إعطاء الإجابة مباشرة.', en: 'An interactive tutor guiding students step-by-step through tough problems without spoiling answers.' }
       },
       {
-        icon: 'play',
-        h: { ar: 'أرشيف البث والحصص المسجلة', en: 'Recorded Video Archive' },
-        p: { ar: 'مكتبة فيديو منظمة بجودة عالية داخل المقرر لمراجعة الحصص والشروحات في أي وقت.', en: 'Organized high-quality video library for students to review past classes at their own pace.' }
-      },
-      {
         icon: 'board',
         h: { ar: 'سبورة تفاعلية للشرح', en: 'Interactive Digital Whiteboard' },
         p: { ar: 'مساحة رقمية متطورة تدعم الرسم الرياضي ومشاركة الشاشة والتعليق المباشر.', en: 'Digital canvas supporting math formulas, screen sharing, and live lecture annotations.' }
       },
       {
         icon: 'award',
-        h: { ar: 'شهادات وشارات تكريم تلقائية', en: 'Auto Certificates & Badges' },
-        p: { ar: 'تكريم الطلبة المتميزين بشارات تحفيزية وإصدار شهادات إتمام رقمية معتمدة.', en: 'Motivate high achievers with gamified badges and verifiable completion certificates.' }
+        h: { ar: 'شارات تحفيزية ولوحات شرف', en: 'Gamified Badges & Leaderboards' },
+        p: { ar: 'تحفيز الطلبة المتميزين بشارات إنجاز ولوحات شرف أسبوعية تزيد من حماسهم وتفاعلهم.', en: 'Keep students motivated with achievement badges and weekly group leaderboards.' }
       }
     ];
 
@@ -292,10 +281,12 @@
       try {
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
         if (tz === 'Africa/Cairo') return 'EGP';
-        if (/^Asia\/(Muscat|Riyadh|Dubai|Kuwait|Bahrain|Qatar)$/.test(tz)) return 'OMR';
-        if ((navigator.language || '').toUpperCase().endsWith('-EG')) return 'EGP';
+        if (tz === 'Asia/Muscat') return 'OMR';
+        const navLang = (navigator.language || '').toUpperCase();
+        if (navLang.endsWith('-EG')) return 'EGP';
+        if (navLang.endsWith('-OM')) return 'OMR';
       } catch {}
-      return 'OMR';
+      return 'USD';
     }
 
     let lang = 'ar';
@@ -314,6 +305,8 @@
         yearlyMonthlyPriceOmr: 0,
         monthlyPriceEgp: 0,
         yearlyMonthlyPriceEgp: 0,
+        monthlyPriceUsd: 0,
+        yearlyMonthlyPriceUsd: 0,
         maxStudents: 10,
         maxStorageBytes: 1073741824,
         trialDays: 0,
@@ -329,6 +322,8 @@
         yearlyMonthlyPriceOmr: 5,
         monthlyPriceEgp: 300,
         yearlyMonthlyPriceEgp: 300,
+        monthlyPriceUsd: 12,
+        yearlyMonthlyPriceUsd: 10,
         maxStudents: 500,
         maxStorageBytes: 107374182400,
         trialDays: 30,
@@ -340,6 +335,7 @@
       currency = curr;
       document.getElementById('btn-curr-omr')?.classList.toggle('active', curr === 'OMR');
       document.getElementById('btn-curr-egp')?.classList.toggle('active', curr === 'EGP');
+      document.getElementById('btn-curr-usd')?.classList.toggle('active', curr === 'USD');
       renderPlans();
     }
 
@@ -347,13 +343,17 @@
       const container = document.getElementById('plans');
       if (!container) return;
       container.innerHTML = publicPlans.map((p) => {
-        const isFree = p.slug === 'free' || (currency === 'OMR' ? p.monthlyPriceOmr === 0 : p.monthlyPriceEgp === 0);
+        const priceNum = currency === 'OMR' ? p.monthlyPriceOmr : currency === 'EGP' ? p.monthlyPriceEgp : (p.monthlyPriceUsd ?? 0);
+        const isFree = p.slug === 'free' || priceNum === 0;
         const name = lang === 'ar' ? p.nameAr : p.nameEn;
         const desc = lang === 'ar' ? (p.descriptionAr || '') : (p.descriptionEn || '');
-        const priceNum = currency === 'OMR' ? p.monthlyPriceOmr : p.monthlyPriceEgp;
         const priceUnit = isFree
           ? (lang === 'ar' ? 'مجانًا دائمًا' : 'Free forever')
-          : (currency === 'OMR' ? (lang === 'ar' ? 'ر.ع / شهريًا' : 'OMR / month') : (lang === 'ar' ? 'ج.م / شهريًا' : 'EGP / month'));
+          : currency === 'OMR'
+            ? (lang === 'ar' ? 'ر.ع / شهريًا' : 'OMR / month')
+            : currency === 'EGP'
+              ? (lang === 'ar' ? 'ج.م / شهريًا' : 'EGP / month')
+              : (lang === 'ar' ? 'دولار / شهريًا' : 'USD / month');
 
         const storageGb = p.maxStorageBytes ? Math.round(p.maxStorageBytes / (1024 * 1024 * 1024)) : null;
         const studentLabel = p.maxStudents
@@ -383,8 +383,10 @@
           ctaButton = `<a class="btn btn-outline" href="${APP_URL}/register/teacher">${lang === 'ar' ? 'ابدأ مجانًا' : 'Start free'}</a>`;
         } else {
           const cleanPhone = (supportWhatsapp || '+201551937083').replace(/[^\d]/g, '');
-          const waMsgAr = `مرحباً، أود الاشتراك في خطة ${p.nameAr} (${currency === 'OMR' ? p.monthlyPriceOmr + ' ر.ع' : p.monthlyPriceEgp + ' ج.م'}/شهرياً)`;
-          const waMsgEn = `Hello, I would like to subscribe to the ${p.nameEn} plan (${currency === 'OMR' ? p.monthlyPriceOmr + ' OMR' : p.monthlyPriceEgp + ' EGP'}/month)`;
+          const currLabelAr = currency === 'OMR' ? p.monthlyPriceOmr + ' ر.ع' : currency === 'EGP' ? p.monthlyPriceEgp + ' ج.م' : '$' + (p.monthlyPriceUsd ?? 0);
+          const currLabelEn = currency === 'OMR' ? p.monthlyPriceOmr + ' OMR' : currency === 'EGP' ? p.monthlyPriceEgp + ' EGP' : '$' + (p.monthlyPriceUsd ?? 0) + ' USD';
+          const waMsgAr = `مرحباً، أود الاشتراك في خطة ${p.nameAr} (${currLabelAr}/شهرياً)`;
+          const waMsgEn = `Hello, I would like to subscribe to the ${p.nameEn} plan (${currLabelEn}/month)`;
           const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lang === 'ar' ? waMsgAr : waMsgEn)}`;
           ctaButton = `<a class="btn btn-primary" href="${waUrl}" target="_blank" rel="noopener noreferrer">${lang === 'ar' ? 'تفعيل الخطة عبر واتساب' : 'Upgrade via WhatsApp'}</a>`;
         }
@@ -408,10 +410,11 @@
       .then((data) => {
         if (data) {
           if (data.supportWhatsapp) supportWhatsapp = data.supportWhatsapp;
-          if (!userSelectedCurrency && (data.defaultCurrency === 'EGP' || data.defaultCurrency === 'OMR')) {
+          if (!userSelectedCurrency && (data.defaultCurrency === 'EGP' || data.defaultCurrency === 'OMR' || data.defaultCurrency === 'USD')) {
             currency = data.defaultCurrency;
             document.getElementById('btn-curr-omr')?.classList.toggle('active', currency === 'OMR');
             document.getElementById('btn-curr-egp')?.classList.toggle('active', currency === 'EGP');
+            document.getElementById('btn-curr-usd')?.classList.toggle('active', currency === 'USD');
           }
           if (Array.isArray(data.plans) && data.plans.length > 0) {
             publicPlans = data.plans;

@@ -43,9 +43,28 @@ async function findUserId(identifier: string): Promise<string | null> {
   return user?.id ?? null;
 }
 
-async function findSessionUserId(req: Request): Promise<string | null> {
-  const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
-  return session?.user?.id ?? null;
+type SessionAuditContext = {
+  userId: string;
+  userRole: string;
+  impersonatedBy: string | null;
+};
+
+async function findSessionAuditContext(req: Request): Promise<SessionAuditContext | null> {
+  const session = await auth.api.getSession({
+    headers: fromNodeHeaders(req.headers),
+    query: { disableCookieCache: true, disableRefresh: true },
+  });
+  if (!session?.user?.id) return null;
+  const sessionRecord = session.session as Record<string, any> | undefined;
+  const userRecord = session.user as Record<string, any>;
+  return {
+    userId: session.user.id,
+    userRole: String(userRecord.role ?? ''),
+    impersonatedBy:
+      typeof sessionRecord?.impersonatedBy === 'string' && sessionRecord.impersonatedBy
+        ? sessionRecord.impersonatedBy
+        : null,
+  };
 }
 
 /** Audit successful and failed login / register / logout attempts. */
@@ -55,27 +74,37 @@ export function authAuditMiddleware() {
     if (req.method !== 'POST' || !kind) return next();
 
     // Sign-out revokes the session, so resolve its owner before the handler runs.
-    const sessionUserId =
-      kind === 'logout' ? await findSessionUserId(req).catch(() => null) : null;
+    const sessionCtx =
+      kind === 'logout' ? await findSessionAuditContext(req).catch(() => null) : null;
 
     res.on('finish', () => {
       void (async () => {
         try {
           const ok = res.statusCode >= 200 && res.statusCode < 400;
+          const impersonatedBy = sessionCtx?.impersonatedBy ?? null;
           const actorId =
-            sessionUserId ?? (kind === 'logout' ? null : await findUserId(identifierOf(req)));
+            impersonatedBy ??
+            sessionCtx?.userId ??
+            (kind === 'logout' ? null : await findUserId(identifierOf(req)));
           if (!actorId) return;
+          const targetId = sessionCtx?.userId ?? actorId;
           await db.insert(auditLogs).values({
             actorId,
             action: ok ? ACTIONS[kind].ok : ACTIONS[kind].fail,
             targetType: 'user',
-            targetId: actorId,
+            targetId,
             endpoint: req.originalUrl.split('?')[0],
             responseType: ok ? 'success' : 'error',
             metadata: {
               httpStatus: res.statusCode,
               ip: req.ip,
               userAgent: req.headers['user-agent'] ?? null,
+              ...(impersonatedBy && sessionCtx
+                ? {
+                    impersonatedUserId: sessionCtx.userId,
+                    impersonatedUserRole: sessionCtx.userRole,
+                  }
+                : {}),
             },
           });
         } catch (error) {

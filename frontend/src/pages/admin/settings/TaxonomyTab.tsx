@@ -4,7 +4,8 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../../lib/api';
 import { localizeName, useLang, type Key } from '../../../lib/i18n';
-import { Badge, Button, Card, ConfirmDialog, ErrorBox, Input, Select } from '../../../components/ui';
+import { Badge, Button, Card, ConfirmDialog, ErrorBox, Input } from '../../../components/ui';
+import { CountrySelect } from '../../../components/CountrySelect';
 import type { Country } from '../../../../../shared/api';
 
 type TaxonomyKind = 'grades' | 'semesters' | 'categories';
@@ -145,7 +146,7 @@ function Taxonomy({ kind }: { kind: TaxonomyKind }) {
       {kind === 'grades' && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-ink-soft">{t('country')}:</span>
-          {(['ALL', 'OM', 'EG'] as const).map((c) => (
+          {(['ALL', 'OM', 'EG', 'OTHER'] as const).map((c) => (
             <button
               key={c}
               type="button"
@@ -154,7 +155,7 @@ function Taxonomy({ kind }: { kind: TaxonomyKind }) {
                 countryFilter === c ? 'bg-primary text-white' : 'border border-line bg-white'
               }`}
             >
-              {c === 'ALL' ? t('allCountries') : c === 'OM' ? t('oman') : t('egypt')}
+              {c === 'ALL' ? t('allCountries') : c === 'OM' ? t('oman') : c === 'EG' ? t('egypt') : 'OTHER'}
             </button>
           ))}
         </div>
@@ -179,10 +180,7 @@ function Taxonomy({ kind }: { kind: TaxonomyKind }) {
             />
           </div>
           {kind === 'grades' && (
-            <Select label={t('country')} value={country} onChange={(e) => setCountry(e.target.value as Country)}>
-              <option value="OM">{t('oman')} (OM)</option>
-              <option value="EG">{t('egypt')} (EG)</option>
-            </Select>
+            <CountrySelect label={t('country')} showDialCode={false} value={country} onChange={(e) => setCountry(e.target.value as Country)} />
           )}
           <Button onClick={() => add.mutate()} disabled={!canAdd}>
             <Plus className="inline" size={16} /> {t('add')}
@@ -220,14 +218,12 @@ function Taxonomy({ kind }: { kind: TaxonomyKind }) {
                     dir="ltr"
                   />
                   {kind === 'grades' && (
-                    <Select
+                    <CountrySelect
+                      showDialCode={false}
                       value={editing.country ?? 'OM'}
                       onChange={(e) => setEditing({ ...editing, country: e.target.value as Country })}
                       aria-label={t('country')}
-                    >
-                      <option value="OM">{t('oman')} (OM)</option>
-                      <option value="EG">{t('egypt')} (EG)</option>
-                    </Select>
+                    />
                   )}
                   <Button
                     onClick={() => rename.mutate(editing)}

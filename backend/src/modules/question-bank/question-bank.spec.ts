@@ -290,6 +290,194 @@ describe('Question Bank & Timed/Randomized Quizzes', () => {
       await t1.delete(`/api/teacher/quizzes/${quizId}`);
       void t2Id;
     });
+
+    it('supports optional imageKey on question bank items, preserves it on import, and auto-saves quiz questions with dedup/opt-out', async () => {
+      // 1. Presigned upload validation for question-bank-image (bad mime rejected)
+      const badUpload = await t1.post('/api/storage/question-bank-image').send({
+        fileName: 'diagram.svg',
+        mimeType: 'image/svg+xml',
+        fileSizeBytes: 1024,
+      });
+      expect(badUpload.status).toBe(400);
+
+      // 2. Reject foreign teacher's imageKey prefix
+      const foreignImg = await t1.post('/api/teacher/question-bank').send({
+        questionType: 'TRUE_FALSE',
+        prompt: 'Foreign image attempt',
+        imageKey: `question-bank/${t2Id}/hack.png`,
+        correctAnswer: 'true',
+      });
+      expect(foreignImg.status).toBe(403);
+
+      // 3. Create image-only bank item with own prefix
+      const bankImgKey = `question-bank/${world.teacher.id}/diagram-1.png`;
+      const imgItem = await t1.post('/api/teacher/question-bank').send({
+        subject: 'Physics',
+        difficulty: 'easy',
+        questionType: 'TRUE_FALSE',
+        prompt: '',
+        imageKey: bankImgKey,
+        correctAnswer: 'true',
+        explanation: 'Look at the diagram arrow.',
+      });
+      expect(imgItem.status).toBe(201);
+      expect(imgItem.body.imageKey).toBe(bankImgKey);
+      expect(imgItem.body).toHaveProperty('imageUrl');
+
+      // 4. Create quiz with saveToBank omitted (default false) -> should NOT add to bank
+      const bankCountBefore = (await t1.get('/api/teacher/question-bank')).body.length;
+      const optOutQuiz = await t1
+        .post(`/api/teacher/courses/${world.courseId}/quizzes`)
+        .send({
+          title: 'Opt-out Quiz',
+          targetType: 'course',
+          targetId: world.courseId,
+          questions: [
+            {
+              questionType: 'TRUE_FALSE',
+              prompt: 'Opt-out question unique xyz123',
+              correctAnswer: 'false',
+              points: 1,
+              displayOrder: 0,
+            },
+          ],
+        });
+      expect(optOutQuiz.status).toBe(201);
+      expect(optOutQuiz.body.questions[0].bankItemId).toBeNull();
+      expect((await t1.get('/api/teacher/question-bank')).body).toHaveLength(bankCountBefore);
+
+      // 5. Create quiz with saveToBank: true -> auto-adds & deduplicates identical question and existing bankItemId
+      const autoQuiz = await t1
+        .post(`/api/teacher/courses/${world.courseId}/quizzes`)
+        .send({
+          title: 'Auto-bank Quiz',
+          targetType: 'course',
+          targetId: world.courseId,
+          saveToBank: true,
+          questions: [
+            {
+              questionType: 'MCQ',
+              prompt: 'Auto-saved unique prompt abc999',
+              options: ['Alpha', 'Beta'],
+              correctAnswer: 'Alpha',
+              explanation: 'Alpha is correct.',
+              points: 2,
+              displayOrder: 0,
+            },
+            {
+              questionType: 'MCQ',
+              prompt: '  auto-saved unique prompt abc999  ',
+              options: ['Alpha', 'Beta'],
+              correctAnswer: 'Alpha',
+              points: 2,
+              displayOrder: 1,
+            },
+            {
+              questionType: 'TRUE_FALSE',
+              prompt: '',
+              imageKey: bankImgKey,
+              correctAnswer: 'true',
+              bankItemId: imgItem.body.id,
+              points: 1,
+              displayOrder: 2,
+            },
+          ],
+        });
+      expect(autoQuiz.status).toBe(201);
+      const q0 = autoQuiz.body.questions[0];
+      const q1 = autoQuiz.body.questions[1];
+      const q2 = autoQuiz.body.questions[2];
+      expect(q0.bankItemId).toBeTruthy();
+      expect(q0.explanation).toBe('Alpha is correct.');
+      expect(q1.bankItemId).toBe(q0.bankItemId);
+      expect(q2.bankItemId).toBe(imgItem.body.id);
+      expect(q2.imageKey).toBe(bankImgKey);
+      expect((await t1.get('/api/teacher/question-bank')).body).toHaveLength(bankCountBefore + 1);
+
+      // 6. Import image bank item into quiz -> preserves imageKey and sets bankItemId
+      const importRes = await t1
+        .post(`/api/teacher/quizzes/${optOutQuiz.body.id}/import-from-bank`)
+        .send({ itemIds: [imgItem.body.id] });
+      expect(importRes.status).toBe(201);
+      const imported = importRes.body.quiz.questions[1];
+      expect(imported.bankItemId).toBe(imgItem.body.id);
+      expect(imported.imageKey).toBe(bankImgKey);
+
+      await t1.delete(`/api/teacher/quizzes/${optOutQuiz.body.id}`);
+      await t1.delete(`/api/teacher/quizzes/${autoQuiz.body.id}`);
+      await t1.delete(`/api/teacher/question-bank/${q0.bankItemId}`);
+      await t1.delete(`/api/teacher/question-bank/${imgItem.body.id}`);
+    });
+
+    it('returns paginated and searchable entry-code usages scoped to owning teacher and group', async () => {
+      // Create an entry code on group 1 and have s1 use a fresh student to redeem it
+      const codeRes = await t1
+        .post(`/api/teacher/groups/${world.group1}/entry-codes`)
+        .send({ maxUses: 5 });
+      expect(codeRes.status).toBe(201);
+      const codeId = codeRes.body.code.id;
+      const entryCode = codeRes.body.code.code;
+
+      const sExtra = {
+        email: 'entry-search@student.om',
+        password: 'Passw0rd!123',
+        name: 'Tariq Al-Busaidi',
+        phoneNumber: '+96895551234',
+      };
+      await request(server).post('/api/onboarding/student').send(sExtra);
+      const sExtraUser = await getUserByEmail(sExtra.email);
+      await testPool.query(
+        `INSERT INTO group_entry_code_uses (entry_code_id, student_id) VALUES ($1, $2)`,
+        [codeId, sExtraUser.id],
+      );
+      await testPool.query(
+        `UPDATE group_entry_codes SET used_count = 1 WHERE id = $1`,
+        [codeId],
+      );
+
+      // Cross-teacher rejected (403)
+      const foreign = await t2.get(
+        `/api/teacher/groups/${world.group1}/entry-codes/${codeId}/usages`,
+      );
+      expect(foreign.status).toBe(403);
+
+      // Wrong group rejected (404)
+      const wrongGroup = await t1.get(
+        `/api/teacher/groups/${world.group2}/entry-codes/${codeId}/usages`,
+      );
+      expect(wrongGroup.status).toBe(404);
+
+      // Search by name matches
+      const byName = await t1
+        .get(`/api/teacher/groups/${world.group1}/entry-codes/${codeId}/usages`)
+        .query({ page: 1, limit: 10, q: 'tariq' });
+      expect(byName.status).toBe(200);
+      expect(byName.body.code.code).toBe(entryCode);
+      expect(byName.body.items).toHaveLength(1);
+      expect(byName.body.items[0].name).toBe('Tariq Al-Busaidi');
+      expect(byName.body.pagination).toEqual({
+        page: 1,
+        limit: 10,
+        total: 1,
+        totalPages: 1,
+      });
+
+      // Search by phone matches
+      const byPhone = await t1
+        .get(`/api/teacher/groups/${world.group1}/entry-codes/${codeId}/usages`)
+        .query({ q: '95551234' });
+      expect(byPhone.status).toBe(200);
+      expect(byPhone.body.items).toHaveLength(1);
+
+      // Non-matching search returns empty page
+      const empty = await t1
+        .get(`/api/teacher/groups/${world.group1}/entry-codes/${codeId}/usages`)
+        .query({ q: 'does-not-exist-zzz' });
+      expect(empty.status).toBe(200);
+      expect(empty.body.items).toEqual([]);
+      expect(empty.body.pagination.total).toBe(0);
+      expect(empty.body.pagination.totalPages).toBe(1);
+    });
   });
 
   describe('Timed & Randomized Quiz Execution', () => {

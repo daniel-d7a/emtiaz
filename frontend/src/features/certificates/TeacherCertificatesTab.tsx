@@ -17,7 +17,7 @@ import {
   type CertificateDto,
 } from '../../lib/api';
 import type { TeacherRoster } from '../../../../shared/api';
-import { formatDateTime, useLang } from '../../lib/i18n';
+import { useLang } from '../../lib/i18n';
 import {
   Badge,
   Button,
@@ -33,6 +33,7 @@ import {
   buildCertificateVerifyPath,
   CertificateStatusBadge,
   copyCertificateVerifyLink,
+  formatCertificateDate,
 } from './PrintableCertificate';
 
 type IssueFormValues = {
@@ -136,10 +137,12 @@ export function TeacherCertificatesTab({ groupId }: { groupId: string }) {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                    <CertificateStatusBadge status={cert.status} />
-                    {cert.scoreSummary && (
+                    {cert.status === 'revoked' && (
+                      <CertificateStatusBadge status={cert.status} />
+                    )}
+                    {cert.scoreSummary?.trim() && (
                       <Badge tone="primary" className="tabular-nums">
-                        {cert.scoreSummary}
+                        {cert.scoreSummary.trim()}
                       </Badge>
                     )}
                     <span
@@ -151,13 +154,13 @@ export function TeacherCertificatesTab({ groupId }: { groupId: string }) {
                   </div>
                   <h3 className="text-lg font-bold text-ink">{cert.studentName}</h3>
                   <p className="mt-0.5 text-xs text-ink-soft">
-                    {t('certificateIssuedAt')}: {formatDateTime(cert.issuedAt, lang)}
+                    {t('certificateIssuedAt')}: {formatCertificateDate(cert.issuedAt, lang)}
                   </p>
                   {cert.status === 'revoked' && (
                     <div className="mt-2 rounded-xl border border-danger/20 bg-danger-light px-3 py-2 text-xs text-danger">
                       {cert.revokedAt && (
                         <p className="font-semibold">
-                          {t('certificateRevokedAt')}: {formatDateTime(cert.revokedAt, lang)}
+                          {t('certificateRevokedAt')}: {formatCertificateDate(cert.revokedAt, lang)}
                         </p>
                       )}
                       {cert.revokedReason && (

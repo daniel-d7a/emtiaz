@@ -42,7 +42,7 @@ Docker Compose runs `web`, `api`, `db`, `redis`, and `rustfs`; a one-shot
 | `onboarding` | Role signup, `GET/PATCH /api/me`, avatar URL, categories, health |
 | `student` | Groups, join-by-code, curriculum, lesson view/completion, quizzes, grades. Decomposed into `StudentDashboardService`, `StudentCurriculumService`, and `StudentAssessmentsService` (with shared `student-access` guards and `StudentService` facade). |
 | `teacher` | Home stats, course/module/lesson CRUD, quizzes, homework, group settings/pacing/visibility, entry codes, roster, announcements, gradebook, group statistics, and plan entitlements. Decomposed into feature-scoped controllers (`TeacherController`, `TeacherAssessmentsController`, `TeacherGroupsController`, `TeacherGradebookController`) and bounded-context services: `TeacherCoursesService`, `TeacherAssessmentsService`, `TeacherGroupsService`, `TeacherGradebookService` (via `TeacherService` facade & `teacher-access` guards), plus `TeacherUsageService`, `TeacherPlansService`, and `TeacherRewardsService` (via `TeacherEntitlementsService` facade). |
-| `admin` | Global metrics, directories, suspend/delete/restore, manual enrollment, taxonomy, billing/plans/promos, notifications, audit. Decomposed into `AdminController`, `AdminUsersController`, `AdminContentController`, `AdminBillingController`, and `AdminAuditController`, backed by `AdminUsersService`, `AdminContentService`, `AdminBillingService`, `AdminAuditService` (via `AdminService` facade) and `AdminAnalyticsService`. |
+| `admin` | Global metrics, directories, suspend/delete/restore, manual enrollment, teacher impersonation, taxonomy, billing/plans/promos, notifications, audit. Decomposed into `AdminController`, `AdminUsersController`, `AdminContentController`, `AdminBillingController`, `AdminAuditController`, and `AdminImpersonationController`, backed by `AdminUsersService`, `AdminContentService`, `AdminBillingService`, `AdminAuditService` (via `AdminService` facade), `AdminAnalyticsService`, and `AdminImpersonationService`. |
 | `parent` | Link/unlink children by student phone, read-only progress, attendance, grades, and delivered reports |
 | `public` | Published course catalogue, teacher storefront/course detail, avatar/banner, branding/support, sitemap, robots |
 | `storage` | Presigned uploads, attachment records/downloads, avatars, banners |
@@ -55,13 +55,19 @@ Docker Compose runs `web`, `api`, `db`, `redis`, and `rustfs`; a one-shot
 | `jobs` | Global `JobsModule` / `JobsService`: BullMQ queue/worker over Redis when `REDIS_URL` is set, with synchronous inline fallback when unset; processes `monthly-summary`, `bulk-enrollment-notify`, and `group-announcement` jobs |
 
 Global providers in `app.module.ts`: `RedisModule`, `JobsModule`, Redis-backed throttler (when configured),
-`AuthGuard`, `RolesGuard`, and `AdminPermissionGuard`. Better Auth handles `/api/auth/*` directly; a
-login-lockout middleware runs in front of its sign-in routes, and HTTP `compression` middleware is enabled in `main.ts`.
+`AuthGuard`, `RolesGuard`, and `AdminPermissionGuard`. Express middleware in `main.ts` mounts
+`impersonationContextMiddleware` (per-request `AsyncLocalStorage` impersonation context for audit
+attribution) and HTTP `compression`. Better Auth handles `/api/auth/*` directly, fronted by
+`authAuditMiddleware`, `loginLockoutMiddleware`, and `impersonationAuthMiddleware` (blocking
+mutating `/api/auth/*` routes except sign-out and disabling refresh on `/api/auth/get-session`
+while impersonating).
 
 ## Identity and data model
 
 There is one authentication identity table, `user`, with a `role` enum:
-`ADMIN`, `TEACHER`, `STUDENT`, `PARENT`. Sessions and accounts reference that
+`ADMIN`, `TEACHER`, `STUDENT`, `PARENT`. Sessions (`session`, including nullable
+`impersonated_by` referencing `user.id` with `ON DELETE SET NULL` and
+`impersonator_session_id` for admin teacher impersonation) and accounts reference that
 row. Role-specific fields live on the same row (`landing_*` for teachers,
 `grade_id` and `date_of_birth` for students, `subject_category_id` for teachers).
 The rationale and the future profile-table option are in
@@ -227,8 +233,7 @@ contacts.
 ## Deployment and operations
 
 - `web/Dockerfile` builds the SPA and copies `landing/` into Caddy.
-- Caddy sets security headers, compresses, proxies `/api`, and falls back to
-  `index.html` for SPA routes.
+- Caddy (and the Cloudflare Worker static-asset handler `frontend/worker.js`) sets security headers, compresses, proxies `/api`, serves `/version.json` with `Cache-Control: no-store, no-cache, must-revalidate` and HTML responses with `Cache-Control: no-cache`, and falls back to `index.html` for SPA routes. Production Vite builds emit `dist/version.json` (`{ version, builtAt }`) matching the compile-time `__APP_BUILD_ID__` define so the web app's `versionCheck` poller and `vite:preloadError` listener display a non-dismissible `UpdateBanner` when a newer deployment is live.
 - GitHub Actions runs backend/frontend/mobile typecheck, backend/frontend
   tests, the frontend build, and a Compose validation/build.
 - Postgres and the object store are backed up by `scripts/backup.sh`; see
@@ -242,6 +247,12 @@ contacts.
   and tailed from the admin audit page.
 
 ## Documentation map
+
+- **Multi-country & USD pricing (`shared/countries.ts`):** Supports all Arab League ISO country codes plus `OTHER`, with `OM -> OMR`, `EG -> EGP`, and all other countries resolving to `USD`. Non-OM/EG countries automatically fall back to the `OTHER` Grade 1–12 taxonomy while still allowing custom grades.
+- **Teacher reviews (`backend/src/modules/reviews/`):** Enrolled students and linked parents submit reviews (`PENDING` until teacher approval), while teachers can moderate reviews and add curated testimonials; approved reviews and aggregate rating appear on `/t/<slug>` alongside the teacher's validated intro video embed (`landing_video_url`).
+- **Notification dispatcher & Telegram (`backend/src/modules/notifications/`):** `NotificationDispatcherService` dispatches domain events (`NEW_LECTURE`, `NEW_HOMEWORK`, `LIVE_SESSION_SCHEDULED`, `ABSENT_ALERT`, `HOMEWORK_GRADED`, `CERTIFICATE_ISSUED`, `PARENT_WEEKLY_REPORT`) over BullMQ (or inline fallback) using per-teacher, per-event channel rules (`IN_APP`, `TELEGRAM_DM`, `TELEGRAM_CHANNEL`, plus pluggable `WHATSAPP`). `TelegramService` operates through a single platform bot (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_USERNAME` / `TELEGRAM_WEBHOOK_SECRET`) with single-use deep-link and `/link` tokens so neither students nor teachers need to create a bot.
+- **Landing analytics & changelog:** `landing/branding.js` records deduplicated visits via `POST /api/public/analytics/visit` and preserves UTM/landing attribution through registration (`GET /api/admin/analytics/landing`). Teachers see a one-time What's New modal synced via `PATCH /api/me/changelog-seen` plus the `/updates` changelog page.
+- **Named query helpers (`*.queries.ts`):** Complex Drizzle queries are extracted into co-located named functions (`teacher-usage.queries.ts`, `student-dashboard.queries.ts`, `admin-analytics.queries.ts`) instead of a generic repository layer.
 
 - [`README.md`](./README.md) — docs index and ADR list
 - [`security.md`](./security.md) — authorization matrix and hardening

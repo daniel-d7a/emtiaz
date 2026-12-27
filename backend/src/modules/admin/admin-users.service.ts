@@ -239,7 +239,7 @@ export class AdminUsersService {
       .set({ mustChangePassword: true, updatedAt: new Date() })
       .where(eq(users.id, userId));
 
-    await db.execute(sql`DELETE FROM session WHERE user_id = ${userId}`);
+    await db.execute(sql`DELETE FROM session WHERE user_id = ${userId} OR impersonated_by = ${userId}`);
     await sessionRevocationStore.markBypass(userId);
 
     await this.auditService.audit(adminId, 'user.password.reset', 'user', userId, {
@@ -264,7 +264,7 @@ export class AdminUsersService {
     if (!user || user.deletedAt) throw new NotFoundException('User not found');
     await db.update(users).set({ isActive }).where(eq(users.id, userId));
     if (!isActive && opts.revokeSessions !== false) {
-      await db.execute(sql`DELETE FROM session WHERE user_id = ${userId}`);
+      await db.execute(sql`DELETE FROM session WHERE user_id = ${userId} OR impersonated_by = ${userId}`);
     }
     await sessionRevocationStore.markBypass(userId);
     if (user.role === 'TEACHER') {
@@ -302,7 +302,7 @@ export class AdminUsersService {
       .update(users)
       .set({ isActive: false, deletedAt: new Date() })
       .where(eq(users.id, userId));
-    await db.execute(sql`DELETE FROM session WHERE user_id = ${userId}`);
+    await db.execute(sql`DELETE FROM session WHERE user_id = ${userId} OR impersonated_by = ${userId}`);
     await sessionRevocationStore.markBypass(userId);
     await this.invalidateEntitlementsForUser(user);
     if (user.role === 'TEACHER') {

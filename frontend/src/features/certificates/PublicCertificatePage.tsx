@@ -3,7 +3,7 @@ import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Copy, Printer, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
 import { ApiError, certificatesApi } from '../../lib/api';
-import { formatDateTime, useLang } from '../../lib/i18n';
+import { useLang } from '../../lib/i18n';
 import { applyPageMeta } from '../../lib/meta';
 import {
   Button,
@@ -15,6 +15,7 @@ import {
 import {
   CertificateStatusBadge,
   copyCertificateVerifyLink,
+  formatCertificateDate,
   PrintableCertificate,
 } from './PrintableCertificate';
 
@@ -45,7 +46,7 @@ export function PublicCertificatePage() {
     const description =
       data.status === 'revoked'
         ? t('certificateVerifiedRevokedHint')
-        : `${data.courseTitle} (${data.groupName}) — ${data.teacherName}`;
+        : `${data.courseTitle} — ${data.teacherName}`;
     return applyPageMeta({
       title,
       description,
@@ -56,7 +57,7 @@ export function PublicCertificatePage() {
   }, [data, t, lang]);
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
+    <div className="mx-auto flex max-w-4xl flex-col gap-4 p-4">
       {certQuery.isLoading ? (
         <div className="flex flex-col gap-3" aria-busy="true">
           <Skeleton className="h-20 w-full" />
@@ -120,7 +121,9 @@ export function PublicCertificatePage() {
                 </span>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <CertificateStatusBadge status={data.status} />
+                    {data.status === 'revoked' && (
+                      <CertificateStatusBadge status={data.status} />
+                    )}
                     <span
                       dir="ltr"
                       className="rounded-lg border border-line bg-surface px-2 py-0.5 font-mono text-xs font-bold text-primary-dark"
@@ -139,7 +142,7 @@ export function PublicCertificatePage() {
                   </p>
                   {data.status === 'revoked' && data.revokedAt && (
                     <p className="mt-1 text-xs text-danger">
-                      {t('certificateRevokedAt')}: {formatDateTime(data.revokedAt, lang)}
+                      {t('certificateRevokedAt')}: {formatCertificateDate(data.revokedAt, lang)}
                     </p>
                   )}
                   {data.status === 'revoked' && data.revokedReason && (

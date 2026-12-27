@@ -70,7 +70,35 @@ export default {
       });
     }
 
+    if (url.pathname === '/version.json') {
+      const versionUrl = new URL('/version.json', url.origin);
+      const versionResponse = await env.ASSETS.fetch(
+        new Request(versionUrl.toString(), {
+          method: request.method,
+          headers: request.headers,
+        }),
+      );
+      const headers = new Headers(versionResponse.headers);
+      headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+      headers.set('Pragma', 'no-cache');
+      return new Response(versionResponse.body, {
+        status: versionResponse.status,
+        statusText: versionResponse.statusText,
+        headers,
+      });
+    }
+
     const assetResponse = await fetchAssetForRequest(request, env, url);
-    return maybeRewriteSeoResponse(request, assetResponse, url.pathname, apiOrigin);
+    const response = await maybeRewriteSeoResponse(request, assetResponse, url.pathname, apiOrigin);
+    if ((response.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
+      const headers = new Headers(response.headers);
+      headers.set('Cache-Control', 'no-cache');
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+    }
+    return response;
   },
 };

@@ -95,6 +95,7 @@ describe('Phase 3: student endpoints', () => {
     );
     const res = await s1.get(`/api/student/groups/${world.group1}/curriculum`);
     expect(res.status).toBe(200);
+    expect(res.body.teacher.id).toBe(world.teacher.id);
     expect(res.body.teacher.theme.primary).toBe('#1D4ED8');
     expect(res.body.teacher.slug).toBe('teacher-page');
     expect(res.body.modules[0].lessons).toHaveLength(2);
@@ -226,6 +227,9 @@ describe('Phase 3: student endpoints', () => {
     expect(res3.status).toBe(200);
     expect(res3.body.quizzes).toHaveLength(1);
     expect(res3.body.quizzes[0].score).toBe(2);
+    expect(res3.body.quizzes[0].attemptsCount).toBe(3);
+    expect(res3.body.quizzes[0].scope).toBe('lesson');
+    expect(res3.body.quizzes[0].submittedAt).toBeTruthy();
 
     const reopened = await s1.get(`/api/student/groups/${world.group1}/quizzes/${world.quiz}`);
     expect(reopened.status).toBe(200);

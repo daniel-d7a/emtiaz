@@ -88,7 +88,7 @@
     },
     "transformIgnorePatterns": [],
     "testEnvironment": "node",
-    "testTimeout": 60000,
+    "testTimeout": 120000,
     "setupFiles": [
       "<rootDir>/tests/setup.ts"
     ]

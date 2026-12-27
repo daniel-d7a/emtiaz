@@ -10,12 +10,16 @@ import { ResendEmailSender, resendConfigured } from './resend-email.sender';
 import { NotificationSettingsService } from './notification-settings.service';
 import { InboxController } from './inbox.controller';
 import { MonthlySummaryService } from './monthly-summary.service';
+import { TelegramSender } from './telegram.sender';
+import { TelegramService } from './telegram.service';
+import { NotificationDispatcherService } from './notification-dispatcher.service';
+import { TelegramController } from './telegram.controller';
 import { StudentModule } from '../student/student.module';
 
 @Global()
 @Module({
   imports: [StudentModule],
-  controllers: [InboxController],
+  controllers: [InboxController, TelegramController],
   providers: [
     {
       provide: WHATSAPP_SENDER,
@@ -31,8 +35,18 @@ import { StudentModule } from '../student/student.module';
     },
     NotificationSettingsService,
     NotificationsService,
+    TelegramSender,
+    TelegramService,
+    NotificationDispatcherService,
     MonthlySummaryService,
   ],
-  exports: [NotificationsService, NotificationSettingsService, MonthlySummaryService],
+  exports: [
+    NotificationsService,
+    NotificationSettingsService,
+    TelegramSender,
+    TelegramService,
+    NotificationDispatcherService,
+    MonthlySummaryService,
+  ],
 })
 export class NotificationsModule {}

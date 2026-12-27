@@ -1,6 +1,17 @@
+import type { Country, Currency } from './countries';
+export {
+  COUNTRY_CODES,
+  ARAB_COUNTRIES,
+  isCountryCode,
+  getCountryMeta,
+  countryCurrency,
+  gradeCountryFor,
+  type Country,
+  type Currency,
+  type CountryMeta,
+} from './countries';
+
 export type Role = 'ADMIN' | 'TEACHER' | 'STUDENT' | 'PARENT';
-export type Country = 'OM' | 'EG';
-export type Currency = 'OMR' | 'EGP';
 export type CourseType = 'ACADEMIC' | 'GENERAL';
 export type QuestionType = 'MCQ' | 'TRUE_FALSE' | 'WRITTEN';
 export type TeacherTheme = {
@@ -63,8 +74,12 @@ export type User = {
   monitoringCode?: string | null;
   landingSlug: string | null;
   landingBio: string | null;
+  landingVideoUrl?: string | null;
   landingTheme: TeacherTheme | null;
   landingPublished: boolean;
+  lastSeenChangelogId?: string | null;
+  telegramLinked?: boolean;
+  telegramUsername?: string | null;
   isTopTeacher: boolean;
   isActive: boolean;
   mustChangePassword: boolean;
@@ -102,10 +117,46 @@ export type SessionUser = Pick<User, 'id' | 'name' | 'email' | 'role'> &
       | 'courseFocus'
       | 'onboardingCompletedAt'
       | 'monitoringCode'
+      | 'lastSeenChangelogId'
     >
   > & { image?: string | null; permissions?: AdminPermission[] };
 
-export type Session = { user: SessionUser; session?: unknown } | null;
+export type ImpersonationInfo = {
+  adminId: string;
+  adminName: string;
+  adminEmail: string;
+  startedAt: string;
+  expiresAt: string;
+};
+
+export type ImpersonateTeacherResponse = {
+  ok: true;
+  teacher: {
+    id: string;
+    name: string;
+    email: string;
+  };
+  impersonation: ImpersonationInfo;
+};
+
+export type StopImpersonationResponse = {
+  ok: true;
+};
+
+export type MeImpersonationResponse = {
+  impersonation: ImpersonationInfo | null;
+};
+
+export type Session = {
+  user: SessionUser;
+  session?: {
+    id?: string;
+    impersonatedBy?: string | null;
+    impersonatorSessionId?: string | null;
+    [key: string]: unknown;
+  } & Record<string, unknown>;
+  impersonation?: ImpersonationInfo | null;
+} | null;
 
 export type AdminRole = {
   id: string;
@@ -271,6 +322,7 @@ export type MeResponse = {
   courseFocus?: CourseType;
   onboardingCompletedAt?: string | null;
   taughtGrades?: TaughtGrade[];
+  impersonation?: ImpersonationInfo | null;
 };
 export type GetMeResponse = MeResponse;
 export type StudentProfile = User & { monitoringCode?: string | null };
@@ -357,6 +409,8 @@ export type Plan = {
   yearlyMonthlyPriceOmr: number;
   monthlyPriceEgp: number;
   yearlyMonthlyPriceEgp: number;
+  monthlyPriceUsd: number;
+  yearlyMonthlyPriceUsd: number;
   maxStudents: number | null;
   maxStorageBytes: number | null;
   maxGroups: number | null;
@@ -380,6 +434,8 @@ export type PublicPlan = {
   yearlyMonthlyPriceOmr: number;
   monthlyPriceEgp: number;
   yearlyMonthlyPriceEgp: number;
+  monthlyPriceUsd: number;
+  yearlyMonthlyPriceUsd: number;
   maxStudents: number | null;
   maxStorageBytes: number | null;
   maxGroups: number | null;
@@ -391,7 +447,7 @@ export type PublicPlansResponse = {
   plans: PublicPlan[];
   yearlyPlanDiscountEnabled: boolean;
   supportWhatsapp: string | null;
-  defaultCurrency?: 'OMR' | 'EGP';
+  defaultCurrency?: Currency;
 };
 
 export type TeacherEntitlementStatus = 'ACTIVE' | 'TRIAL' | 'FREE' | 'EXPIRED';
@@ -522,6 +578,8 @@ export type CreatePlanDto = {
   yearlyMonthlyPriceOmr?: number;
   monthlyPriceEgp?: number;
   yearlyMonthlyPriceEgp?: number;
+  monthlyPriceUsd?: number;
+  yearlyMonthlyPriceUsd?: number;
   maxStudents?: number | null;
   maxStorageBytes?: number | null;
   maxGroups?: number | null;
@@ -541,6 +599,8 @@ export type UpdatePlanDto = {
   yearlyMonthlyPriceOmr?: number;
   monthlyPriceEgp?: number;
   yearlyMonthlyPriceEgp?: number;
+  monthlyPriceUsd?: number;
+  yearlyMonthlyPriceUsd?: number;
   maxStudents?: number | null;
   maxStorageBytes?: number | null;
   maxGroups?: number | null;
@@ -605,7 +665,7 @@ export type AdminTeacherEntitlementsResponse = {
 
 export type AdminAssignSubscriptionDto = {
   planId: string;
-  currency: 'OMR' | 'EGP';
+  currency: Currency;
   billingCycle: 'MONTHLY' | 'YEARLY';
   durationDays?: number;
   pricePaid?: number;
@@ -630,15 +690,19 @@ export type TeacherSummary = {
 };
 
 export type PublicTeacher = {
+  id?: string;
   name: string;
   email: string | null;
   phoneNumber: string | null;
   bio: string | null;
+  introVideoUrl: string | null;
   subject: string | null;
   avatarUrl: string | null;
   theme: TeacherTheme | null;
   bannerUrl: string | null;
   isTopTeacher: boolean;
+  ratingAverage: number | null;
+  ratingCount: number;
 };
 
 export type PublicCourseCard = Pick<
@@ -646,9 +710,50 @@ export type PublicCourseCard = Pick<
   'id' | 'title' | 'description' | 'courseType'
 > & { imageUrl: string | null };
 
+export type TeacherReviewStatus = 'PENDING' | 'APPROVED' | 'HIDDEN';
+export type TeacherReviewSource = 'STUDENT' | 'PARENT' | 'TEACHER_ADDED';
+
+export type PublicTeacherReview = {
+  id: string;
+  authorName: string;
+  authorRole: TeacherReviewSource;
+  rating: number;
+  comment: string;
+  verified: boolean;
+  createdAt: string;
+};
+
+export type TeacherReviewItem = PublicTeacherReview & {
+  teacherId: string;
+  studentId: string | null;
+  status: TeacherReviewStatus;
+  updatedAt: string;
+};
+
+export type SubmitStudentReviewDto = {
+  rating: number;
+  comment: string;
+};
+
+export type CreateTeacherReviewDto = {
+  authorName: string;
+  rating: number;
+  comment: string;
+};
+
+export type ModerateTeacherReviewDto = {
+  status: TeacherReviewStatus;
+};
+
+export type PaginatedTeacherReviews = {
+  items: TeacherReviewItem[];
+  pagination: PaginationMeta;
+};
+
 export type PublicTeacherPage = {
   teacher: PublicTeacher;
   courses: PublicCourseCard[];
+  reviews: PublicTeacherReview[];
   support: PublicSupport;
 };
 
@@ -734,6 +839,13 @@ export type GroupEntryCode = {
 export type TeacherEntryCodes = {
   group: Group;
   codes: GroupEntryCode[];
+};
+
+export type PaginatedEntryCodeUsages = {
+  group: Pick<Group, 'id' | 'name'>;
+  code: Pick<GroupEntryCode, 'id' | 'code' | 'maxUses' | 'usedCount' | 'usedUp' | 'createdAt'>;
+  items: GroupEntryCodeUse[];
+  pagination: PaginationMeta;
 };
 
 export type Module = {
@@ -846,6 +958,7 @@ export type StudentModule = Module & {
 export type StudentCurriculum = {
   course: Course;
   teacher: {
+    id?: string;
     name: string;
     theme: TeacherTheme | null;
     bannerUrl: string | null;
@@ -924,6 +1037,9 @@ export type GradeQuiz = {
   score: number;
   maxScore: number;
   pending: boolean;
+  submittedAt?: string | null;
+  attemptsCount?: number;
+  scope?: 'course' | 'module' | 'lesson';
 };
 
 export type ManualGrade = {
@@ -932,6 +1048,7 @@ export type ManualGrade = {
   maxScore: number;
   score: number | null;
   note: string | null;
+  createdAt?: string | null;
 };
 
 export type StudentHomeworkGrade = {
@@ -943,6 +1060,9 @@ export type StudentHomeworkGrade = {
   status: HomeworkSubmissionStatus | string;
   isLate: boolean;
   teacherFeedback: string | null;
+  submittedAt?: string | null;
+  gradedAt?: string | null;
+  lessonTitle?: string | null;
 };
 
 export type StudentGrades = {
@@ -980,6 +1100,8 @@ export type TeacherCourse = Course & {
 export type TeacherQuizQuestion = QuizQuestion & {
   imageKey: string | null;
   correctAnswer: string;
+  explanation?: string | null;
+  bankItemId?: string | null;
 };
 
 export type TeacherQuiz = Quiz & { questions: TeacherQuizQuestion[] };
@@ -1148,8 +1270,65 @@ export type ParentChild = {
   email: string;
   phoneNumber: string | null;
   gradeId: string | null;
+  image?: string | null;
+  avatarUrl?: string | null;
   groups: ParentChildGroup[];
   reports: ParentReport[];
+};
+
+export type ParentReportPeriod = 'week' | 'month';
+
+export type ParentChildPeriodReport = {
+  studentId: string;
+  period: ParentReportPeriod;
+  startDate: string;
+  endDate: string;
+  attendance: {
+    present: number;
+    absent: number;
+    total: number;
+    percent: number;
+    items: Array<{
+      lessonId: string;
+      lessonTitle: string;
+      courseTitle: string;
+      groupName: string;
+      isPresent: boolean;
+      markedAt: string;
+    }>;
+  };
+  grades: {
+    averagePercent: number | null;
+    quizCount: number;
+    items: Array<{
+      quizId: string;
+      title: string;
+      courseTitle: string;
+      groupName: string;
+      score: number;
+      maxScore: number;
+      pending: boolean;
+      submittedAt: string;
+    }>;
+  };
+  homework: {
+    submitted: number;
+    graded: number;
+    late: number;
+    pending: number;
+    items: Array<{
+      homeworkId: string;
+      title: string;
+      courseTitle: string;
+      groupName: string;
+      status: string;
+      score: number | null;
+      maxScore: number;
+      isLate: boolean;
+      teacherFeedback: string | null;
+      submittedAt: string;
+    }>;
+  };
 };
 
 export type InboxItem = {
@@ -1690,6 +1869,8 @@ export interface QuestionBankItemDto {
   tags: string[];
   questionType: QuestionType;
   prompt: string;
+  imageKey?: string | null;
+  imageUrl?: string | null;
   options: string[] | null;
   correctAnswer: string;
   explanation: string | null;
@@ -1705,6 +1886,7 @@ export interface CreateQuestionBankItemDto {
   tags?: string[];
   questionType: QuestionType;
   prompt: string;
+  imageKey?: string | null;
   options?: string[] | null;
   correctAnswer: string;
   explanation?: string | null;
@@ -1718,6 +1900,7 @@ export interface UpdateQuestionBankItemDto {
   tags?: string[];
   questionType?: QuestionType;
   prompt?: string;
+  imageKey?: string | null;
   options?: string[] | null;
   correctAnswer?: string;
   explanation?: string | null;
@@ -1807,5 +1990,154 @@ export interface PublicCertificateDto {
   revokedAt: string | null;
   revokedReason: string | null;
 }
+
+// ==========================================
+// LANDING & SIGNUP ANALYTICS
+// ==========================================
+
+export interface LandingVisitDto {
+  path: string;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+  referrer?: string | null;
+}
+
+export interface SignupAttributionDto {
+  signupSource?: string | null;
+  signupMedium?: string | null;
+  signupCampaign?: string | null;
+  signupLandingPage?: string | null;
+  signupReferrer?: string | null;
+}
+
+export interface AdminLandingAnalyticsSourceRow {
+  source: string;
+  medium: string | null;
+  campaign: string | null;
+  visits: number;
+  signups: number;
+  teacherSignups: number;
+  conversionRate: number;
+}
+
+export interface AdminLandingAnalyticsPageRow {
+  path: string;
+  visits: number;
+  signups: number;
+}
+
+export interface AdminLandingAnalyticsDto {
+  days: number;
+  totalVisits: number;
+  attributedSignups: number;
+  attributedTeacherSignups: number;
+  conversionRate: number;
+  bySource: AdminLandingAnalyticsSourceRow[];
+  byPage: AdminLandingAnalyticsPageRow[];
+}
+
+// ==========================================
+// WHAT'S NEW / CHANGELOG
+// ==========================================
+
+export interface ChangelogEntry {
+  id: string;
+  date: string;
+  badgeAr: string;
+  badgeEn: string;
+  titleAr: string;
+  titleEn: string;
+  summaryAr: string;
+  summaryEn: string;
+  highlightsAr: string[];
+  highlightsEn: string[];
+  ctaPath?: string;
+  ctaLabelAr?: string;
+  ctaLabelEn?: string;
+}
+
+export interface MarkChangelogSeenDto {
+  lastSeenChangelogId: string;
+}
+
+// ==========================================
+// NOTIFICATION DISPATCHER & TELEGRAM
+// ==========================================
+
+export type NotificationEventType =
+  | 'NEW_LECTURE'
+  | 'NEW_HOMEWORK'
+  | 'LIVE_SESSION_SCHEDULED'
+  | 'ABSENT_ALERT'
+  | 'HOMEWORK_GRADED'
+  | 'CERTIFICATE_ISSUED'
+  | 'PARENT_WEEKLY_REPORT';
+
+export type NotificationChannel =
+  | 'IN_APP'
+  | 'TELEGRAM_DM'
+  | 'TELEGRAM_CHANNEL'
+  | 'WHATSAPP';
+
+export interface TeacherNotificationRuleDto {
+  eventType: NotificationEventType;
+  channel: NotificationChannel;
+  enabled: boolean;
+}
+
+export interface TeacherNotificationRulesResponse {
+  rules: TeacherNotificationRuleDto[];
+  telegramBotConfigured: boolean;
+  telegramBotUsername: string | null;
+  whatsappConfigured: boolean;
+}
+
+export interface UpdateTeacherNotificationRulesDto {
+  rules: TeacherNotificationRuleDto[];
+}
+
+export interface TelegramConnectionStatus {
+  botConfigured: boolean;
+  botUsername: string | null;
+  linked: boolean;
+  username: string | null;
+  linkedAt: string | null;
+}
+
+export interface TelegramConnectLinkResponse {
+  botConfigured: boolean;
+  botUsername: string | null;
+  deepLink: string | null;
+  code: string;
+  expiresAt: string;
+}
+
+export interface TelegramTargetDto {
+  id: string;
+  teacherId: string;
+  groupId: string | null;
+  groupName: string | null;
+  chatId: string;
+  chatType: 'group' | 'supergroup' | 'channel';
+  title: string;
+  isActive: boolean;
+  linkedAt: string;
+}
+
+export interface CreateTelegramChannelLinkDto {
+  groupId?: string | null;
+}
+
+export interface TelegramChannelLinkResponse {
+  botConfigured: boolean;
+  botUsername: string | null;
+  groupDeepLink: string | null;
+  linkCommand: string;
+  code: string;
+  groupId: string | null;
+  expiresAt: string;
+}
+
 
 

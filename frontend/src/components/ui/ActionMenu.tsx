@@ -24,6 +24,8 @@ export function ActionMenu({
   const [open, setOpen] = useState(false);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   const containerRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLButtonElement>(null);
   const closeMenu = useCallback(() => setOpen(false), []);
   const focusTrigger = useCallback(() => {
     containerRef.current?.querySelector('button')?.focus();
@@ -34,6 +36,23 @@ export function ActionMenu({
   }, [closeMenu, focusTrigger]);
 
   useEscapeDismiss(open, handleEscape);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node;
+      if (containerRef.current?.contains(target)) return;
+      if (menuRef.current?.contains(target)) return;
+      if (backdropRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('touchstart', onOutside);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('touchstart', onOutside);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -105,6 +124,7 @@ export function ActionMenu({
         createPortal(
           <>
             <button
+              ref={backdropRef}
               type="button"
               tabIndex={-1}
               aria-hidden="true"
@@ -112,6 +132,7 @@ export function ActionMenu({
               className="fixed inset-0 z-[60] cursor-default bg-transparent"
             />
             <div
+              ref={menuRef}
               role="menu"
               style={menuStyle}
               className="popover-enter fixed z-[70] min-w-44 rounded-xl border border-line bg-surface p-1 shadow-lg"

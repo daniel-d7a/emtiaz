@@ -3,6 +3,7 @@ import { api } from '../../../lib/api';
 
 export type NotificationSettings = {
   whatsappEnabled: boolean;
+  telegramEnabled?: boolean;
   emailEnabled: boolean;
   inAppEnabled: boolean;
   adminEnabled: boolean;

@@ -18,6 +18,7 @@ export function NotificationsTab({ settings }: { settings: NotificationSettings 
       <p className="mb-3 text-xs font-bold uppercase tracking-wide text-ink-soft">{t('channels')}</p>
       {([
         ['whatsappEnabled', 'whatsapp'],
+        ['telegramEnabled', 'telegramIntegration'],
         ['emailEnabled', 'email'],
         ['inAppEnabled', 'inApp'],
       ] as const).map(([key, label]) => (
@@ -25,7 +26,7 @@ export function NotificationsTab({ settings }: { settings: NotificationSettings 
           <input
             type="checkbox"
             className="size-4 accent-primary"
-            checked={settings[key]}
+            checked={Boolean(settings[key] ?? true)}
             onChange={(e) => updateSettings.mutate({ [key]: e.target.checked })}
           />
           {t(label)}

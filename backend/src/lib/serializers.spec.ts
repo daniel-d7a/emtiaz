@@ -2,7 +2,9 @@ import {
   serializeInboxItem,
   serializePlan,
   serializePublicTeacher,
+  serializeQuestionBankItem,
   serializeStudentAttachment,
+  serializeTeacherQuizQuestion,
   serializeTeacherSummary,
   serializeUser,
 } from './serializers';
@@ -128,6 +130,8 @@ describe('response serializers', () => {
       yearlyMonthlyPriceOmr: 8,
       monthlyPriceEgp: 500,
       yearlyMonthlyPriceEgp: 400,
+      monthlyPriceUsd: 25,
+      yearlyMonthlyPriceUsd: 19,
       maxStudents: 100,
       maxStorageBytes: 5368709120,
       maxGroups: 10,
@@ -141,5 +145,52 @@ describe('response serializers', () => {
     expect(plan.createdAt).toBe(date.toISOString());
     expect(plan.updatedAt).toBe(date.toISOString());
     expect(plan.maxStorageBytes).toBe(5368709120);
+  });
+
+  it('serializes question bank items with imageKey/imageUrl and teacher quiz questions with explanation/bankItemId', () => {
+    const bankItem = serializeQuestionBankItem(
+      {
+        id: 'qb-1',
+        teacherId: 't1',
+        subject: 'Physics',
+        gradeId: 'g1',
+        difficulty: 'medium',
+        tags: ['optics'],
+        questionType: 'MCQ',
+        prompt: 'What bends light?',
+        imageKey: 'question-bank/t1/lens.png',
+        options: ['Lens', 'Wall'],
+        correctAnswer: 'Lens',
+        explanation: 'Refraction occurs in a lens.',
+        points: 2,
+        createdAt: date,
+        updatedAt: date,
+      },
+      'Grade 10',
+      'https://cdn.example/lens.png',
+    );
+    expect(bankItem.imageKey).toBe('question-bank/t1/lens.png');
+    expect(bankItem.imageUrl).toBe('https://cdn.example/lens.png');
+    expect(bankItem.gradeName).toBe('Grade 10');
+
+    const question = serializeTeacherQuizQuestion(
+      {
+        id: 'qq-1',
+        quizId: 'qz-1',
+        bankItemId: 'qb-1',
+        questionType: 'MCQ',
+        prompt: 'What bends light?',
+        imageKey: 'question-bank/t1/lens.png',
+        options: ['Lens', 'Wall'],
+        correctAnswer: 'Lens',
+        explanation: 'Refraction occurs in a lens.',
+        points: 2,
+        displayOrder: 0,
+      },
+      'https://cdn.example/lens.png',
+    );
+    expect(question.explanation).toBe('Refraction occurs in a lens.');
+    expect(question.bankItemId).toBe('qb-1');
+    expect(question.imageUrl).toBe('https://cdn.example/lens.png');
   });
 });

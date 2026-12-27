@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, KeyRound, Link2, Plus, Printer } from 'lucide-react';
+import { Copy, KeyRound, Link2, Plus, Printer, Users } from 'lucide-react';
 import QRCode from 'qrcode';
 import { toast } from 'sonner';
 import { api } from '../../../lib/api';
-import { formatDateTime, useLang } from '../../../lib/i18n';
+import { useLang } from '../../../lib/i18n';
 import { Badge, Button, Card, ErrorBox, InfoHint, Input, Loading } from '../../../components/ui';
 import { PrintQrCodesDialog } from './PrintableEntryCodes';
 import { copyToClipboard } from './shared';
 import type { TeacherCourse, TeacherEntryCodes } from '../../../../../shared/api';
 
 export function EntryCodesTab({ groupId }: { groupId: string }) {
-  const { t, lang } = useLang();
+  const { t } = useLang();
   const qc = useQueryClient();
   const [maxUses, setMaxUses] = useState('10');
   const [printModalOpen, setPrintModalOpen] = useState(false);
@@ -109,26 +110,27 @@ export function EntryCodesTab({ groupId }: { groupId: string }) {
                     {t('usedBy')}: <span className="tabular-nums">{code.usedCount}</span>
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Button variant="ghost" className="!min-h-9 !px-3" onClick={() => copy(code.code)}>
+                    <Button variant="ghost" className="!min-h-9 !px-3 whitespace-nowrap" onClick={() => copy(code.code)}>
                       <Copy className="inline" size={16} /> {t('copyJoinCode')}
                     </Button>
-                    <Button variant="ghost" className="!min-h-9 !px-3" onClick={() => copy(joinUrl)}>
+                    <Button variant="ghost" className="!min-h-9 !px-3 whitespace-nowrap" onClick={() => copy(joinUrl)}>
                       <Link2 className="inline" size={16} /> {t('copyJoinLink')}
                     </Button>
+                    <Link
+                      to="/teacher/groups/$groupId/entry-codes/$codeId"
+                      params={{ groupId, codeId: code.id }}
+                      className="inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-1.5 text-sm font-semibold text-ink transition hover:border-primary hover:bg-primary-light/30 hover:text-primary-dark"
+                    >
+                      <Users size={16} className="shrink-0 text-primary" />
+                      <span>{t('viewUsages')}</span>
+                      <span className="tabular-nums text-xs text-ink-soft">
+                        ({code.usedCount}/{code.maxUses})
+                      </span>
+                    </Link>
                   </div>
                 </div>
                 <EntryCodeQr value={joinUrl} />
               </div>
-              {code.uses.length > 0 && (
-                <ul className="mt-4 flex flex-col divide-y divide-line border-t border-line pt-2">
-                  {code.uses.map((use) => (
-                    <li key={use.studentId} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                      <span className="font-semibold">{use.name}</span>
-                      <span className="text-ink-soft">{formatDateTime(use.usedAt, lang)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
             </Card>
           );
         })

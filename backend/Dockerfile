@@ -15,6 +15,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 # dist layout is flat in this container (no tests/ dir => no src/ nesting)
 ENV MIGRATIONS_DIR=/app/drizzle
+RUN apk add --no-cache font-dejavu
 COPY --chown=node:node backend/package.json backend/package-lock.json ./
 RUN npm ci --legacy-peer-deps --omit=dev && npm cache clean --force \
   && mkdir -p /app/logs && chown -R node:node /app

@@ -3,6 +3,10 @@ import { fetch as expoFetch } from 'expo/fetch';
 import { File } from 'expo-file-system';
 import type {
   Session,
+  ImpersonationInfo,
+  ImpersonateTeacherResponse,
+  StopImpersonationResponse,
+  MeImpersonationResponse,
   Country,
   Currency,
   Plan,
@@ -72,10 +76,32 @@ import type {
   StudentGradebook,
   HomeworkColumn,
   HomeworkCell,
+  PublicTeacherReview,
+  TeacherReviewItem,
+  SubmitStudentReviewDto,
+  CreateTeacherReviewDto,
+  ModerateTeacherReviewDto,
+  PaginatedTeacherReviews,
+  PaginatedEntryCodeUsages,
+  ParentReportPeriod,
+  ParentChildPeriodReport,
+  AdminLandingAnalyticsDto,
+  TeacherNotificationRulesResponse,
+  UpdateTeacherNotificationRulesDto,
+  TelegramConnectionStatus,
+  TelegramConnectLinkResponse,
+  TelegramTargetDto,
+  CreateTelegramChannelLinkDto,
+  TelegramChannelLinkResponse,
 } from '../../shared/api';
+import { ARAB_COUNTRIES, getCountryMeta } from '../../shared/countries';
 
 export type {
   User,
+  ImpersonationInfo,
+  ImpersonateTeacherResponse,
+  StopImpersonationResponse,
+  MeImpersonationResponse,
   GetMeResponse,
   StudentProfile,
   ParentLinkDto,
@@ -144,6 +170,23 @@ export type {
   StudentGradebook,
   HomeworkColumn,
   HomeworkCell,
+  PublicTeacherReview,
+  TeacherReviewItem,
+  SubmitStudentReviewDto,
+  CreateTeacherReviewDto,
+  ModerateTeacherReviewDto,
+  PaginatedTeacherReviews,
+  PaginatedEntryCodeUsages,
+  ParentReportPeriod,
+  ParentChildPeriodReport,
+  AdminLandingAnalyticsDto,
+  TeacherNotificationRulesResponse,
+  UpdateTeacherNotificationRulesDto,
+  TelegramConnectionStatus,
+  TelegramConnectLinkResponse,
+  TelegramTargetDto,
+  CreateTelegramChannelLinkDto,
+  TelegramChannelLinkResponse,
 } from '../../shared/api';
 
 /** API base: set EXPO_PUBLIC_API_URL to override (required with `expo start --tunnel`,
@@ -247,6 +290,9 @@ export const authApi = {
       credentials: 'include',
       signal: AbortSignal.timeout(8000),
     }).then((r) => (r.ok ? r.json() : null)),
+  getImpersonation: () => api<MeImpersonationResponse>('/api/me/impersonation'),
+  stopImpersonation: () =>
+    api<StopImpersonationResponse>('/api/admin/impersonation/stop', { method: 'POST' }),
   login: (identifier: string, password: string, country?: Country) =>
     identifier.includes('@')
       ? api('/api/auth/sign-in/email', { body: { email: identifier.trim(), password } })
@@ -310,6 +356,20 @@ export const teacherApi = {
     api<HomeworkRosterSummaryDto>(`/api/teacher/groups/${groupId}/homework/${homeworkId}/submissions`),
   gradeHomeworkSubmission: (groupId: string, homeworkId: string, studentId: string, dto: GradeHomeworkSubmissionDto) =>
     api<HomeworkSubmissionDto>(`/api/teacher/groups/${groupId}/homework/${homeworkId}/submissions/${studentId}/grade`, { method: 'POST', body: dto }),
+  getEntryCodeUsages: (
+    groupId: string,
+    codeId: string,
+    params?: { page?: number; limit?: number; q?: string },
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.page !== undefined) qs.set('page', String(params.page));
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params?.q?.trim()) qs.set('q', params.q.trim());
+    const q = qs.toString();
+    return api<PaginatedEntryCodeUsages>(
+      `/api/teacher/groups/${groupId}/entry-codes/${codeId}/usages${q ? `?${q}` : ''}`,
+    );
+  },
 };
 
 export const studentApi = {
@@ -324,11 +384,22 @@ export const studentApi = {
 export const parentApi = {
   getChildHomework: (studentId: string) =>
     api<ParentChildHomeworkDto[]>(`/api/parent/children/${studentId}/homework`),
+  getChildReport: (studentId: string, params?: { period?: ParentReportPeriod; date?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.period) qs.set('period', params.period);
+    if (params?.date) qs.set('date', params.date);
+    const q = qs.toString();
+    return api<ParentChildPeriodReport>(
+      `/api/parent/students/${studentId}/report${q ? `?${q}` : ''}`,
+    );
+  },
 };
 
 export const adminApi = {
   resetUserPassword: (userId: string, dto?: ResetUserPasswordDto) =>
     api<ResetUserPasswordResultDto>(`/api/admin/users/${userId}/reset-password`, { method: 'POST', body: dto }),
+  impersonateTeacher: (teacherId: string) =>
+    api<ImpersonateTeacherResponse>(`/api/admin/teachers/${teacherId}/impersonate`, { method: 'POST' }),
   getAnalyticsOverview: (params: number | AdminAnalyticsQueryParams = 30) => {
     const p = typeof params === 'number' ? { days: params } : params;
     const qs = new URLSearchParams();
@@ -377,26 +448,111 @@ export const adminApi = {
       `/api/admin/analytics/teachers/${teacherId}/followup`,
       { method: 'PATCH', body },
     ),
+  getAnalyticsLanding: (params: number | AdminAnalyticsQueryParams = 30) => {
+    const p = typeof params === 'number' ? { days: params } : params;
+    const qs = new URLSearchParams();
+    if (p.days !== undefined) qs.set('days', String(p.days));
+    if (p.from) qs.set('from', p.from);
+    if (p.to) qs.set('to', p.to);
+    const q = qs.toString();
+    return api<AdminLandingAnalyticsDto>(`/api/admin/analytics/landing${q ? `?${q}` : ''}`);
+  },
 };
+
+export const reviewsApi = {
+  listTeacherReviews: (params?: { page?: number; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.page !== undefined) qs.set('page', String(params.page));
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return api<PaginatedTeacherReviews>(`/api/teacher/reviews${q ? `?${q}` : ''}`);
+  },
+  createTeacherReview: (body: CreateTeacherReviewDto) =>
+    api<TeacherReviewItem>('/api/teacher/reviews', { method: 'POST', body }),
+  moderateReview: (id: string, body: ModerateTeacherReviewDto) =>
+    api<TeacherReviewItem>(`/api/teacher/reviews/${id}`, { method: 'PATCH', body }),
+  deleteReview: (id: string) =>
+    api<{ ok: true }>(`/api/teacher/reviews/${id}`, { method: 'DELETE' }),
+  submitStudentReview: (teacherId: string, body: SubmitStudentReviewDto) =>
+    api<TeacherReviewItem>(`/api/student/teachers/${teacherId}/reviews`, { method: 'POST', body }),
+  submitParentReview: (teacherId: string, body: SubmitStudentReviewDto) =>
+    api<TeacherReviewItem>(`/api/parent/teachers/${teacherId}/reviews`, { method: 'POST', body }),
+};
+
+export const notificationsDispatcherApi = {
+  getTelegramStatus: () => api<TelegramConnectionStatus>('/api/notifications/telegram/status'),
+  createTelegramConnectLink: () =>
+    api<TelegramConnectLinkResponse>('/api/notifications/telegram/connect-link', { method: 'POST' }),
+  testTelegramUser: () =>
+    api<{ ok: boolean; status: string }>('/api/notifications/telegram/test', { method: 'POST' }),
+  disconnectTelegramUser: () =>
+    api<{ ok: true }>('/api/notifications/telegram/disconnect', { method: 'DELETE' }),
+  getTeacherRules: () => api<TeacherNotificationRulesResponse>('/api/teacher/notifications/rules'),
+  updateTeacherRules: (body: UpdateTeacherNotificationRulesDto) =>
+    api<TeacherNotificationRulesResponse>('/api/teacher/notifications/rules', {
+      method: 'PUT',
+      body,
+    }),
+  listTeacherTelegramTargets: () =>
+    api<TelegramTargetDto[]>('/api/teacher/notifications/telegram/targets'),
+  createTelegramChannelLink: (body?: CreateTelegramChannelLinkDto) =>
+    api<TelegramChannelLinkResponse>('/api/teacher/notifications/telegram/channel-link', {
+      method: 'POST',
+      body: body ?? {},
+    }),
+  disconnectTelegramTarget: (id: string) =>
+    api<{ ok: true }>(`/api/teacher/notifications/telegram/targets/${id}`, { method: 'DELETE' }),
+};
+
+export const changelogApi = {
+  markSeen: (lastSeenChangelogId: string) =>
+    api<{ ok: true; lastSeenChangelogId: string }>('/api/me/changelog-seen', {
+      method: 'PATCH',
+      body: { lastSeenChangelogId },
+    }),
+};
+
+const DIAL_CODE_DIGITS = ARAB_COUNTRIES.filter((c) => c.dialCode.length > 1)
+  .map((c) => ({
+    digits: c.dialCode.slice(1),
+    minTotal: c.dialCode.length - 1 + c.minNationalDigits,
+    maxTotal: c.dialCode.length - 1 + c.maxNationalDigits,
+  }))
+  .sort((a, b) => b.digits.length - a.digits.length);
 
 export function normalizePhone(input: string, country?: Country): string {
   const digits = input.replace(/\D/g, '');
   if (!digits) return '';
   if (digits.startsWith('00')) return `+${digits.slice(2)}`;
-  if (digits.startsWith('968') && digits.length === 11) return `+${digits}`;
-  if (digits.startsWith('20') && (digits.length === 12 || digits.length === 13)) return `+${digits}`;
-  if (country === 'EG' || (!country && digits.startsWith('01') && digits.length === 11)) {
-    if (digits.startsWith('01') && digits.length === 11) {
-      return `+20${digits.slice(1)}`;
-    }
-    if (digits.startsWith('1') && digits.length === 10) {
-      return `+20${digits}`;
+
+  for (const entry of DIAL_CODE_DIGITS) {
+    if (
+      digits.startsWith(entry.digits) &&
+      digits.length >= entry.minTotal &&
+      digits.length <= entry.maxTotal + 1
+    ) {
+      const rest = digits.slice(entry.digits.length);
+      if (rest.startsWith('0') && rest.length - 1 >= entry.minTotal - entry.digits.length) {
+        return `+${entry.digits}${rest.slice(1)}`;
+      }
+      return `+${digits}`;
     }
   }
-  if (country === 'OM' || !country) {
-    if (digits.length === 8) {
-      return `+968${digits.startsWith('0') ? digits.slice(1) : digits}`;
+
+  if (country && country !== 'OTHER') {
+    const meta = getCountryMeta(country);
+    const dial = meta.dialCode.slice(1);
+    const national = digits.startsWith('0') ? digits.slice(1) : digits;
+    if (national.length >= meta.minNationalDigits && national.length <= meta.maxNationalDigits) {
+      return `+${dial}${national}`;
     }
+  }
+
+  if (!country && digits.startsWith('01') && digits.length === 11) {
+    return `+20${digits.slice(1)}`;
+  }
+  if (!country && digits.length === 8) {
+    return `+968${digits.startsWith('0') ? digits.slice(1) : digits}`;
   }
   return `+${digits}`;
 }

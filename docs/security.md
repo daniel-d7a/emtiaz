@@ -75,6 +75,16 @@ permission list and `user.admin_role_id` links an admin to one; the global
 assigned role keeps full access. Assigning a role never grants teacher, student,
 or parent ownership rights. Anonymous attempts to access `/admin/*` route guards redirect to `/admin/login`.
 
+### Teacher Impersonation
+
+- Admins with the `teachers` permission may impersonate an active, non-deleted `TEACHER` via `POST /api/admin/teachers/:teacherId/impersonate` (`@Roles('ADMIN')`, `@RequirePermission('teachers')`) and exit via `POST /api/admin/impersonation/stop` (`@Roles('TEACHER', 'ADMIN', 'STUDENT', 'PARENT')`). Non-teacher targets and suspended teachers return `400`; missing or soft-deleted teachers return `404`; nested/chained impersonation or an ineligible admin (`!isActive`, soft-deleted, or `must_change_password = true`) returns `403`.
+- **Non-renewable 2-hour TTL:** Impersonation sessions store `session.impersonated_by` (FK to `user.id`, `ON DELETE SET NULL`) and `session.impersonator_session_id` (registered as Better Auth `session.additionalFields` with `input: false`) with a hard 2-hour `expires_at` (`overrideAll = true`). Better Auth's 30-day rolling refresh is prevented at four layers: `impersonate` sets Better Auth's signed `dontRememberToken` cookie (2h maxAge, cleared on stop); `AuthGuard` and `impersonationAuthMiddleware` pass `disableRefresh=true` (while normal web `authApi.session()` calls pass only `disableCookieCache=true` so regular 30-day rolling sessions still refresh every 24 hours); `databaseHooks.session.update.before` clamps `expiresAt` to `<= createdAt + 2h`; and `verifyImpersonatorSession` enforces the hard `createdAt + 2h` / `expiresAt` cap on every request.
+- **Full cookie attributes:** Clearing `sessionToken`, `sessionData`, and `dontRememberToken` always passes full cookie attributes (`httpOnly`, `secure`, `sameSite`, `path`, and `domain` when configured) so `__Secure-`-prefixed cookies clear reliably over HTTPS.
+- **Strict `/api/auth/*` allowlist:** `impersonationAuthMiddleware` (mounted ahead of `toNodeHandler(auth.handler)`) re-verifies the impersonator and enforces a strict allowlist while impersonating, permitting only `OPTIONS`, `GET /api/auth/get-session` (with forced `disableCookieCache=true&disableRefresh=true`), and `POST /api/auth/sign-out` (attributed in `auth-audit.ts` to `impersonatedBy` with `impersonatedUserId` and `impersonatedUserRole`). All other `/api/auth/*` endpoints (including `GET /list-sessions`, `GET /list-accounts`, `GET /verify-email`, `GET /callback/*`, `GET /delete-user/callback`, `GET /reset-password/:token`, `POST /change-password`, `POST /change-email`, `POST /update-user`, `POST /delete-user`, `POST /revoke-sessions`, `POST /link-social`, etc.) are rejected with `403`.
+- **Live admin re-verification & revocation:** Whenever `session.impersonatedBy` is present, `AuthGuard` bypasses `cookieCache` (`disableCookieCache: true, disableRefresh: true`) and verifies in PostgreSQL that the impersonating admin is still active, non-deleted, `role = 'ADMIN'`, `must_change_password = false`, and still holds the effective `teachers` permission (`admin_role_id IS NULL` or `admin_roles.permissions` includes `'teachers'`). If invalid (including mid-session role/permission revocation), the impersonation session is deleted, `sessionToken`/`sessionData`/`dontRememberToken` cookies are cleared, and `403` is returned. `AdminUsersService.resetUserPassword`, `setUserStatus` (suspend), and `deleteUser` delete sessions matching `WHERE user_id = userId OR impersonated_by = userId`; `OnboardingService.changePassword` deletes `WHERE impersonated_by = userId`; and Better Auth `databaseHooks.session.delete.after` deletes impersonation sessions referencing `impersonator_session_id = deletedSession.id` whenever a non-impersonation session is deleted (covering `reset-password`, `revoke-sessions`, `revoke-other-sessions`, `revoke-session`, and `sign-out`), terminating active impersonation sessions immediately and preventing session resurrection on stop.
+- **Restricted/no-op account endpoints & UX:** While impersonating, the target teacher's `must_change_password` redirect/gate is bypassed; `POST /api/me/change-password` returns `403`; `PATCH /api/me/changelog-seen` is a no-op returning `{ ok: true, lastSeenChangelogId }` without writing to the database; and `GET /api/me` and `GET /api/me/impersonation` return DB-verified `ImpersonationInfo | null`. If the teacher is suspended mid-session, `GET /api/me/impersonation` and `POST /api/admin/impersonation/stop` remain callable so the impersonation banner stays visible and the admin can exit cleanly.
+- **Audit attribution:** Starting and stopping impersonation write single `admin.impersonate.start` and `admin.impersonate.stop` rows (`@SkipAutoAudit()` prevents duplicate interceptor entries). Every impersonated mutation is attributed to `actorId = impersonator.id` with `{ impersonatedUserId, impersonatedUserRole }` spread last (preventing request-body spoofing) across both `AuditInterceptor` and direct service-level `AdminAuditService.audit()` calls via `AsyncLocalStorage` (`impersonationContextMiddleware`).
+
 ### Admin MCP API Key (`/api/admin/mcp/*`)
 
 - Endpoints under `/api/admin/mcp/*` are `@Public()` to Better Auth's session
@@ -94,6 +104,7 @@ or parent ownership rights. Anonymous attempts to access `/admin/*` route guards
 | Action | Admin | Teacher | Student | Parent |
 |---|---|---|---|---|
 | Global metrics, directories, suspend/delete/restore, taxonomy, audit | with permission | no | no | no |
+| Impersonate active teacher / exit impersonation | `teachers` permission (stop while impersonating) | no | no | no |
 | Create/edit own courses, modules, lessons, quizzes | no* | owner | no | no |
 | Manage private question bank & import into own quizzes | no | owner | no | no |
 | Create groups, pacing, roster, announcements, gradebook | no* | owner | no | no |
@@ -198,9 +209,14 @@ name into the taxonomy; editing or deleting taxonomy entries stays admin-only.
   `courses/<courseId>/lessons/<lessonId>/` and set a course cover under
   `courses/<courseId>/cover/` for a course they own. Avatar keys must stay under
   `avatars/<userId>/`; banner keys under `banners/<userId>/`.
-- Parents are read-only and must have a `parent_students` row. They cannot call
-  student write endpoints, curriculum, lessons, quizzes, or attachments. Child
-  attendance and delivered reports are returned only for linked students.
+- Parents are read-only and must have a `parent_students` row (`deleted_at IS NULL`
+  and non-deleted student). They cannot call student write endpoints, curriculum,
+  lessons, quizzes, or attachments. Child attendance, delivered reports, and
+  period reports (`GET /api/parent/students/:studentId/report?period=week|month`)
+  are returned only for linked students and respect hidden lesson/quiz/homework
+  group overrides.
+- Entry-code usage listings (`GET /api/teacher/groups/:groupId/entry-codes/:codeId/usages`)
+  require group ownership and confirm `:codeId` belongs to `:groupId`.
 - Student progress is computed from visible, unlocked lessons only, so locking
   or hiding a lesson cannot produce progress above 100%.
 - Certificates (`certificates`) require group/course ownership for teacher list/issue
@@ -229,9 +245,13 @@ name into the taxonomy; editing or deleting taxonomy entries stays admin-only.
   check, not a public bucket listing. Public catalogue and course detail
   resolve only published courses of a published, active teacher and expose no
   storage keys or lesson content.
-- Quiz question images are signed only on quiz payloads after the same
-  enrollment/unlock checks; teachers may use only keys under their course's
-  `quiz/` prefix.
+- Quiz question and question-bank images are images only (max 5 MB). Question
+  bank uploads (`POST /api/storage/question-bank-image`) are scoped to
+  `question-bank/<teacherId>/` and client cleanup allows that prefix. Quiz
+  question images are signed only on quiz payloads after enrollment/unlock
+  checks; teachers may use only keys under their course's `quiz/` prefix or
+  their own `question-bank/<teacherId>/` prefix, and any referenced
+  `bankItemId` must belong to the same teacher.
 - Lesson materials are readable only through the attachment download/file
   endpoints, which repeat the teacher ownership and student enrollment/unlock
   checks. The file endpoint 302s to a short-lived signed URL so inline previews
@@ -265,11 +285,19 @@ formula-injection sanitization:
 - `UsageService` strips sensitive keys (`email`, `phone`, `phoneNumber`, `name`,
   `password`, `token`, `body`, `message`, `content`, `text`) from `metadata`;
   no PII or message bodies are recorded.
-- Admin analytics endpoints (`/api/admin/analytics/*`) and follow-up updates
+- Public landing visit beacon (`POST /api/public/analytics/visit`) is rate-limited
+  (60/min) and only stores path, UTM tags, and referrer (no PII).
+- Admin analytics endpoints (`/api/admin/analytics/*`, including `/landing`) and follow-up updates
   (`PATCH /api/admin/analytics/teachers/:id/followup`) require `ADMIN` role and
   `overview` (or `teachers`) permission.
 - Retention: `usage_events` rows are retained for product activation/retention
   reporting and anonymized automatically if a user row is hard-deleted.
+
+## Teacher reviews, intro videos, and Telegram webhooks
+
+- **Student/parent reviews (`POST /api/student/teachers/:teacherId/reviews`, `POST /api/parent/teachers/:teacherId/reviews`):** Require an active enrollment (or active `parent_students` link to an enrolled student) in a non-deleted group/course owned by `:teacherId`. Submissions default to `PENDING` and only appear publicly on `/t/<slug>` after teacher approval (`PATCH /api/teacher/reviews/:id`, owner-scoped).
+- **Teacher intro video (`landingVideoUrl`):** Restricted to `TEACHER` role and allow-listed HTTPS video hosts (`youtube.com`, `youtu.be`, `youtube-nocookie.com`, `vimeo.com`, `loom.com`, `iframe.mediadelivery.net`).
+- **Telegram linking & webhook (`POST /api/public/telegram/webhook`):** Single-use short-lived tokens (`telegram_link_tokens`, 15m DM / 30m channel) are consumed atomically; linking a specific LMS group verifies teacher ownership of that group. Incoming webhook requests must present a matching `X-Telegram-Bot-Api-Secret-Token` header (compared in constant time) whenever `TELEGRAM_WEBHOOK_SECRET` is configured, and requests are rejected with `401` if `TELEGRAM_WEBHOOK_SECRET` is missing in production or whenever `TELEGRAM_BOT_TOKEN` is configured.
 
 ## Secrets and configuration
 

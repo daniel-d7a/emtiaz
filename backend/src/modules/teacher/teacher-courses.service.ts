@@ -21,6 +21,7 @@ import type {
   TeacherCurriculum,
   TeacherStats,
 } from '../../../shared/api';
+import { gradeCountryFor, isCountryCode, type Country } from '../../../shared/countries';
 import {
   serializeAttachment,
   serializeCourse,
@@ -231,22 +232,25 @@ export class TeacherCoursesService {
   }
 
   async listGrades(teacherId: string, country?: string): Promise<GradeItem[]> {
-    let targetCountry = country;
-    if (targetCountry !== 'OM' && targetCountry !== 'EG') {
+    let targetCountry: Country;
+    if (isCountryCode(country)) {
+      targetCountry = country;
+    } else {
       const [teacher] = await db
         .select({ country: users.country })
         .from(users)
         .where(eq(users.id, teacherId))
         .limit(1);
-      targetCountry = teacher?.country ?? 'OM';
+      targetCountry = (teacher?.country as Country) ?? 'OM';
     }
-    const cacheKey = CACHE_KEYS.grades(targetCountry);
+    const gradeCountry = gradeCountryFor(targetCountry);
+    const cacheKey = CACHE_KEYS.grades(gradeCountry);
     const cached = await this.redis?.getJson<GradeItem[]>(cacheKey);
     if (cached) return cached;
     const rows = await db
       .select()
       .from(grades)
-      .where(eq(grades.country, targetCountry as 'OM' | 'EG'))
+      .where(eq(grades.country, gradeCountry))
       .orderBy(asc(grades.displayOrder), asc(grades.nameEn));
     const serialized = rows.map(serializeGrade);
     await this.redis?.setJson(cacheKey, serialized, CACHE_TTL_SEC.taxonomy);
@@ -276,7 +280,7 @@ export class TeacherCoursesService {
           .from(users)
           .where(eq(users.id, teacherId))
           .limit(1);
-        gradeId = (await this.ensureGrade(dto.gradeName, teacher?.country ?? 'OM')).id;
+        gradeId = (await this.ensureGrade(dto.gradeName, gradeCountryFor(teacher?.country))).id;
       }
       if (!gradeId) throw new ForbiddenException('Academic courses need a grade');
     } else if (!categoryId && dto.categoryName?.trim()) {
@@ -306,7 +310,7 @@ export class TeacherCoursesService {
     return serializeCourse(course);
   }
 
-  private async ensureGrade(name: string, country: 'OM' | 'EG' = 'OM'): Promise<{ id: string }> {
+  private async ensureGrade(name: string, country: Country = 'OM'): Promise<{ id: string }> {
     const trimmed = name.trim();
     const [existing] = await db
       .select({ id: grades.id })

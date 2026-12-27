@@ -1,7 +1,9 @@
 import { createRootRoute, Outlet, useRouterState } from '@tanstack/react-router';
 import { AppShell, PublicTopBar } from '../components/AppShell';
+import { ImpersonationBanner } from '../components/ImpersonationBanner';
 import { RouteErrorFallback } from '../components/RouteErrorFallback';
 import { SiteBranding } from '../components/SiteBranding';
+import { UpdateBanner } from '../components/UpdateBanner';
 import { DemoBanner } from '../demo/DemoBanner';
 import { useLang } from '../lib/i18n';
 import { useSession } from '../lib/session';
@@ -17,6 +19,10 @@ function RootLayout() {
 
   return (
     <div className="min-h-screen min-w-0 bg-background">
+      <div className="sticky top-0 z-50">
+        <UpdateBanner />
+        <ImpersonationBanner />
+      </div>
       <SiteBranding />
       <DemoBanner />
       <a

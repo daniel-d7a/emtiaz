@@ -122,9 +122,18 @@ export class TeacherPlansService {
     const upgradeOptions: TeacherUpgradeOption[] = higherPlans.map((p) => {
       const occasion = this.occasionForLimitCross(p.slug);
       const eligible = !claimedOccasions.has(occasion);
-      const monthlyPrice = currency === 'EGP' ? p.monthlyPriceEgp : p.monthlyPriceOmr;
+      const monthlyPrice =
+        currency === 'EGP'
+          ? p.monthlyPriceEgp
+          : currency === 'OMR'
+            ? p.monthlyPriceOmr
+            : p.monthlyPriceUsd;
       const yearlyMonthlyPrice =
-        currency === 'EGP' ? p.yearlyMonthlyPriceEgp : p.yearlyMonthlyPriceOmr;
+        currency === 'EGP'
+          ? p.yearlyMonthlyPriceEgp
+          : currency === 'OMR'
+            ? p.yearlyMonthlyPriceOmr
+            : p.yearlyMonthlyPriceUsd;
       const firstMonthDiscountPrice = eligible ? yearlyMonthlyPrice : null;
 
       return {

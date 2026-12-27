@@ -11,7 +11,25 @@ Add new work as a ticket under the matching `.scratch/<feature>/issues/`
 directory. Record a structural decision as an ADR. Do not keep a parallel
 checklist here.
 
-- integrate google meet v1 (manual link + scheduling + timezone-aware auto-attendance)
+## To test
+
+New features from the Dec 16 update (test on `http://localhost:8088`):
+
+- **Live Sessions (Google Meet v1)**
+  - Teacher: inside a group's `live-sessions` tab — schedule a session with a Google Meet URL, start/end time, timezone handling (default `Asia/Muscat`), optional lesson link, and auto-mark attendance toggle
+  - Student: check the live sessions card in local timezone, click join, and verify attendance is auto-marked when enabled
+- **Admin MCP & Teacher Claim-Account Flow**
+  - Verify local stdio MCP server (`mcp-admin/`) against the backend `admin-mcp` endpoints
+  - Test `/claim-account` with a generated teacher claim token (valid, expired, and already-used states)
+- **Regression smoke checks (from modularization, perf & Zod v4 upgrade)**
+  - Core flows: login/register, teacher/student/parent dashboards, gradebook, homework, and RustFS file upload/download
+  - Form validation (Zod v4): Register, Profile, Admin Settings, Teacher Group, and Teacher Curriculum
+  - Deployment: verify incremental migrations apply cleanly on production without manual DB steps (squash commit was reverted in `55798a0`)
+- **Dec 23 additions (Notifications Dispatcher & Single-Bot Telegram)**
+  - **Notifications Dispatcher & Single-Bot Telegram:** Connect personal Telegram from Profile (1-click deep link / `/start CODE`), configure per-event rules and connect a Telegram channel/group via `/teacher/notifications` (`/link CODE`, zero bot creation)
+
+## Backlog / follow-ups
+
 - Google Meet v2 (later): Google Calendar OAuth (`teacher_integrations` with encrypted tokens) for 1-click auto-created Meet links once Google OAuth consent screen verification is complete
 
 ### Production Readiness & Infrastructure
@@ -49,7 +67,7 @@ marketplace that owns your students.**
 ### What to steal
 
 - Public tutor storefront: intro video, credentials, reviews, availability, and a
-  clear join/booking CTA on `/t/<slug>`.
+clear join/booking CTA on `/t/<slug>`.
 - Trial / intro lesson and simple booking with WhatsApp/email reminders.
 - Reviews, ratings, and visible social proof.
 - Messaging between teacher, student, and parent.
@@ -60,13 +78,13 @@ marketplace that owns your students.**
 ### Our moat
 
 - Cohorts and classes, not just 1:1: pacing, unlock rules, entry codes, rosters,
-  attendance.
+attendance.
 - Parents in the loop: read-only progress, grades, attendance, monthly reports.
 - Full teaching workflow: curriculum, homework, auto-graded quizzes, gradebook,
-  manual grading.
+manual grading.
 - Arabic-first and local curriculum (Oman grades and semesters).
 - The teacher keeps their students and brand; no marketplace commission or
-  disintermediation.
+disintermediation.
 - WhatsApp-native communication, local payments, low-bandwidth/offline tolerance.
 - Data ownership and export.
 
@@ -75,24 +93,24 @@ marketplace that owns your students.**
 ### Founding teachers (pre-launch)
 
 - Recruit 10 English teachers in Oman (school and freelance); free early access
-  plus concierge setup.
+plus concierge setup.
 - Do the setup for them: import the roster, create the first group, send parent
-  invites, print the QR sheet.
+invites, print the QR sheet.
 - Collect 2–3 testimonials and one case study.
 - Fix the top 3 friction points before public launch.
 
 ### Launch channels (first 30 days)
 
 - Oman teacher Facebook groups, English-teacher WhatsApp/Telegram groups, expat
-  teacher groups, and LinkedIn.
+teacher groups, and LinkedIn.
 - Partnerships: language institutes, teacher-training centres, British
-  Council/AMIDEAST alumni, school principals, teacher meetups.
+Council/AMIDEAST alumni, school principals, teacher meetups.
 - Content: short Instagram/TikTok/YouTube videos in Arabic and English — "one
-  link for your class", "how parents see progress", "auto-graded quizzes in 5
-  minutes".
+link for your class", "how parents see progress", "auto-graded quizzes in 5
+minutes".
 - Referrals: teacher-refers-teacher, parent invites, student join links.
 - Paid ads only after activation works: small Meta/Instagram and Google Search
-  budget targeted at Oman English teachers.
+budget targeted at Oman English teachers.
 
 ### Product-led loops
 
@@ -100,25 +118,12 @@ marketplace that owns your students.**
 - Group QR codes and join links.
 - Parent portal invites — each parent is a user and a distribution channel.
 
-### Remaining analytics to add
-
-- Signups by landing page / UTM attribution.
-
 ### Avoid
 
 - Broad "LMS for everyone" positioning.
 - Building a marketplace (two-sided cold start, payments, trust).
 - Paid ads before activation works.
 - Feature dumps; sell outcomes.
-
-## Production migrations & multi-replica safety
-
-- **Current behavior:** `backend/Dockerfile` runs `run-migrate.js` (Drizzle migrations from `backend/drizzle/`) and `db/bootstrap.js` (idempotent production seed/bootstrap) on container startup before `main.js`.
-- **Single replica:** Safe and automatic on every Railway deploy (as long as `backend/drizzle/` is committed).
-- **Multiple replicas caveat:** `applyMigrations` in `backend/src/db/migrate.ts` and `bootstrapProduction` in `backend/src/db/bootstrap.ts` do not currently hold a Postgres advisory lock. Two replicas booting simultaneously on a fresh migration or empty DB can race.
-- **When scaling past 1 replica:** Either:
-  1. Move `run-migrate.js && db/bootstrap.js` to Railway's **Pre-Deploy Command** so only one container runs migrations before replicas roll out, and keep `CMD` focused on `main.js`; or
-  2. Wrap `applyMigrations` and `bootstrapProduction` in `pg_advisory_lock(...)` so concurrent replicas wait cleanly.
 
 ## Codebase architecture & patterns review
 
@@ -132,19 +137,35 @@ marketplace that owns your students.**
 
 ### Patterns worth refactoring
 
-- **Very large backend controllers & "god services":** Unrelated sub-domains (courses, groups, homework, grading, attendance, etc.) are bundled into single files:
-  - Controllers: `admin.controller.ts` (840 lines), `teacher.controller.ts` (601 lines), `storage.controller.ts` (519 lines), `public.controller.ts` (478 lines).
-  - Services: `teacher.service.ts` (3,233 lines), `admin.service.ts` (2,090 lines), `teacher-entitlements.service.ts` (1,422 lines), `student.service.ts` (1,392 lines).
-  - **Fix:** Split `teacher` and `admin` into smaller feature-scoped controllers/services rather than introducing a repository layer.
-- **Giant frontend page components:** Several pages are 1,000+ lines in a single file:
-  - `frontend/src/pages/teacher/Group.tsx` (1,795 lines)
-  - `frontend/src/pages/admin/Settings.tsx` (1,528 lines)
-  - `frontend/src/pages/teacher/Curriculum.tsx` (1,415 lines)
-  - `frontend/src/pages/admin/Teachers.tsx` (1,128 lines)
-  - `frontend/src/pages/Profile.tsx` (963 lines)
-  - **Fix:** Extract focused subcomponents and custom hooks.
-- **Zod major version split (minor):** `backend/package.json` uses `zod` `^4.6.7` while `frontend/package.json` uses `zod` `^3.25.76`. Fine while `shared/` only exports TypeScript types, but align versions if Zod schemas are ever shared across both.
+- **Remaining large backend controllers:** `teacher`, `admin`, and `student` were split into bounded-context controllers/services, leaving:
+  - `backend/src/modules/public/public.controller.ts` (605 lines)
+  - `backend/src/modules/storage/storage.controller.ts` (590 lines)
 
 ## Pending verification
 
 - **Database backups not yet tested end-to-end:** `ops/backup/backup-r2.sh` and `scripts/restore-r2.sh` have passed syntax checks (`bash -n`), but have **not** been tested against a real Postgres dump + `age` encryption + R2 upload/restore cycle yet. Run a full backup & restore drill before relying on them in production.
+
+---
+
+# my notes
+
+## teacher
+
+- disable the notification page for the demo
+
+\- instead of the telegram note about the env var, just remove the telegram part if no env var
+
+\- in the teacher public page put the preview and its settings at the top please, and make the preview above the settings
+
+\- the certificate text is filling so little of the actual certificate, especially in the print, we can make some of the texts bigger to fill that or what do you think?
+
+\- in the teacher profile add a button to view the public page up above the settings in the public page tab
+
+\- remove any pills in the reviews cards please
+
+\- the group statistics charts shouldn't scroll vertically, they are doing that now
+
+\- make the default trials for a quiz 1
+
+\- remove "أعمدة الدرجات" from student  
+\- make "مقرراتي" or the mainpage have the group or course card full width and have them under each other

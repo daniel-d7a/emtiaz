@@ -24,6 +24,7 @@ import {
   users,
 } from '../../db/schema';
 import type { CategoryItem, GradeItem } from '../../../shared/api';
+import { isCountryCode, type Country } from '../../../shared/countries';
 import {
   serializeAdminCourseRow,
   serializeAdminGroupRow,
@@ -348,7 +349,7 @@ export class AdminContentService {
   // ---------- Taxonomy ----------
 
   async listGrades(country?: string): Promise<GradeItem[]> {
-    const validCountry = country === 'OM' || country === 'EG' ? country : undefined;
+    const validCountry = country && isCountryCode(country) ? country : undefined;
     const cacheKey = CACHE_KEYS.grades(validCountry);
     const cached = await this.redis?.getJson<GradeItem[]>(cacheKey);
     if (cached) return cached;
@@ -367,7 +368,7 @@ export class AdminContentService {
     name?: string;
     nameAr?: string;
     nameEn?: string;
-    country?: 'OM' | 'EG';
+    country?: Country;
     displayOrder?: number;
   }) {
     const nameEn = dto.nameEn?.trim() || dto.name?.trim() || dto.nameAr?.trim() || '';
@@ -393,7 +394,7 @@ export class AdminContentService {
       name?: string;
       nameAr?: string;
       nameEn?: string;
-      country?: 'OM' | 'EG';
+      country?: Country;
       displayOrder?: number;
     },
   ) {

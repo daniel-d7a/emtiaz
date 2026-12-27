@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { adminApi, type Plan } from '../../../lib/api';
+import { adminApi, type Country, type Currency, type Plan } from '../../../lib/api';
+import { countryCurrency } from '../../../lib/phone';
 import { useLang } from '../../../lib/i18n';
 import { Button, Dialog, Input, Select } from '../../../components/ui';
 
@@ -14,7 +15,7 @@ export function AssignSubscriptionDialog({
 }: {
   open: boolean;
   teacherId: string;
-  country: 'OM' | 'EG';
+  country: Country;
   plans: Plan[];
   onClose: () => void;
 }) {
@@ -23,9 +24,7 @@ export function AssignSubscriptionDialog({
 
   const paidPlans = plans.filter((p) => p.slug !== 'free');
   const [planId, setPlanId] = useState(paidPlans[0]?.id ?? plans[0]?.id ?? '');
-  const [currency, setCurrency] = useState<'OMR' | 'EGP'>(
-    country === 'EG' ? 'EGP' : 'OMR',
-  );
+  const [currency, setCurrency] = useState<Currency>(countryCurrency(country));
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'YEARLY'>(
     'MONTHLY',
   );
@@ -43,11 +42,17 @@ export function AssignSubscriptionDialog({
           ? selected.yearlyMonthlyPriceOmr * 12
           : selected.monthlyPriceOmr,
       );
-    } else {
+    } else if (currency === 'EGP') {
       setPricePaid(
         billingCycle === 'YEARLY'
           ? selected.yearlyMonthlyPriceEgp * 12
           : selected.monthlyPriceEgp,
+      );
+    } else {
+      setPricePaid(
+        billingCycle === 'YEARLY'
+          ? selected.yearlyMonthlyPriceUsd * 12
+          : selected.monthlyPriceUsd,
       );
     }
   }, [planId, currency, billingCycle, plans]);
@@ -101,10 +106,11 @@ export function AssignSubscriptionDialog({
           <Select
             label={t('currency')}
             value={currency}
-            onChange={(e) => setCurrency(e.target.value as 'OMR' | 'EGP')}
+            onChange={(e) => setCurrency(e.target.value as Currency)}
           >
             <option value="OMR">OMR (عُمان)</option>
             <option value="EGP">EGP (مصر)</option>
+            <option value="USD">USD (دول أخرى / Other)</option>
           </Select>
 
           <Select

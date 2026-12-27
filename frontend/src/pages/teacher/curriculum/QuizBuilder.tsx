@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { BookMarked, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../../lib/api';
 import { useLang } from '../../../lib/i18n';
-import { Button, ConfirmDialog, Dialog, ErrorBox, Input } from '../../../components/ui';
+import { Button, ConfirmDialog, Dialog, ErrorBox, IconButton, Input } from '../../../components/ui';
 import { ImportFromBankDialog } from '../../../features/question-bank';
 import type { TeacherQuiz } from '../../../../../shared/api';
 import {
@@ -30,10 +30,13 @@ export function QuizBuilder({ courseId, targetType, targetId, existing }: {
   const [importOpen, setImportOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [timeLimitMinutes, setTimeLimitMinutes] = useState('');
-  const [maxAttempts, setMaxAttempts] = useState('');
+  const [maxAttempts, setMaxAttempts] = useState('1');
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [shuffleOptions, setShuffleOptions] = useState(false);
+  const [saveToBank, setSaveToBank] = useState(true);
   const [questions, setQuestions] = useState<QuestionForm[]>([]);
+  const [questionErrors, setQuestionErrors] = useState<Record<number, string>>({});
+  const questionRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const [err, setErr] = useState<Error | null>(null);
   const [uploading, setUploading] = useState<number | null>(null);
   const invalidate = () => void qc.invalidateQueries({ queryKey: ['teacher-curriculum', courseId] });
@@ -41,10 +44,18 @@ export function QuizBuilder({ courseId, targetType, targetId, existing }: {
   const show = () => {
     setTitle(existing?.title ?? t('quiz'));
     setTimeLimitMinutes(existing?.timeLimitMinutes != null ? String(existing.timeLimitMinutes) : '');
-    setMaxAttempts(existing?.maxAttempts != null ? String(existing.maxAttempts) : '');
+    setMaxAttempts(
+      existing
+        ? existing.maxAttempts != null
+          ? String(existing.maxAttempts)
+          : ''
+        : '1',
+    );
     setShuffleQuestions(Boolean(existing?.shuffleQuestions));
     setShuffleOptions(Boolean(existing?.shuffleOptions));
+    setSaveToBank(true);
     setQuestions(existing?.questions.length ? existing.questions.map(formQuestion) : [blankQuestion()]);
+    setQuestionErrors({});
     setErr(null);
     setOpen(true);
   };
@@ -59,23 +70,28 @@ export function QuizBuilder({ courseId, targetType, targetId, existing }: {
         shuffleQuestions,
         shuffleOptions,
         maxAttempts: parsedMaxAttempts && Number.isFinite(parsedMaxAttempts) ? parsedMaxAttempts : null,
-        questions: questions.map((q) => ({
-          questionType: q.questionType,
-          prompt: q.prompt,
-          imageKey: q.imageKey,
-          options:
+        saveToBank,
+        questions: questions.map((q) => {
+          const nonEmptyOptions =
             q.questionType === 'MCQ'
-              ? q.options.map((option) => option.trim())
-              : undefined,
-          correctAnswer:
-            q.questionType === 'MCQ'
-              ? (q.options[q.correctIndex ?? -1] ?? '').trim()
-              : q.questionType === 'WRITTEN'
-                ? q.modelAnswer.trim()
-                : q.correctBool,
-          ...(q.explanation !== undefined ? { explanation: q.explanation } : {}),
-          points: q.points ?? (q.questionType === 'WRITTEN' ? 10 : 1),
-        })),
+              ? q.options.map((option) => option.trim()).filter(Boolean)
+              : undefined;
+          return {
+            questionType: q.questionType,
+            prompt: q.prompt,
+            imageKey: q.imageKey,
+            options: nonEmptyOptions,
+            correctAnswer:
+              q.questionType === 'MCQ'
+                ? (q.options[q.correctIndex ?? -1] ?? '').trim()
+                : q.questionType === 'WRITTEN'
+                  ? q.modelAnswer.trim()
+                  : q.correctBool,
+            ...(q.explanation !== undefined ? { explanation: q.explanation } : {}),
+            ...(q.bankItemId ? { bankItemId: q.bankItemId } : {}),
+            points: q.points ?? (q.questionType === 'WRITTEN' ? 10 : 1),
+          };
+        }),
       };
       return existing
         ? api(`/api/teacher/quizzes/${existing.id}`, { method: 'PUT', body })
@@ -85,9 +101,13 @@ export function QuizBuilder({ courseId, targetType, targetId, existing }: {
     },
     onSuccess: () => {
       setErr(null);
+      setQuestionErrors({});
       setOpen(false);
       toast.success(t('saved'));
       invalidate();
+      if (saveToBank) {
+        void qc.invalidateQueries({ queryKey: ['question-bank'] });
+      }
     },
     onError: (e) => {
       setErr(e);
@@ -123,23 +143,53 @@ export function QuizBuilder({ courseId, targetType, targetId, existing }: {
       setErr(new Error(t('quizValidation')));
       return;
     }
-    const valid = questions.length > 0 && questions.every((q) => {
-      if (!q.prompt.trim() && !q.imageKey) return false;
-      if (q.questionType === 'MCQ') {
-        return (
-          q.options.length >= 2 &&
-          q.options.every((option) => option.trim()) &&
-          q.correctIndex !== null &&
-          !!q.options[q.correctIndex]?.trim()
-        );
-      }
-      if (q.questionType === 'WRITTEN') return !!q.modelAnswer.trim();
-      return q.correctBool === 'true' || q.correctBool === 'false';
-    });
-    if (!title.trim() || !valid) {
-      setErr(new Error(t('quizValidation')));
+    if (!title.trim() || questions.length === 0) {
+      setErr(new Error(t('quizValidationError')));
+      toast.error(t('quizValidationError'));
       return;
     }
+    const nextErrors: Record<number, string> = {};
+    questions.forEach((q, qi) => {
+      if (!q.prompt.trim() && !q.imageKey) {
+        nextErrors[qi] = t('questionMissingPrompt');
+        return;
+      }
+      if (q.questionType === 'MCQ') {
+        const nonEmpty = q.options.map((option) => option.trim()).filter(Boolean);
+        if (nonEmpty.length < 2) {
+          nextErrors[qi] = t('questionMissingOptions');
+          return;
+        }
+        const selected = q.correctIndex !== null ? (q.options[q.correctIndex] ?? '').trim() : '';
+        if (!selected || !nonEmpty.includes(selected)) {
+          nextErrors[qi] = t('questionMissingCorrectAnswer');
+        }
+        return;
+      }
+      if (q.questionType === 'WRITTEN') {
+        if (!q.modelAnswer.trim()) {
+          nextErrors[qi] = t('questionMissingCorrectAnswer');
+        }
+        return;
+      }
+      if (q.correctBool !== 'true' && q.correctBool !== 'false') {
+        nextErrors[qi] = t('questionMissingCorrectAnswer');
+      }
+    });
+    const invalidIndices = Object.keys(nextErrors)
+      .map(Number)
+      .sort((a, b) => a - b);
+    if (invalidIndices.length > 0) {
+      setQuestionErrors(nextErrors);
+      setErr(new Error(t('quizValidationError')));
+      toast.error(t('quizValidationError'));
+      questionRefs.current[invalidIndices[0]]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+      return;
+    }
+    setQuestionErrors({});
     setErr(null);
     if (existing) {
       setConfirmEdit(true);
@@ -184,25 +234,52 @@ export function QuizBuilder({ courseId, targetType, targetId, existing }: {
 
   const update = (qi: number, patch: Partial<QuestionForm>) => {
     setQuestions((current) => current.map((question, i) => (i === qi ? { ...question, ...patch } : question)));
+    setQuestionErrors((current) => {
+      if (!(qi in current)) return current;
+      const next = { ...current };
+      delete next[qi];
+      return next;
+    });
+  };
+
+  const removeQuestion = (qi: number) => {
+    setQuestions((current) => current.filter((_, i) => i !== qi));
+    setQuestionErrors((current) => {
+      const next: Record<number, string> = {};
+      for (const [key, value] of Object.entries(current)) {
+        const idx = Number(key);
+        if (idx < qi) next[idx] = value;
+        else if (idx > qi) next[idx - 1] = value;
+      }
+      return next;
+    });
   };
 
   return (
     <>
       <span className="flex items-center gap-1">
-        <Button variant="ghost" className="!min-h-9 !px-3" onClick={show}>
-          {existing ? <Pencil className="inline" size={14} /> : <Plus className="inline" size={14} />}{' '}
-          {existing ? t('edit') : t('add')} {t('quiz')}
-        </Button>
-        {existing && (
-          <button
-            type="button"
-            aria-label={t('delete')}
-            title={t('delete')}
-            onClick={() => setConfirming(true)}
-            className="text-ink-soft hover:text-danger"
-          >
-            <Trash2 size={14} />
-          </button>
+        {existing ? (
+          <>
+            <IconButton
+              label={`${t('edit')} ${existing.title}`}
+              onClick={show}
+              className="!min-h-9 !min-w-9"
+            >
+              <Pencil size={16} />
+            </IconButton>
+            <IconButton
+              label={t('delete')}
+              tone="danger"
+              onClick={() => setConfirming(true)}
+              className="!min-h-9 !min-w-9"
+            >
+              <Trash2 size={16} />
+            </IconButton>
+          </>
+        ) : (
+          <Button variant="ghost" className="!min-h-9 !px-3 whitespace-nowrap" onClick={show}>
+            <Plus className="inline" size={14} /> {t('add')} {t('quiz')}
+          </Button>
         )}
       </span>
       <Dialog
@@ -275,11 +352,27 @@ export function QuizBuilder({ courseId, targetType, targetId, existing }: {
               question={q}
               index={qi}
               isUploading={uploading === qi}
+              error={questionErrors[qi]}
+              cardRef={(el) => {
+                questionRefs.current[qi] = el;
+              }}
               onUpdate={(patch) => update(qi, patch)}
-              onRemove={() => setQuestions(questions.filter((_, i) => i !== qi))}
+              onRemove={() => removeQuestion(qi)}
               onUploadImage={(file) => void uploadImage(qi, file)}
             />
           ))}
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-background p-3">
+            <input
+              type="checkbox"
+              checked={saveToBank}
+              onChange={(e) => setSaveToBank(e.target.checked)}
+              className="mt-1 h-4 w-4 shrink-0 accent-primary"
+            />
+            <span className="flex flex-col">
+              <span className="text-sm font-semibold text-ink">{t('saveToQuestionBank')}</span>
+              <span className="text-xs text-ink-soft">{t('saveToQuestionBankHint')}</span>
+            </span>
+          </label>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="ghost" className="self-start" onClick={() => setQuestions([...questions, blankQuestion()])}>
               <Plus className="inline" size={16} /> {t('question')}

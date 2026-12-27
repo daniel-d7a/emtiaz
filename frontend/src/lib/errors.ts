@@ -97,6 +97,36 @@ const EXACT_MESSAGES: Record<string, { ar: string; en: string }> = {
     en: 'Too many requests, please wait a moment and try again',
   },
 
+  // Teacher impersonation
+  'cannot change password while impersonating': {
+    ar: 'لا يمكن تغيير كلمة المرور أثناء الدخول بحساب معلم',
+    en: 'Cannot change password while impersonating',
+  },
+  'action not allowed while impersonating': {
+    ar: 'هذا الإجراء غير مسموح به أثناء الدخول بحساب معلم',
+    en: 'Action not allowed while impersonating',
+  },
+  'only teacher accounts can be impersonated': {
+    ar: 'يمكن الدخول بحسابات المعلمين فقط',
+    en: 'Only teacher accounts can be impersonated',
+  },
+  'cannot impersonate a suspended teacher': {
+    ar: 'لا يمكن الدخول بحساب معلم موقوف',
+    en: 'Cannot impersonate a suspended teacher',
+  },
+  'nested impersonation is not allowed': {
+    ar: 'لا يمكن بدء دخول بحساب معلم أثناء جلسة دخول حالية',
+    en: 'Nested impersonation is not allowed',
+  },
+  'impersonator session invalid': {
+    ar: 'انتهت صلاحية جلسة المشرف، يرجى تسجيل الدخول مجدداً',
+    en: 'Admin session is no longer valid. Please sign in again.',
+  },
+  'not impersonating': {
+    ar: 'لا توجد جلسة دخول بحساب معلم نشطة حالياً',
+    en: 'Not currently impersonating a teacher',
+  },
+
   // Group join & entry codes
   'invalid group code': {
     ar: 'رمز المجموعة غير صحيح',

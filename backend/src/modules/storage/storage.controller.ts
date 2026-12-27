@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Injectable, Module, Param, Post, Query, Req, Res } from '@nestjs/common';
-import { ZodBodyPipe, PresignedUploadDto, AttachDto, AvatarUploadDto, BannerUploadDto, CourseImageUploadDto, QuizImageUploadDto, DeleteUploadDto } from '../../lib/schemas';
+import { randomUUID } from 'crypto';
+import { ZodBodyPipe, PresignedUploadDto, AttachDto, AvatarUploadDto, BannerUploadDto, CourseImageUploadDto, QuestionBankImageUploadDto, QuizImageUploadDto, DeleteUploadDto } from '../../lib/schemas';
 import { z } from 'zod';
 import type { Request, Response } from 'express';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
@@ -111,6 +112,24 @@ export class StorageController {
   }
 
   @Roles('TEACHER')
+  @Post('api/storage/question-bank-image')
+  async questionBankImageUpload(
+    @Req() req: Request,
+    @Body(new ZodBodyPipe(QuestionBankImageUploadDto))
+    dto: z.infer<typeof QuestionBankImageUploadDto>,
+  ) {
+    const safeName = dto.fileName.replace(/[^\w.\-]/g, '_');
+    const objectKey = `question-bank/${req.user!.id}/${randomUUID()}-${safeName}`;
+    const uploadUrl = await this.storage.presignedPut(objectKey, {
+      contentType: dto.mimeType,
+      contentLength: dto.fileSizeBytes,
+      maxSizeBytes: MAX_QUIZ_IMAGE_BYTES,
+      allowedMimeTypes: ALLOWED_IMAGE_MIME_TYPES,
+    });
+    return { objectKey, uploadUrl };
+  }
+
+  @Roles('TEACHER')
   @Post('api/storage/banner')
   async bannerUpload(
     @Req() req: Request,
@@ -152,7 +171,11 @@ export class StorageController {
   ) {
     const key = dto.objectKey;
     const user = req.user!;
-    const ownPrefixes = [`avatars/${user.id}/`, `banners/${user.id}/`];
+    const ownPrefixes = [
+      `avatars/${user.id}/`,
+      `banners/${user.id}/`,
+      `question-bank/${user.id}/`,
+    ];
     if (!ownPrefixes.some((prefix) => key.startsWith(prefix))) {
       if (!key.startsWith('courses/')) {
         throw new ForbiddenException('Cannot delete this object');

@@ -15,6 +15,9 @@ const MUTATING = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 const SENSITIVE = /password|token|secret|authorization|cookie|api[-_]?key/i;
 
 export const AUDIT_ACTION_KEY = 'audit_action';
+export const SKIP_AUTO_AUDIT_KEY = 'skip_auto_audit';
+
+export const SkipAutoAudit = () => SetMetadata(SKIP_AUTO_AUDIT_KEY, true);
 
 export type AuditActionOptions = {
   action: string;
@@ -57,10 +60,21 @@ export class AuditInterceptor implements NestInterceptor {
       AUDIT_ACTION_KEY,
       [context.getHandler(), context.getClass()],
     );
+    const skipAutoAudit = this.reflector.getAllAndOverride<boolean>(SKIP_AUTO_AUDIT_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
 
     const write = (responseType: 'success' | 'error', httpStatus: number) => {
       const sanitizedQuery = sanitize(req.query);
       const sanitizedBody = sanitize(req.body);
+      const actorId = req.impersonator?.id ?? req.user!.id;
+      const impersonationMeta = req.impersonator
+        ? {
+            impersonatedUserId: req.user!.id,
+            impersonatedUserRole: req.user!.role,
+          }
+        : {};
 
       if (responseType === 'success' && auditMeta) {
         const rawTargetId =
@@ -90,7 +104,7 @@ export class AuditInterceptor implements NestInterceptor {
             : {};
 
         return this.admin.audit(
-          req.user!.id,
+          actorId,
           auditMeta.action,
           auditMeta.targetType,
           rawTargetId,
@@ -99,13 +113,14 @@ export class AuditInterceptor implements NestInterceptor {
             ...extra,
             httpStatus,
             query: sanitizedQuery,
+            ...impersonationMeta,
           },
           { endpoint, responseType },
         );
       }
 
       return this.admin.audit(
-        req.user!.id,
+        actorId,
         defaultAction,
         'endpoint',
         null,
@@ -113,6 +128,7 @@ export class AuditInterceptor implements NestInterceptor {
           httpStatus,
           query: sanitizedQuery,
           body: sanitizedBody,
+          ...impersonationMeta,
         },
         { endpoint, responseType },
       );
@@ -121,6 +137,7 @@ export class AuditInterceptor implements NestInterceptor {
     return next.handle().pipe(
       tap({
         next: () => {
+          if (skipAutoAudit) return;
           void write('success', res.statusCode).catch((err) => {
             logger.error({ err, action: defaultAction, endpoint }, 'audit interceptor write failed');
           });

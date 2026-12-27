@@ -4,9 +4,10 @@ import { makeSignature } from 'better-auth/crypto';
 import { and, asc, eq, gt, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { auth } from '../../auth/auth';
-import { auditLogs, categories, courses, grades, groupStudents, groups, parentStudents, teacherClaimTokens, teacherGrades, users } from '../../db/schema';
+import { auditLogs, categories, courses, grades, groupStudents, groups, parentStudents, sessions, teacherClaimTokens, teacherGrades, users } from '../../db/schema';
 import * as schema from '../../db/schema';
 import { normalizePhone, isValidPhoneForCountry } from '../../lib/phone';
+import { gradeCountryFor, isCountryCode } from '../../../shared/countries';
 import { buildSyntheticEmail, isSyntheticEmail } from '../../lib/synthetic-email';
 import { joinGroupByCode, genJoinCode, generateUniqueMonitoringCode } from '../../lib/group-join';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -18,7 +19,7 @@ import { seedTaxonomy } from '../../db/seed-taxonomy';
 import { sessionRevocationStore } from '../../auth/session-revocation';
 import { RedisService } from '../redis/redis.service';
 import { CACHE_KEYS, CACHE_TTL_SEC, invalidatePublicTeacherCaches } from '../redis/cache-keys';
-import type { CategoryItem, GradeItem } from '../../../shared/api';
+import type { CategoryItem, GradeItem, ImpersonationInfo } from '../../../shared/api';
 
 export { genJoinCode };
 
@@ -252,6 +253,11 @@ export class OnboardingService implements OnApplicationBootstrap {
     country?: schema.Country;
     email?: string;
     gradeId?: string;
+    signupSource?: string;
+    signupMedium?: string;
+    signupCampaign?: string;
+    signupLandingPage?: string;
+    signupReferrer?: string;
   }) {
     const country = dto.country ?? 'OM';
     const email = dto.email?.trim()
@@ -271,9 +277,28 @@ export class OnboardingService implements OnApplicationBootstrap {
       },
       returnHeaders: true,
     });
-    await db.update(users).set({ monitoringCode }).where(eq(users.id, data.response.user.id));
+    await db
+      .update(users)
+      .set({
+        monitoringCode,
+        signupSource: dto.signupSource?.trim() || null,
+        signupMedium: dto.signupMedium?.trim() || null,
+        signupCampaign: dto.signupCampaign?.trim() || null,
+        signupLandingPage: dto.signupLandingPage?.trim() || null,
+        signupReferrer: dto.signupReferrer?.trim() || null,
+      })
+      .where(eq(users.id, data.response.user.id));
     const [user] = await db.select().from(users).where(eq(users.id, data.response.user.id));
-    await this.usage.track({ userId: user.id, role: 'STUDENT', event: 'user.signup', metadata: { country } });
+    await this.usage.track({
+      userId: user.id,
+      role: 'STUDENT',
+      event: 'user.signup',
+      metadata: {
+        country,
+        ...(dto.signupSource ? { utmSource: dto.signupSource } : {}),
+        ...(dto.signupLandingPage ? { landingPage: dto.signupLandingPage } : {}),
+      },
+    });
     return serializeUser(user);
   }
 
@@ -285,6 +310,11 @@ export class OnboardingService implements OnApplicationBootstrap {
     country?: schema.Country;
     monitoringCode?: string;
     studentPhone?: string;
+    signupSource?: string;
+    signupMedium?: string;
+    signupCampaign?: string;
+    signupLandingPage?: string;
+    signupReferrer?: string;
   }) {
     const country = dto.country ?? 'OM';
     if (dto.monitoringCode) await this.parents.resolveStudentByCode(dto.monitoringCode);
@@ -303,6 +333,24 @@ export class OnboardingService implements OnApplicationBootstrap {
       returnHeaders: true,
     });
     const parentId = data.response.user.id;
+    if (
+      dto.signupSource ||
+      dto.signupMedium ||
+      dto.signupCampaign ||
+      dto.signupLandingPage ||
+      dto.signupReferrer
+    ) {
+      await db
+        .update(users)
+        .set({
+          signupSource: dto.signupSource?.trim() || null,
+          signupMedium: dto.signupMedium?.trim() || null,
+          signupCampaign: dto.signupCampaign?.trim() || null,
+          signupLandingPage: dto.signupLandingPage?.trim() || null,
+          signupReferrer: dto.signupReferrer?.trim() || null,
+        })
+        .where(eq(users.id, parentId));
+    }
     if (dto.monitoringCode) {
       await this.parents.linkByCode(parentId, dto.monitoringCode);
     } else if (dto.studentPhone?.trim()) {
@@ -350,6 +398,11 @@ export class OnboardingService implements OnApplicationBootstrap {
     gradeIds?: string[];
     customGrades?: string[];
     subject?: string;
+    signupSource?: string;
+    signupMedium?: string;
+    signupCampaign?: string;
+    signupLandingPage?: string;
+    signupReferrer?: string;
   }) {
     const country = dto.country ?? 'OM';
     const courseFocus = dto.courseFocus ?? 'ACADEMIC';
@@ -375,14 +428,32 @@ export class OnboardingService implements OnApplicationBootstrap {
     const userId = data.response.user.id;
     await db
       .update(users)
-      .set({ courseFocus, ...(subjectCategoryId ? { subjectCategoryId } : {}) })
+      .set({
+        courseFocus,
+        ...(subjectCategoryId ? { subjectCategoryId } : {}),
+        signupSource: dto.signupSource?.trim() || null,
+        signupMedium: dto.signupMedium?.trim() || null,
+        signupCampaign: dto.signupCampaign?.trim() || null,
+        signupLandingPage: dto.signupLandingPage?.trim() || null,
+        signupReferrer: dto.signupReferrer?.trim() || null,
+      })
       .where(eq(users.id, userId));
     if (dto.gradeIds?.length || dto.customGrades?.length) {
-      await this.syncTeacherGrades(userId, country, dto.gradeIds, dto.customGrades);
+      await this.syncTeacherGrades(userId, gradeCountryFor(country), dto.gradeIds, dto.customGrades);
     }
     const [user] = await db.select().from(users).where(eq(users.id, userId));
     const taughtGrades = await this.getTeacherGrades(userId);
-    await this.usage.track({ userId: user.id, role: 'TEACHER', event: 'user.signup', metadata: { country, courseFocus } });
+    await this.usage.track({
+      userId: user.id,
+      role: 'TEACHER',
+      event: 'user.signup',
+      metadata: {
+        country,
+        courseFocus,
+        ...(dto.signupSource ? { utmSource: dto.signupSource } : {}),
+        ...(dto.signupLandingPage ? { landingPage: dto.signupLandingPage } : {}),
+      },
+    });
     return serializeUser(user, taughtGrades);
   }
 
@@ -400,6 +471,7 @@ export class OnboardingService implements OnApplicationBootstrap {
       headers,
       returnHeaders: true,
     });
+    await db.delete(sessions).where(eq(sessions.impersonatedBy, userId));
     await db
       .update(users)
       .set({ mustChangePassword: false })
@@ -418,7 +490,7 @@ export class OnboardingService implements OnApplicationBootstrap {
   }
 
   async listGrades(country?: string): Promise<GradeItem[]> {
-    const validCountry = country === 'OM' || country === 'EG' ? country : undefined;
+    const validCountry = country && isCountryCode(country) ? gradeCountryFor(country) : undefined;
     const cacheKey = CACHE_KEYS.grades(validCountry);
     const cached = await this.redis?.getJson<GradeItem[]>(cacheKey);
     if (cached) return cached;
@@ -453,6 +525,7 @@ export class OnboardingService implements OnApplicationBootstrap {
       image: string | null;
       landingSlug: string;
       landingBio: string;
+      landingVideoUrl: string | null;
       landingBanner: string | null;
       landingTheme: schema.TeacherTheme;
       landingPublished: boolean;
@@ -498,7 +571,7 @@ export class OnboardingService implements OnApplicationBootstrap {
       allowed.subjectCategoryId = (await this.ensureCategory(dto.subject)).id;
     }
     if (dto.gradeIds !== undefined || dto.customGrades !== undefined) {
-      await this.syncTeacherGrades(userId, targetCountry, dto.gradeIds, dto.customGrades);
+      await this.syncTeacherGrades(userId, gradeCountryFor(targetCountry), dto.gradeIds, dto.customGrades);
     }
     if (dto.dateOfBirth !== undefined) allowed.dateOfBirth = dto.dateOfBirth?.trim() || null;
     if (dto.gradeId !== undefined) allowed.gradeId = dto.gradeId;
@@ -512,6 +585,7 @@ export class OnboardingService implements OnApplicationBootstrap {
     if (
       (dto.landingSlug !== undefined ||
         dto.landingBio !== undefined ||
+        dto.landingVideoUrl !== undefined ||
         dto.landingBanner !== undefined ||
         dto.landingTheme !== undefined ||
         dto.landingPublished !== undefined) &&
@@ -532,6 +606,9 @@ export class OnboardingService implements OnApplicationBootstrap {
       allowed.landingSlug = slug;
     }
     if (dto.landingBio !== undefined) allowed.landingBio = dto.landingBio.trim() || null;
+    if (dto.landingVideoUrl !== undefined) {
+      allowed.landingVideoUrl = dto.landingVideoUrl?.trim() || null;
+    }
     if (dto.landingBanner !== undefined) {
       const banner = dto.landingBanner?.trim() || null;
       if (banner && !banner.startsWith(`banners/${userId}/`)) {
@@ -583,7 +660,7 @@ export class OnboardingService implements OnApplicationBootstrap {
     return serializeUser(updated, taughtGrades);
   }
 
-  async me(userId: string) {
+  async me(userId: string, impersonation: ImpersonationInfo | null = null) {
     const [user] = await db.select().from(users).where(eq(users.id, userId));
     if (!user) throw new NotFoundException('User not found');
     const [taughtGrades, avatar, banner] = await Promise.all([
@@ -591,7 +668,15 @@ export class OnboardingService implements OnApplicationBootstrap {
       this.presignAvatarKey(user.image),
       this.presignBannerKey(user.landingBanner),
     ]);
-    return serializeMe(user, avatar, banner, taughtGrades);
+    return serializeMe(user, avatar, banner, taughtGrades, impersonation);
+  }
+
+  async markChangelogSeen(userId: string, lastSeenChangelogId: string) {
+    await db
+      .update(users)
+      .set({ lastSeenChangelogId: lastSeenChangelogId.trim(), updatedAt: new Date() })
+      .where(eq(users.id, userId));
+    return { ok: true as const, lastSeenChangelogId: lastSeenChangelogId.trim() };
   }
 
   async completeProfile(
@@ -606,6 +691,11 @@ export class OnboardingService implements OnApplicationBootstrap {
       gradeIds?: string[];
       customGrades?: string[];
       monitoringCode?: string;
+      signupSource?: string;
+      signupMedium?: string;
+      signupCampaign?: string;
+      signupLandingPage?: string;
+      signupReferrer?: string;
     },
   ) {
     const [user] = await db.select().from(users).where(eq(users.id, userId));
@@ -635,6 +725,11 @@ export class OnboardingService implements OnApplicationBootstrap {
       country: dto.country,
       phoneNumber: normalized,
       onboardingCompletedAt: new Date(),
+      ...(dto.signupSource ? { signupSource: dto.signupSource.trim() } : {}),
+      ...(dto.signupMedium ? { signupMedium: dto.signupMedium.trim() } : {}),
+      ...(dto.signupCampaign ? { signupCampaign: dto.signupCampaign.trim() } : {}),
+      ...(dto.signupLandingPage ? { signupLandingPage: dto.signupLandingPage.trim() } : {}),
+      ...(dto.signupReferrer ? { signupReferrer: dto.signupReferrer.trim() } : {}),
     };
 
     if (dto.role === 'TEACHER') {
@@ -654,7 +749,7 @@ export class OnboardingService implements OnApplicationBootstrap {
       .returning();
 
     if (dto.role === 'TEACHER' && (dto.gradeIds?.length || dto.customGrades?.length)) {
-      await this.syncTeacherGrades(userId, dto.country, dto.gradeIds, dto.customGrades);
+      await this.syncTeacherGrades(userId, gradeCountryFor(dto.country), dto.gradeIds, dto.customGrades);
     }
     if (dto.role === 'PARENT' && dto.monitoringCode?.trim()) {
       await this.parents.linkByCode(userId, dto.monitoringCode);

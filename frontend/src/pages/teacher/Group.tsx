@@ -58,7 +58,7 @@ export default function TeacherGroup() {
   const pacing = useQuery(pacingQuery(groupId));
 
   return (
-    <Page title={pacing.data?.group.name ?? t('groups')}>
+    <Page title={pacing.data?.group.name ?? t('groups')} wide>
       <div role="tablist" aria-label={t('groups')} className="mb-5 flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1">
         {GROUP_TABS.map((key) => (
           <button

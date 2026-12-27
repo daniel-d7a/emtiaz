@@ -314,6 +314,13 @@ export function ImportFromBankDialog({
                   />
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-ink">{item.prompt}</p>
+                    {item.imageUrl && (
+                      <img
+                        src={item.imageUrl}
+                        alt=""
+                        className="mt-2 max-h-24 w-fit max-w-full rounded-lg border border-line bg-background object-contain"
+                      />
+                    )}
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <Badge>{difficultyLabel(item.difficulty)}</Badge>
                       <Badge tone="neutral" className="tabular-nums">

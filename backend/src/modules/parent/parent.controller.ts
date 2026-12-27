@@ -1,9 +1,26 @@
-import { Body, Controller, Delete, Get, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { Roles } from '../../auth/roles.decorator';
 import { ParentLinkDto, ZodBodyPipe } from '../../lib/schemas';
 import { ParentService } from './parent.service';
+
+const ParentReportQueryDto = z.object({
+  period: z.enum(['week', 'month']).default('week'),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+    .refine((value) => {
+      const [y, m, d] = value.split('-').map(Number);
+      const parsed = new Date(Date.UTC(y, m - 1, d));
+      return (
+        parsed.getUTCFullYear() === y &&
+        parsed.getUTCMonth() === m - 1 &&
+        parsed.getUTCDate() === d
+      );
+    }, 'date must be a valid calendar date')
+    .optional(),
+});
 
 @Controller()
 export class ParentController {
@@ -25,6 +42,16 @@ export class ParentController {
   @Roles('PARENT')
   unlink(@Req() req: Request, @Param('studentId') studentId: string) {
     return this.parents.unlink(req.user!.id, studentId);
+  }
+
+  @Get('api/parent/students/:studentId/report')
+  @Roles('PARENT')
+  report(
+    @Req() req: Request,
+    @Param('studentId') studentId: string,
+    @Query(new ZodBodyPipe(ParentReportQueryDto)) query: z.infer<typeof ParentReportQueryDto>,
+  ) {
+    return this.parents.getChildPeriodReport(req.user!.id, studentId, query.period, query.date);
   }
 
   @Get('api/parent/students/:studentId/groups/:groupId/grades')

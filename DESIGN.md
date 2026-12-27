@@ -175,7 +175,7 @@ A warm, trust-building palette: cool teal for guidance, terracotta for warmth, s
 
 ## Layout
 
-The app is a single column that fills medium and large screens with 16px page padding, then caps at 768px (`max-w-3xl`) on extra-large screens and keeps 96px bottom clearance for phone navigation. Wide admin pages cap at 1152px (`max-w-6xl`) on extra-large screens. The landing page uses a 1120px wrap with 20px side padding and a 72px section rhythm, reduced to 52px below 560px.
+The app fills medium and large screens with compact padding (`px-3 py-4 sm:px-5`), capping at 1152px (`max-w-6xl`) for standard pages and 1440px (`max-w-[1440px]`) for wide data pages, with 96px bottom clearance for phone navigation. The landing page uses a 1120px wrap with 20px side padding and a 72px section rhythm, reduced to 52px below 560px.
 
 Landing grids use `auto-fit` with 270px feature cards, 240px steps, and 220px compact cards. The hero is a two-column `1.05fr / 0.95fr` grid at a 56px gap; it collapses to one column at 900px, where the parents section also stacks and the inline nav links disappear. At 560px the hero padding tightens, featured plans lose their scale, and CTAs become full width.
 
@@ -224,6 +224,10 @@ Borders are always 1px solid stone. Dashed borders are reserved for inline divid
 ### Chips
 - **Style:** Mint Wash background, Gulf Teal Deep text, full radius, 4px × 10px padding, 11–13px 700.
 - **Variants:** terracotta fill is reserved for featured tags and single attention badges; stone/grey is not a chip color.
+- **Pill Restraint Rule:** Reserve full-radius pills strictly for essential status or high-signal metadata (at most 1–2 per card or header). Never add decorative, redundant, or action-echoing pills (for example: "بدء الاختبار", "صالحة وموثّقة", or "شهادة منقولة").
+
+### Modals, Sheets & Popovers
+- **Dismiss-on-Outside-Click Rule:** Every modal, dialog, drawer/sheet, and floating window or popover (such as notification panels, action menus, and dropdowns) MUST close when clicking outside of it, as well as on pressing `Escape`.
 
 ### Navigation
 - **Style:** sticky on the landing page with a translucent Warm Sand backdrop and blur; the app uses an in-page header instead.
@@ -243,6 +247,8 @@ Borders are always 1px solid stone. Dashed borders are reserved for inline divid
 - **Do** keep primary phone actions and navigation at least 48px tall; dense filter controls may use 40px.
 - **Do** use 12px radii for controls and 16–20px for containers.
 - **Do** use the 3px terracotta focus outline with 2px offset on every interactive element.
+- **Do** close every modal, dialog, sheet, and floating popover when clicking outside or pressing `Escape`.
+- **Do** keep full-radius pills strictly for essential status or high-signal metadata (max 1–2 per card/header).
 
 ### Don't:
 - **Don't** add shadows, glows, gradients-as-depth, or glassmorphism.
@@ -250,3 +256,5 @@ Borders are always 1px solid stone. Dashed borders are reserved for inline divid
 - **Don't** set body text below 16px on mobile.
 - **Don't** substitute pure black or cool grey; Ink (`#1C1917`) and Stone (`#E7E5E4`) are warm.
 - **Don't** write English first and translate into Arabic; Arabic is the source language.
+- **Don't** add decorative, redundant, or action-echoing pills (like "بدء الاختبار", "صالحة وموثّقة", "شهادة منقولة").
+- **Don't** ship modals, sheets, menus, or popovers that ignore outside clicks or `Escape`.

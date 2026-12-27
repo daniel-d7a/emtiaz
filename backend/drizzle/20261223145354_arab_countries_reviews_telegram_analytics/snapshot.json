@@ -1,0 +1,1916 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "9a70f359-9bed-4c32-b75a-9f4dc70653c7",
+  "prevIds": [
+    "9784a9bf-3c2f-480e-8fa0-a94d54133911"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "teacher_notification_rules"
+      ],
+      "writes": [
+        "s|tbl|public.teacher_notification_rules",
+        "n|tbl|public.teacher_notification_rules",
+        "e|tbl|public.teacher_notification_rules",
+        "n|rel|public.teacher_notification_rules",
+        "n|type|public.teacher_notification_rules",
+        "n|rel|public.teacher_notification_rules_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "teacher_reviews"
+      ],
+      "writes": [
+        "s|tbl|public.teacher_reviews",
+        "n|tbl|public.teacher_reviews",
+        "e|tbl|public.teacher_reviews",
+        "n|rel|public.teacher_reviews",
+        "n|type|public.teacher_reviews",
+        "n|rel|public.teacher_reviews_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "telegram_link_tokens"
+      ],
+      "writes": [
+        "s|tbl|public.telegram_link_tokens",
+        "n|tbl|public.telegram_link_tokens",
+        "e|tbl|public.telegram_link_tokens",
+        "n|rel|public.telegram_link_tokens",
+        "n|type|public.telegram_link_tokens",
+        "n|rel|public.telegram_link_tokens_pkey",
+        "n|rel|public.telegram_link_tokens_code_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "telegram_targets"
+      ],
+      "writes": [
+        "s|tbl|public.telegram_targets",
+        "n|tbl|public.telegram_targets",
+        "e|tbl|public.telegram_targets",
+        "n|rel|public.telegram_targets",
+        "n|type|public.telegram_targets",
+        "n|rel|public.telegram_targets_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_settings",
+        "telegram_enabled"
+      ],
+      "writes": [
+        "s|col|public.notification_settings.telegram_enabled",
+        "n|col|public.notification_settings.telegram_enabled",
+        "e|col|public.notification_settings.telegram_enabled"
+      ],
+      "reads": [
+        "n|tbl|public.notification_settings",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "plans",
+        "monthly_price_usd"
+      ],
+      "writes": [
+        "s|col|public.plans.monthly_price_usd",
+        "n|col|public.plans.monthly_price_usd",
+        "e|col|public.plans.monthly_price_usd"
+      ],
+      "reads": [
+        "n|tbl|public.plans",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "plans",
+        "yearly_monthly_price_usd"
+      ],
+      "writes": [
+        "s|col|public.plans.yearly_monthly_price_usd",
+        "n|col|public.plans.yearly_monthly_price_usd",
+        "e|col|public.plans.yearly_monthly_price_usd"
+      ],
+      "reads": [
+        "n|tbl|public.plans",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "user",
+        "landing_video_url"
+      ],
+      "writes": [
+        "s|col|public.user.landing_video_url",
+        "n|col|public.user.landing_video_url",
+        "e|col|public.user.landing_video_url"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "user",
+        "last_seen_changelog_id"
+      ],
+      "writes": [
+        "s|col|public.user.last_seen_changelog_id",
+        "n|col|public.user.last_seen_changelog_id",
+        "e|col|public.user.last_seen_changelog_id"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "user",
+        "telegram_chat_id"
+      ],
+      "writes": [
+        "s|col|public.user.telegram_chat_id",
+        "n|col|public.user.telegram_chat_id",
+        "e|col|public.user.telegram_chat_id"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "user",
+        "telegram_username"
+      ],
+      "writes": [
+        "s|col|public.user.telegram_username",
+        "n|col|public.user.telegram_username",
+        "e|col|public.user.telegram_username"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "user",
+        "telegram_linked_at"
+      ],
+      "writes": [
+        "s|col|public.user.telegram_linked_at",
+        "n|col|public.user.telegram_linked_at",
+        "e|col|public.user.telegram_linked_at"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "user",
+        "signup_source"
+      ],
+      "writes": [
+        "s|col|public.user.signup_source",
+        "n|col|public.user.signup_source",
+        "e|col|public.user.signup_source"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "user",
+        "signup_medium"
+      ],
+      "writes": [
+        "s|col|public.user.signup_medium",
+        "n|col|public.user.signup_medium",
+        "e|col|public.user.signup_medium"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "user",
+        "signup_campaign"
+      ],
+      "writes": [
+        "s|col|public.user.signup_campaign",
+        "n|col|public.user.signup_campaign",
+        "e|col|public.user.signup_campaign"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "user",
+        "signup_landing_page"
+      ],
+      "writes": [
+        "s|col|public.user.signup_landing_page",
+        "n|col|public.user.signup_landing_page",
+        "e|col|public.user.signup_landing_page"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "user",
+        "signup_referrer"
+      ],
+      "writes": [
+        "s|col|public.user.signup_referrer",
+        "n|col|public.user.signup_referrer",
+        "e|col|public.user.signup_referrer"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "user",
+        "country"
+      ],
+      "writes": [
+        "s|colprop|public.user.country.type",
+        "s|colprop|public.user.country.default"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.user.country"
+      ],
+      "sqlHash": "2b1862319497fb7f"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "grades",
+        "country"
+      ],
+      "writes": [
+        "s|colprop|public.grades.country.type",
+        "s|colprop|public.grades.country.default"
+      ],
+      "reads": [
+        "n|tbl|public.grades",
+        "n|sch|public",
+        "n|col|public.grades.country"
+      ],
+      "sqlHash": "1582709acfaa74f2"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "teacher_notification_rules",
+        "teacher_notif_rule_unique_idx"
+      ],
+      "writes": [
+        "s|idx|public.teacher_notif_rule_unique_idx",
+        "n|idx|public.teacher_notif_rule_unique_idx",
+        "e|idx|public.teacher_notif_rule_unique_idx",
+        "n|rel|public.teacher_notif_rule_unique_idx"
+      ],
+      "reads": [
+        "n|tbl|public.teacher_notification_rules",
+        "n|sch|public",
+        "n|col|public.teacher_notification_rules.teacher_id",
+        "n|col|public.teacher_notification_rules.event_type",
+        "n|col|public.teacher_notification_rules.channel"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "teacher_notification_rules",
+        "teacher_notif_rule_teacher_idx"
+      ],
+      "writes": [
+        "s|idx|public.teacher_notif_rule_teacher_idx",
+        "n|idx|public.teacher_notif_rule_teacher_idx",
+        "e|idx|public.teacher_notif_rule_teacher_idx",
+        "n|rel|public.teacher_notif_rule_teacher_idx"
+      ],
+      "reads": [
+        "n|tbl|public.teacher_notification_rules",
+        "n|sch|public",
+        "n|col|public.teacher_notification_rules.teacher_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "teacher_reviews",
+        "teacher_reviews_teacher_status_idx"
+      ],
+      "writes": [
+        "s|idx|public.teacher_reviews_teacher_status_idx",
+        "n|idx|public.teacher_reviews_teacher_status_idx",
+        "e|idx|public.teacher_reviews_teacher_status_idx",
+        "n|rel|public.teacher_reviews_teacher_status_idx"
+      ],
+      "reads": [
+        "n|tbl|public.teacher_reviews",
+        "n|sch|public",
+        "n|col|public.teacher_reviews.teacher_id",
+        "n|col|public.teacher_reviews.status"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "teacher_reviews",
+        "teacher_reviews_student_idx"
+      ],
+      "writes": [
+        "s|idx|public.teacher_reviews_student_idx",
+        "n|idx|public.teacher_reviews_student_idx",
+        "e|idx|public.teacher_reviews_student_idx",
+        "n|rel|public.teacher_reviews_student_idx"
+      ],
+      "reads": [
+        "n|tbl|public.teacher_reviews",
+        "n|sch|public",
+        "n|col|public.teacher_reviews.student_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "telegram_link_tokens",
+        "telegram_link_tokens_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.telegram_link_tokens_user_idx",
+        "n|idx|public.telegram_link_tokens_user_idx",
+        "e|idx|public.telegram_link_tokens_user_idx",
+        "n|rel|public.telegram_link_tokens_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_link_tokens",
+        "n|sch|public",
+        "n|col|public.telegram_link_tokens.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "telegram_link_tokens",
+        "telegram_link_tokens_expires_idx"
+      ],
+      "writes": [
+        "s|idx|public.telegram_link_tokens_expires_idx",
+        "n|idx|public.telegram_link_tokens_expires_idx",
+        "e|idx|public.telegram_link_tokens_expires_idx",
+        "n|rel|public.telegram_link_tokens_expires_idx"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_link_tokens",
+        "n|sch|public",
+        "n|col|public.telegram_link_tokens.expires_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "telegram_targets",
+        "telegram_targets_teacher_chat_idx"
+      ],
+      "writes": [
+        "s|idx|public.telegram_targets_teacher_chat_idx",
+        "n|idx|public.telegram_targets_teacher_chat_idx",
+        "e|idx|public.telegram_targets_teacher_chat_idx",
+        "n|rel|public.telegram_targets_teacher_chat_idx"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_targets",
+        "n|sch|public",
+        "n|col|public.telegram_targets.teacher_id",
+        "n|col|public.telegram_targets.chat_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "telegram_targets",
+        "telegram_targets_group_idx"
+      ],
+      "writes": [
+        "s|idx|public.telegram_targets_group_idx",
+        "n|idx|public.telegram_targets_group_idx",
+        "e|idx|public.telegram_targets_group_idx",
+        "n|rel|public.telegram_targets_group_idx"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_targets",
+        "n|sch|public",
+        "n|col|public.telegram_targets.group_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "teacher_notification_rules"
+      ],
+      "writes": [
+        "s|fk|public.teacher_notification_rules.teacher_notification_rules_teacher_id_user_id_fkey",
+        "n|fk|public.teacher_notification_rules.teacher_notification_rules_teacher_id_user_id_fkey",
+        "e|fk|public.teacher_notification_rules.teacher_notification_rules_teacher_id_user_id_fkey",
+        "n|con|public.teacher_notification_rules.teacher_notification_rules_teacher_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.teacher_notification_rules",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.teacher_notification_rules.teacher_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "teacher_reviews"
+      ],
+      "writes": [
+        "s|fk|public.teacher_reviews.teacher_reviews_teacher_id_user_id_fkey",
+        "n|fk|public.teacher_reviews.teacher_reviews_teacher_id_user_id_fkey",
+        "e|fk|public.teacher_reviews.teacher_reviews_teacher_id_user_id_fkey",
+        "n|con|public.teacher_reviews.teacher_reviews_teacher_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.teacher_reviews",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.teacher_reviews.teacher_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "teacher_reviews"
+      ],
+      "writes": [
+        "s|fk|public.teacher_reviews.teacher_reviews_student_id_user_id_fkey",
+        "n|fk|public.teacher_reviews.teacher_reviews_student_id_user_id_fkey",
+        "e|fk|public.teacher_reviews.teacher_reviews_student_id_user_id_fkey",
+        "n|con|public.teacher_reviews.teacher_reviews_student_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.teacher_reviews",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.teacher_reviews.student_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "telegram_link_tokens"
+      ],
+      "writes": [
+        "s|fk|public.telegram_link_tokens.telegram_link_tokens_user_id_user_id_fkey",
+        "n|fk|public.telegram_link_tokens.telegram_link_tokens_user_id_user_id_fkey",
+        "e|fk|public.telegram_link_tokens.telegram_link_tokens_user_id_user_id_fkey",
+        "n|con|public.telegram_link_tokens.telegram_link_tokens_user_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_link_tokens",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.telegram_link_tokens.user_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "telegram_link_tokens"
+      ],
+      "writes": [
+        "s|fk|public.telegram_link_tokens.telegram_link_tokens_group_id_groups_id_fkey",
+        "n|fk|public.telegram_link_tokens.telegram_link_tokens_group_id_groups_id_fkey",
+        "e|fk|public.telegram_link_tokens.telegram_link_tokens_group_id_groups_id_fkey",
+        "n|con|public.telegram_link_tokens.telegram_link_tokens_group_id_groups_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_link_tokens",
+        "n|sch|public",
+        "n|tbl|public.groups",
+        "n|sch|public",
+        "n|col|public.telegram_link_tokens.group_id",
+        "n|col|public.groups.id",
+        "e|uniqueness|public.groups.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "telegram_targets"
+      ],
+      "writes": [
+        "s|fk|public.telegram_targets.telegram_targets_teacher_id_user_id_fkey",
+        "n|fk|public.telegram_targets.telegram_targets_teacher_id_user_id_fkey",
+        "e|fk|public.telegram_targets.telegram_targets_teacher_id_user_id_fkey",
+        "n|con|public.telegram_targets.telegram_targets_teacher_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_targets",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.telegram_targets.teacher_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "telegram_targets"
+      ],
+      "writes": [
+        "s|fk|public.telegram_targets.telegram_targets_group_id_groups_id_fkey",
+        "n|fk|public.telegram_targets.telegram_targets_group_id_groups_id_fkey",
+        "e|fk|public.telegram_targets.telegram_targets_group_id_groups_id_fkey",
+        "n|con|public.telegram_targets.telegram_targets_group_id_groups_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_targets",
+        "n|sch|public",
+        "n|tbl|public.groups",
+        "n|sch|public",
+        "n|col|public.telegram_targets.group_id",
+        "n|col|public.groups.id",
+        "e|uniqueness|public.groups.id"
+      ]
+    },
+    {
+      "statementType": "drop_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "country"
+      ],
+      "writes": [
+        "s|enum|public.country",
+        "n|enum|public.country",
+        "e|enum|public.country",
+        "n|type|public.country"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "teacher_notification_rules",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "teacher_reviews",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "telegram_link_tokens",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "telegram_targets",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_settings",
+        "name": "telegram_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "plans",
+        "name": "monthly_price_usd",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "plans",
+        "name": "yearly_monthly_price_usd",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_notification_rules",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_notification_rules",
+        "name": "teacher_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_notification_rules",
+        "name": "event_type",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_notification_rules",
+        "name": "channel",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_notification_rules",
+        "name": "enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_notification_rules",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "teacher_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "student_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "author_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "author_role",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'STUDENT'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "rating",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "comment",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'PENDING'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "purpose",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'USER_DM'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "group_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "code",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "used_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_targets",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_targets",
+        "name": "teacher_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_targets",
+        "name": "group_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_targets",
+        "name": "chat_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_targets",
+        "name": "chat_type",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'group'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_targets",
+        "name": "title",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_targets",
+        "name": "is_active",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_targets",
+        "name": "linked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "landing_video_url",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "last_seen_changelog_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "telegram_chat_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "telegram_username",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "telegram_linked_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "signup_source",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "signup_medium",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "signup_campaign",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "signup_landing_page",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "signup_referrer",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_notification_rules",
+        "name": "teacher_notif_rule_unique_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "teacher_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "event_type",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "channel",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_notification_rules",
+        "name": "teacher_notif_rule_teacher_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "teacher_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "teacher_reviews_teacher_status_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "teacher_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "teacher_reviews_student_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "student_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "telegram_link_tokens_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "telegram_link_tokens_expires_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_targets",
+        "name": "telegram_targets_teacher_chat_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "teacher_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "chat_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_targets",
+        "name": "telegram_targets_group_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "group_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_notification_rules",
+        "name": "teacher_notification_rules_teacher_id_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "teacher_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "teacher_reviews_teacher_id_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "teacher_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "teacher_reviews_student_id_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "student_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "telegram_link_tokens_user_id_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "telegram_link_tokens_group_id_groups_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "group_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "groups",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_targets",
+        "name": "telegram_targets_teacher_id_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "teacher_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_targets",
+        "name": "telegram_targets_group_id_groups_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "group_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "groups",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_notification_rules",
+        "name": "teacher_notification_rules_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "teacher_reviews_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "telegram_link_tokens_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_targets",
+        "name": "telegram_targets_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_tokens",
+        "name": "telegram_link_tokens_code_key",
+        "nameExplicit": false,
+        "columns": [
+          "code"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_reviews",
+        "name": "teacher_reviews_rating_chk",
+        "value": "\"rating\" >= 1 AND \"rating\" <= 5",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "enums\u0000[\"public\",\"country\"]"
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"user\",\"country\"]",
+      "set": {
+        "type": "text",
+        "typeSchema": null
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"grades\",\"country\"]",
+      "set": {
+        "type": "text",
+        "typeSchema": null
+      }
+    }
+  ]
+}

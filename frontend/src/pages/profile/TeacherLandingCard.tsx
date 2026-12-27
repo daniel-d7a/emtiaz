@@ -1,6 +1,8 @@
+import { ExternalLink } from 'lucide-react';
 import { localizeName, useLang } from '../../lib/i18n';
 import { Button, Card, ErrorBox, Input, Select } from '../../components/ui';
 import { ThemeHero, ThemeSurface } from '../../components/TeacherTheme';
+import { embedUrl } from '../../../../shared/embed';
 import type { TeacherTheme } from '../../../../shared/api';
 
 function ColorField({
@@ -33,6 +35,8 @@ type TeacherLandingCardProps = {
   onLandingSlugChange: (value: string) => void;
   landingBio: string;
   onLandingBioChange: (value: string) => void;
+  landingVideoUrl: string;
+  onLandingVideoUrlChange: (value: string) => void;
   landingPublished: boolean;
   onLandingPublishedChange: (value: boolean) => void;
   theme: TeacherTheme;
@@ -53,6 +57,8 @@ export function TeacherLandingCard({
   onLandingSlugChange,
   landingBio,
   onLandingBioChange,
+  landingVideoUrl,
+  onLandingVideoUrlChange,
   landingPublished,
   onLandingPublishedChange,
   theme,
@@ -71,7 +77,34 @@ export function TeacherLandingCard({
 
   return (
     <Card>
-      <h2 className="mb-4 text-lg font-bold">{t('landingPage')}</h2>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-bold">{t('landingPage')}</h2>
+        {landingSlug.trim() && (
+          <a
+            href={`/t/${landingSlug.trim()}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-primary bg-primary-light/50 px-4 py-2 text-sm font-semibold text-primary-dark transition hover:bg-primary-light"
+          >
+            <ExternalLink size={16} className="shrink-0" />
+            {t('viewLanding')}
+          </a>
+        )}
+      </div>
+
+      {/* Live Preview above settings */}
+      <div className="mb-6 border-b border-line pb-6">
+        <ThemeSurface theme={theme}>
+          <ThemeHero
+            theme={theme}
+            bannerUrl={bannerPreview ?? (removeBanner ? null : currentBannerUrl)}
+            name={displayName}
+            subject={subjectName ? localizeName(subjectName, lang) : null}
+            bio={landingBio || null}
+          />
+        </ThemeSurface>
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <Input
@@ -92,6 +125,27 @@ export function TeacherLandingCard({
             onChange={(e) => onLandingBioChange(e.target.value)}
           />
         </label>
+        <div className="sm:col-span-2">
+          <Input
+            label={t('introVideoUrl')}
+            hint={t('introVideoHint')}
+            value={landingVideoUrl}
+            onChange={(e) => onLandingVideoUrlChange(e.target.value)}
+            placeholder="https://www.youtube.com/watch?v=..."
+            dir="ltr"
+          />
+          {landingVideoUrl.trim() && embedUrl(landingVideoUrl.trim()) && (
+            <div className="mt-2 aspect-video w-full max-w-lg overflow-hidden rounded-xl border border-line bg-black">
+              <iframe
+                src={embedUrl(landingVideoUrl.trim())!}
+                title={t('introVideoTitle')}
+                className="h-full w-full"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+              />
+            </div>
+          )}
+        </div>
         <label className="flex items-center gap-2 text-sm font-semibold sm:col-span-2">
           <input
             type="checkbox"
@@ -101,11 +155,6 @@ export function TeacherLandingCard({
           />
           {t('publishLanding')}
         </label>
-        {landingSlug && (
-          <a className="text-sm text-primary underline sm:col-span-2" href={`/t/${landingSlug}`} target="_blank" rel="noreferrer">
-            {t('viewLanding')}: /t/{landingSlug}
-          </a>
-        )}
 
         <div className="mt-2 border-t border-line pt-4 sm:col-span-2">
           <h3 className="mb-3 font-bold">{t('theme')}</h3>
@@ -188,17 +237,6 @@ export function TeacherLandingCard({
               </label>
               <p className="text-xs text-ink-soft">{t('fileFormats')}</p>
               {bannerErr && <div className="mt-2"><ErrorBox error={bannerErr} /></div>}
-            </div>
-            <div className="mt-2 border-t border-line pt-4">
-              <ThemeSurface theme={theme}>
-                <ThemeHero
-                  theme={theme}
-                  bannerUrl={bannerPreview ?? (removeBanner ? null : currentBannerUrl)}
-                  name={displayName}
-                  subject={subjectName ? localizeName(subjectName, lang) : null}
-                  bio={landingBio || null}
-                />
-              </ThemeSurface>
             </div>
           </div>
         </div>

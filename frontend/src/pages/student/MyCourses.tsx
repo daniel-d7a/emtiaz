@@ -1,25 +1,37 @@
+import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, Sparkles } from 'lucide-react';
+import { BookOpen, Plus, Sparkles } from 'lucide-react';
 import { api } from '../../lib/api';
 import { localizeName, useLang } from '../../lib/i18n';
-import { Card, EmptyState, ErrorBox, Loading, Page, Progress } from '../../components/ui';
+import { Button, Card, EmptyState, ErrorBox, Loading, Page, Progress } from '../../components/ui';
+import { JoinGroupModal } from './JoinGroupModal';
 import type { StudentGroup } from '../../../../shared/api';
 
 export default function StudentMyCourses() {
   const { t, lang } = useLang();
+  const [joinOpen, setJoinOpen] = useState(false);
   const groups = useQuery({
     queryKey: ['student-groups'],
     queryFn: () => api<StudentGroup[]>('/api/student/groups'),
   });
 
   return (
-    <Page title={t('myCourses')}>
+    <Page
+      wide
+      title={t('myCourses')}
+      right={
+        <Button onClick={() => setJoinOpen(true)}>
+          <Plus size={18} />
+          {t('joinClass')}
+        </Button>
+      }
+    >
       {groups.isLoading ? <Loading /> : groups.error ? <ErrorBox error={groups.error} /> : groups.data?.length ? (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-4">
           {groups.data.map((e) => (
-            <Link key={e.group.id} to="/student/groups/$groupId" params={{ groupId: e.group.id }}>
-              <Card className="h-full transition hover:border-primary">
+            <Link key={e.group.id} to="/student/groups/$groupId" params={{ groupId: e.group.id }} className="block w-full">
+              <Card className="w-full transition hover:border-primary">
                 <div className="mb-2 flex items-center gap-2 text-primary">
                   <BookOpen size={18} />
                   <span className="text-xs font-semibold uppercase tracking-wide">{e.group.name}</span>
@@ -46,8 +58,19 @@ export default function StudentMyCourses() {
           ))}
         </div>
       ) : (
-        <EmptyState title={t('noGroupsTitle')} description={t('myCoursesHint')} icon={BookOpen} />
+        <EmptyState
+          title={t('noGroupsTitle')}
+          description={t('myCoursesHint')}
+          icon={BookOpen}
+          action={
+            <Button onClick={() => setJoinOpen(true)}>
+              <Plus size={18} />
+              {t('joinClass')}
+            </Button>
+          }
+        />
       )}
+      <JoinGroupModal open={joinOpen} onOpenChange={setJoinOpen} />
     </Page>
   );
 }

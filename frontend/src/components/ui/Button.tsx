@@ -16,7 +16,7 @@ export function Button({ children, variant = 'primary', type = 'button', classNa
     <button
       type={type}
       {...rest}
-      className={`rounded-xl px-5 py-3 min-h-12 text-base font-semibold transition disabled:opacity-50 ${styles[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl px-5 py-3 min-h-12 text-base font-semibold transition disabled:opacity-50 [&_svg]:shrink-0 ${styles[variant]} ${className}`}
     >
       {children}
     </button>

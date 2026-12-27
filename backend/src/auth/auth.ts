@@ -3,10 +3,12 @@ import { resolve } from 'node:path';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { phoneNumber } from 'better-auth/plugins';
+import { eq } from 'drizzle-orm';
 import { db } from '../db';
 import * as schema from '../db/schema';
 import { isSyntheticEmail, sendResendEmail } from '../modules/notifications/resend-email.sender';
 import { config } from '../config/env';
+import { IMPERSONATION_TTL_MS } from './impersonation-context';
 
 const EMAIL_LOGO_CID = 'emtyaz-logo';
 let cachedLogoBuffer: Buffer | null | undefined;
@@ -243,6 +245,57 @@ export const auth = betterAuth({
     cookieCache: {
       enabled: true,
       maxAge: 5 * 60, // 5 minute cache to reduce DB hits
+    },
+    additionalFields: {
+      impersonatedBy: { type: 'string', required: false, input: false },
+      impersonatorSessionId: { type: 'string', required: false, input: false },
+    },
+  },
+  databaseHooks: {
+    session: {
+      update: {
+        before: async (data, ctx) => {
+          const currentSession = (ctx?.context as any)?.session?.session as
+            | {
+                impersonatedBy?: string | null;
+                createdAt?: Date | string;
+                expiresAt?: Date | string;
+              }
+            | undefined;
+          if (currentSession?.impersonatedBy) {
+            const createdAtMs = currentSession.createdAt
+              ? new Date(currentSession.createdAt).getTime()
+              : Date.now();
+            const hardCapMs = createdAtMs + IMPERSONATION_TTL_MS;
+            const existingExpiresAtMs = currentSession.expiresAt
+              ? Math.min(new Date(currentSession.expiresAt).getTime(), hardCapMs)
+              : hardCapMs;
+            const incomingExpiresAtMs = data.expiresAt
+              ? new Date(data.expiresAt).getTime()
+              : existingExpiresAtMs;
+            const clampedExpiresAt = new Date(
+              Math.min(incomingExpiresAtMs, existingExpiresAtMs),
+            );
+            return {
+              data: {
+                ...data,
+                expiresAt: clampedExpiresAt,
+              },
+            };
+          }
+          return { data };
+        },
+      },
+      delete: {
+        after: async (session) => {
+          const record = session as { id?: string; impersonatedBy?: string | null };
+          if (record?.id && !record.impersonatedBy) {
+            await db
+              .delete(schema.sessions)
+              .where(eq(schema.sessions.impersonatorSessionId, record.id));
+          }
+        },
+      },
     },
   },
   user: {

@@ -5,11 +5,13 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { logger } from '../../lib/logger';
 import { NotificationsService } from '../notifications/notifications.service';
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import { StorageService } from '../storage/storage.service';
 import { TeacherEntitlementsService } from './teacher-entitlements.service';
 import { AdminService } from '../admin/admin.service';
@@ -23,6 +25,8 @@ import {
   serializeTeacherQuizQuestion,
 } from '../../lib/serializers';
 import {
+  categories,
+  courses,
   groupHomeworkAccess,
   groupStudents,
   homework,
@@ -30,6 +34,7 @@ import {
   lessons,
   modules,
   parentStudents,
+  questionBankItems,
   quizAttemptSessions,
   quizAttempts,
   quizQuestions,
@@ -64,11 +69,13 @@ export type QuizPayload = {
     correctAnswer: string;
     explanation?: string | null;
     points: number;
+    bankItemId?: string | null;
   }>;
   timeLimitMinutes?: number | null;
   shuffleQuestions?: boolean;
   shuffleOptions?: boolean;
   maxAttempts?: number | null;
+  saveToBank?: boolean;
 };
 
 /** Handles teacher-authored quizzes, homework assignments, submissions, and grading. */
@@ -81,6 +88,7 @@ export class TeacherAssessmentsService {
     @Inject(forwardRef(() => AdminService))
     private readonly admin: AdminService,
     private readonly usage: UsageService,
+    @Optional() private readonly dispatcher?: NotificationDispatcherService,
   ) {}
 
   // ---------- Quizzes ----------
@@ -105,9 +113,17 @@ export class TeacherAssessmentsService {
     return this.upsertQuizFor({ courseId }, courseId, payload);
   }
 
-  private validateQuizQuestions(courseId: string, questions: QuizPayload['questions']) {
+  private validateQuizQuestions(
+    courseId: string,
+    teacherId: string,
+    questions: QuizPayload['questions'],
+  ) {
     for (const q of questions) {
-      if (q.imageKey && !q.imageKey.startsWith(`courses/${courseId}/quiz/`)) {
+      if (
+        q.imageKey &&
+        !q.imageKey.startsWith(`courses/${courseId}/quiz/`) &&
+        !q.imageKey.startsWith(`question-bank/${teacherId}/`)
+      ) {
         throw new ForbiddenException('Question image does not belong to this course');
       }
       if (q.questionType === 'MCQ' && q.options && !q.options.includes(q.correctAnswer)) {
@@ -122,6 +138,135 @@ export class TeacherAssessmentsService {
     }
   }
 
+  private async resolveQuestionImageUrls(
+    questions: Array<{ imageKey: string | null }>,
+  ): Promise<Map<string, string | null>> {
+    const urls = new Map<string, string | null>();
+    for (const key of new Set(
+      questions.map((q) => q.imageKey).filter((k): k is string => !!k),
+    )) {
+      try {
+        urls.set(key, await this.storage.presignedGet(key));
+      } catch {
+        urls.set(key, null);
+      }
+    }
+    return urls;
+  }
+
+  private bankDedupKey(
+    questionType: string,
+    prompt: string,
+    correctAnswer: string,
+  ): string {
+    return `${questionType}\0${prompt.trim().toLowerCase()}\0${correctAnswer.trim().toLowerCase()}`;
+  }
+
+  private async prepareQuestionsWithBankSync(
+    txOrDb: Pick<typeof db, 'select' | 'insert'>,
+    teacherId: string,
+    course: { gradeId: string | null; categoryId: string | null },
+    questions: QuizPayload['questions'],
+    saveToBank: boolean,
+  ): Promise<QuizPayload['questions']> {
+    const referencedIds = [
+      ...new Set(questions.map((q) => q.bankItemId).filter((id): id is string => !!id)),
+    ];
+    const ownedBankIds = new Set<string>();
+    if (referencedIds.length) {
+      const found = await txOrDb
+        .select({ id: questionBankItems.id, teacherId: questionBankItems.teacherId })
+        .from(questionBankItems)
+        .where(inArray(questionBankItems.id, referencedIds));
+      for (const row of found) {
+        if (row.teacherId !== teacherId) {
+          throw new ForbiddenException('Not your question bank item');
+        }
+        ownedBankIds.add(row.id);
+      }
+    }
+
+    if (!saveToBank) {
+      return questions.map((q) => ({
+        ...q,
+        bankItemId: q.bankItemId && ownedBankIds.has(q.bankItemId) ? q.bankItemId : null,
+      }));
+    }
+
+    let subjectName: string | null = null;
+    if (course.categoryId) {
+      const [category] = await txOrDb
+        .select({
+          name: categories.name,
+          nameAr: categories.nameAr,
+          nameEn: categories.nameEn,
+        })
+        .from(categories)
+        .where(eq(categories.id, course.categoryId))
+        .limit(1);
+      subjectName = category?.name || category?.nameAr || category?.nameEn || null;
+    }
+
+    const existingBankItems = await txOrDb
+      .select({
+        id: questionBankItems.id,
+        questionType: questionBankItems.questionType,
+        prompt: questionBankItems.prompt,
+        correctAnswer: questionBankItems.correctAnswer,
+      })
+      .from(questionBankItems)
+      .where(eq(questionBankItems.teacherId, teacherId));
+
+    const existingByKey = new Map<string, string>();
+    for (const item of existingBankItems) {
+      const key = this.bankDedupKey(item.questionType, item.prompt, item.correctAnswer);
+      if (!existingByKey.has(key)) {
+        existingByKey.set(key, item.id);
+      }
+    }
+
+    const result: QuizPayload['questions'] = [];
+    for (const q of questions) {
+      if (q.bankItemId && ownedBankIds.has(q.bankItemId)) {
+        result.push({ ...q, bankItemId: q.bankItemId });
+        continue;
+      }
+
+      const normalizedAnswer =
+        q.questionType === 'TRUE_FALSE' ? q.correctAnswer.toLowerCase() : q.correctAnswer;
+      const key = this.bankDedupKey(q.questionType, q.prompt, normalizedAnswer);
+      const matchedId = existingByKey.get(key);
+      if (matchedId) {
+        result.push({ ...q, bankItemId: matchedId });
+        continue;
+      }
+
+      const [created] = await txOrDb
+        .insert(questionBankItems)
+        .values({
+          teacherId,
+          subject: subjectName,
+          gradeId: course.gradeId ?? null,
+          difficulty: 'medium',
+          tags: [],
+          questionType: q.questionType,
+          prompt: q.prompt,
+          imageKey: q.imageKey ?? null,
+          options: q.questionType === 'MCQ' ? (q.options ?? null) : null,
+          correctAnswer: normalizedAnswer,
+          explanation: q.explanation ?? null,
+          points: q.points ?? (q.questionType === 'WRITTEN' ? 10 : 1),
+        })
+        .returning({ id: questionBankItems.id });
+
+      existingByKey.set(key, created.id);
+      ownedBankIds.add(created.id);
+      result.push({ ...q, bankItemId: created.id });
+    }
+
+    return result;
+  }
+
   private async insertQuizQuestions(
     quizId: string,
     questions: QuizPayload['questions'],
@@ -133,6 +278,7 @@ export class TeacherAssessmentsService {
           .values(
             questions.map((q, i) => ({
               quizId,
+              bankItemId: q.bankItemId ?? null,
               questionType: q.questionType,
               prompt: q.prompt,
               imageKey: q.imageKey ?? null,
@@ -155,7 +301,7 @@ export class TeacherAssessmentsService {
       targetId: string;
     },
   ) {
-    await assertCourseAccess(user, courseId);
+    const course = await assertCourseAccess(user, courseId);
     let target: { courseId?: string; moduleId?: string; lessonId?: string };
     let displayOrder = 0;
     if (dto.targetType === 'lesson') {
@@ -202,20 +348,35 @@ export class TeacherAssessmentsService {
         .where(eq(quizzes.courseId, courseId));
       displayOrder = Math.max(-1, ...rows.map((row) => row.displayOrder)) + 1;
     }
-    this.validateQuizQuestions(courseId, dto.questions);
-    const [quiz] = await db
-      .insert(quizzes)
-      .values({
-        ...target,
-        title: dto.title,
-        displayOrder,
-        timeLimitMinutes: dto.timeLimitMinutes ?? null,
-        shuffleQuestions: dto.shuffleQuestions ?? false,
-        shuffleOptions: dto.shuffleOptions ?? false,
-        maxAttempts: dto.maxAttempts ?? null,
-      })
-      .returning();
-    const inserted = await this.insertQuizQuestions(quiz.id, dto.questions);
+    this.validateQuizQuestions(courseId, course.teacherId, dto.questions);
+    const { quiz, inserted } = await db.transaction(async (tx) => {
+      const [createdQuiz] = await tx
+        .insert(quizzes)
+        .values({
+          ...target,
+          title: dto.title,
+          displayOrder,
+          timeLimitMinutes: dto.timeLimitMinutes ?? null,
+          shuffleQuestions: dto.shuffleQuestions ?? false,
+          shuffleOptions: dto.shuffleOptions ?? false,
+          maxAttempts: dto.maxAttempts ?? null,
+        })
+        .returning();
+      const syncedQuestions = await this.prepareQuestionsWithBankSync(
+        tx,
+        course.teacherId,
+        course,
+        dto.questions,
+        dto.saveToBank === true,
+      );
+      const insertedQuestions = await this.insertQuizQuestions(
+        createdQuiz.id,
+        syncedQuestions,
+        tx,
+      );
+      return { quiz: createdQuiz, inserted: insertedQuestions };
+    });
+    const imageUrls = await this.resolveQuestionImageUrls(inserted);
     await this.admin.audit(user.id, 'quiz.create', 'quiz', quiz.id, {
       courseId,
       title: quiz.title,
@@ -229,7 +390,9 @@ export class TeacherAssessmentsService {
     });
     return {
       ...serializeQuiz(quiz),
-      questions: inserted.map((q) => serializeTeacherQuizQuestion(q, null)),
+      questions: inserted.map((q) =>
+        serializeTeacherQuizQuestion(q, q.imageKey ? imageUrls.get(q.imageKey) ?? null : null),
+      ),
     };
   }
 
@@ -238,8 +401,8 @@ export class TeacherAssessmentsService {
     if (!quiz) throw new NotFoundException('Quiz not found');
     const courseId = await resolveQuizCourseId(quiz);
     if (!courseId) throw new NotFoundException('Course not found');
-    await assertCourseAccess(user, courseId);
-    this.validateQuizQuestions(courseId, payload.questions);
+    const course = await assertCourseAccess(user, courseId);
+    this.validateQuizQuestions(courseId, course.teacherId, payload.questions);
     const { updated, inserted } = await db.transaction(async (tx) => {
       const [updatedQuiz] = await tx
         .update(quizzes)
@@ -261,16 +424,26 @@ export class TeacherAssessmentsService {
       await tx.delete(quizQuestions).where(eq(quizQuestions.quizId, quizId));
       await tx.delete(quizAttempts).where(eq(quizAttempts.quizId, quizId));
       await tx.delete(quizAttemptSessions).where(eq(quizAttemptSessions.quizId, quizId));
-      const insertedQuestions = await this.insertQuizQuestions(quizId, payload.questions, tx);
+      const syncedQuestions = await this.prepareQuestionsWithBankSync(
+        tx,
+        course.teacherId,
+        course,
+        payload.questions,
+        payload.saveToBank === true,
+      );
+      const insertedQuestions = await this.insertQuizQuestions(quizId, syncedQuestions, tx);
       return { updated: updatedQuiz, inserted: insertedQuestions };
     });
+    const imageUrls = await this.resolveQuestionImageUrls(inserted);
     await this.admin.audit(user.id, 'quiz.update', 'quiz', quizId, {
       courseId,
       title: updated.title,
     });
     return {
       ...serializeQuiz(updated),
-      questions: inserted.map((q) => serializeTeacherQuizQuestion(q, null)),
+      questions: inserted.map((q) =>
+        serializeTeacherQuizQuestion(q, q.imageKey ? imageUrls.get(q.imageKey) ?? null : null),
+      ),
     };
   }
 
@@ -350,9 +523,12 @@ export class TeacherAssessmentsService {
       .innerJoin(users, eq(quizAttempts.studentId, users.id))
       .where(and(eq(quizAttempts.groupId, groupId), eq(quizAttempts.quizId, quizId)))
       .orderBy(asc(quizAttempts.submittedAt));
+    const imageUrls = await this.resolveQuestionImageUrls(questions);
     return {
       quiz: { id: quiz.id, title: quiz.title },
-      questions: questions.map((q) => serializeTeacherQuizQuestion(q, null)),
+      questions: questions.map((q) =>
+        serializeTeacherQuizQuestion(q, q.imageKey ? imageUrls.get(q.imageKey) ?? null : null),
+      ),
       submissions: rows.map(({ attempt, student }) => ({
         id: attempt.id,
         student,
@@ -427,69 +603,98 @@ export class TeacherAssessmentsService {
     courseId: string,
     payload: QuizPayload,
   ) {
-    this.validateQuizQuestions(courseId, payload.questions);
+    const [course] = await db
+      .select({
+        teacherId: courses.teacherId,
+        gradeId: courses.gradeId,
+        categoryId: courses.categoryId,
+      })
+      .from(courses)
+      .where(and(eq(courses.id, courseId), isNull(courses.deletedAt)))
+      .limit(1);
+    if (!course) throw new NotFoundException('Course not found');
 
-    const targetCondition = target.lessonId
-      ? eq(quizzes.lessonId, target.lessonId)
-      : target.moduleId
-        ? eq(quizzes.moduleId, target.moduleId)
-        : eq(quizzes.courseId, target.courseId!);
-    let quiz = (await db.select().from(quizzes).where(targetCondition))[0];
-    if (!quiz) {
-      const displayOrder = target.moduleId
-        ? (
-            await db
-              .select({ id: lessons.id })
-              .from(lessons)
-              .where(eq(lessons.moduleId, target.moduleId))
-          ).length
-        : 0;
-      quiz = (
-        await db
-          .insert(quizzes)
-          .values({
-            ...target,
-            title: payload.title,
-            displayOrder,
-            timeLimitMinutes: payload.timeLimitMinutes ?? null,
-            shuffleQuestions: payload.shuffleQuestions ?? false,
-            shuffleOptions: payload.shuffleOptions ?? false,
-            maxAttempts: payload.maxAttempts ?? null,
-          })
-          .returning()
-      )[0];
-    } else {
-      quiz = (
-        await db
-          .update(quizzes)
-          .set({
-            title: payload.title,
-            ...(payload.timeLimitMinutes !== undefined
-              ? { timeLimitMinutes: payload.timeLimitMinutes }
-              : {}),
-            ...(payload.shuffleQuestions !== undefined
-              ? { shuffleQuestions: payload.shuffleQuestions }
-              : {}),
-            ...(payload.shuffleOptions !== undefined
-              ? { shuffleOptions: payload.shuffleOptions }
-              : {}),
-            ...(payload.maxAttempts !== undefined
-              ? { maxAttempts: payload.maxAttempts }
-              : {}),
-          })
-          .where(eq(quizzes.id, quiz.id))
-          .returning()
-      )[0];
-      await db.delete(quizQuestions).where(eq(quizQuestions.quizId, quiz.id));
-      await db.delete(quizAttempts).where(eq(quizAttempts.quizId, quiz.id));
-      await db.delete(quizAttemptSessions).where(eq(quizAttemptSessions.quizId, quiz.id));
-    }
+    this.validateQuizQuestions(courseId, course.teacherId, payload.questions);
 
-    const inserted = await this.insertQuizQuestions(quiz.id, payload.questions);
+    const { quiz, inserted } = await db.transaction(async (tx) => {
+      const targetCondition = target.lessonId
+        ? eq(quizzes.lessonId, target.lessonId)
+        : target.moduleId
+          ? eq(quizzes.moduleId, target.moduleId)
+          : eq(quizzes.courseId, target.courseId!);
+      let quizRow = (await tx.select().from(quizzes).where(targetCondition))[0];
+      if (!quizRow) {
+        const displayOrder = target.moduleId
+          ? (
+              await tx
+                .select({ id: lessons.id })
+                .from(lessons)
+                .where(eq(lessons.moduleId, target.moduleId))
+            ).length
+          : 0;
+        quizRow = (
+          await tx
+            .insert(quizzes)
+            .values({
+              ...target,
+              title: payload.title,
+              displayOrder,
+              timeLimitMinutes: payload.timeLimitMinutes ?? null,
+              shuffleQuestions: payload.shuffleQuestions ?? false,
+              shuffleOptions: payload.shuffleOptions ?? false,
+              maxAttempts: payload.maxAttempts ?? null,
+            })
+            .returning()
+        )[0];
+      } else {
+        quizRow = (
+          await tx
+            .update(quizzes)
+            .set({
+              title: payload.title,
+              ...(payload.timeLimitMinutes !== undefined
+                ? { timeLimitMinutes: payload.timeLimitMinutes }
+                : {}),
+              ...(payload.shuffleQuestions !== undefined
+                ? { shuffleQuestions: payload.shuffleQuestions }
+                : {}),
+              ...(payload.shuffleOptions !== undefined
+                ? { shuffleOptions: payload.shuffleOptions }
+                : {}),
+              ...(payload.maxAttempts !== undefined
+                ? { maxAttempts: payload.maxAttempts }
+                : {}),
+            })
+            .where(eq(quizzes.id, quizRow.id))
+            .returning()
+        )[0];
+        await tx.delete(quizQuestions).where(eq(quizQuestions.quizId, quizRow.id));
+        await tx.delete(quizAttempts).where(eq(quizAttempts.quizId, quizRow.id));
+        await tx.delete(quizAttemptSessions).where(eq(quizAttemptSessions.quizId, quizRow.id));
+      }
+
+      const syncedQuestions = await this.prepareQuestionsWithBankSync(
+        tx,
+        course.teacherId,
+        course,
+        payload.questions,
+        payload.saveToBank === true,
+      );
+      const insertedQuestions = await this.insertQuizQuestions(
+        quizRow.id,
+        syncedQuestions,
+        tx,
+      );
+      return { quiz: quizRow, inserted: insertedQuestions };
+    });
+
+    const imageUrls = await this.resolveQuestionImageUrls(inserted);
 
     return {
       ...serializeQuiz(quiz),
-      questions: inserted.map((q) => serializeTeacherQuizQuestion(q, null)),
+      questions: inserted.map((q) =>
+        serializeTeacherQuizQuestion(q, q.imageKey ? imageUrls.get(q.imageKey) ?? null : null),
+      ),
     };
   }
 
@@ -559,9 +764,19 @@ export class TeacherAssessmentsService {
         .where(and(eq(groupStudents.groupId, dto.groupId), isNull(users.deletedAt)));
       const formattedDate = dueDateVal.toISOString().slice(0, 10);
       const message = `تم نشر واجب جديد «${created.title}» - موعد التسليم: ${formattedDate}`;
-      await Promise.all(
-        enrolled.map((s) => this.notifications.sendInApp(s.id, message, 'TEACHER')),
-      );
+      if (this.dispatcher) {
+        await this.dispatcher.dispatch({
+          teacherId: course.teacherId,
+          groupId: dto.groupId,
+          eventType: 'NEW_HOMEWORK',
+          message,
+          recipientUserIds: enrolled.map((s) => s.id),
+        });
+      } else {
+        await Promise.all(
+          enrolled.map((s) => this.notifications.sendInApp(s.id, message, 'TEACHER')),
+        );
+      }
     }
 
     await this.entitlementsService.invalidateCache(course.teacherId);
@@ -927,18 +1142,28 @@ export class TeacherAssessmentsService {
       .where(eq(homeworkSubmissions.id, sub.id))
       .returning();
 
-    await this.notifications.sendInApp(studentId, studentMessage, 'TEACHER');
-
+    const { course: hwCourse } = await assertOwnsGroup(user, groupId);
     const linkedParents = await db
       .select({ parentId: parentStudents.parentId })
       .from(parentStudents)
       .where(and(eq(parentStudents.studentId, studentId), isNull(parentStudents.deletedAt)));
 
-    await Promise.all(
-      linkedParents.map((p) =>
-        this.notifications.sendInApp(p.parentId, studentMessage, 'PARENT'),
-      ),
-    );
+    if (this.dispatcher) {
+      await this.dispatcher.dispatch({
+        teacherId: hwCourse.teacherId,
+        groupId,
+        eventType: 'HOMEWORK_GRADED',
+        message: studentMessage,
+        recipientUserIds: [studentId, ...linkedParents.map((p) => p.parentId)],
+      });
+    } else {
+      await this.notifications.sendInApp(studentId, studentMessage, 'TEACHER');
+      await Promise.all(
+        linkedParents.map((p) =>
+          this.notifications.sendInApp(p.parentId, studentMessage, 'PARENT'),
+        ),
+      );
+    }
 
     const [studentUser] = await db
       .select({ name: users.name })

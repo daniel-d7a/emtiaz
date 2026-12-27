@@ -63,6 +63,10 @@ export const envSchema = z.object({
   WHATSAPP_CLOUD_TOKEN: optionalString(),
   WHATSAPP_PHONE_NUMBER_ID: optionalString(),
 
+  TELEGRAM_BOT_TOKEN: optionalString(),
+  TELEGRAM_BOT_USERNAME: optionalString(),
+  TELEGRAM_WEBHOOK_SECRET: optionalString(),
+
   SENTRY_DSN: optionalString(),
   SENTRY_ENVIRONMENT: optionalString(),
   SENTRY_RELEASE: optionalString(),
@@ -181,6 +185,14 @@ export class AppConfig {
 
   get isWhatsAppCloudConfigured() {
     return Boolean(this.env.WHATSAPP_CLOUD_TOKEN && this.env.WHATSAPP_PHONE_NUMBER_ID);
+  }
+
+  get isTelegramConfigured() {
+    return Boolean(this.env.TELEGRAM_BOT_TOKEN);
+  }
+
+  get telegramBotUsername(): string | null {
+    return this.env.TELEGRAM_BOT_USERNAME?.replace(/^@/, '') ?? null;
   }
 }
 

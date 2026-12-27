@@ -10,6 +10,7 @@ import type { AdminPermission } from '../../lib/admin-permissions';
 import { serializeAdminAuditEntry, serializeAdminRole, serializeAdminUser } from '../../lib/serializers';
 import { adminRoles, auditLogs, users } from '../../db/schema';
 import { type AuditCategory, getActionsForCategory } from '../../../shared/audit-events';
+import { getImpersonationContext } from '../../auth/impersonation-context';
 
 /** Handles audit logging, retention pruning, error log tailing, and admin RBAC roles. */
 @Injectable()
@@ -32,14 +33,30 @@ export class AdminAuditService {
     opts: { endpoint?: string; responseType?: string } = {},
   ) {
     try {
+      const impCtx = getImpersonationContext();
+      const isImpersonationLifecycle =
+        action === 'admin.impersonate.start' || action === 'admin.impersonate.stop';
+      const effectiveActorId =
+        !isImpersonationLifecycle && impCtx?.impersonator && impCtx.impersonatedUser
+          ? impCtx.impersonator.id
+          : actorId;
+      const effectiveMetadata =
+        !isImpersonationLifecycle && impCtx?.impersonator && impCtx.impersonatedUser
+          ? {
+              ...(metadata ?? {}),
+              impersonatedUserId: impCtx.impersonatedUser.id,
+              impersonatedUserRole: impCtx.impersonatedUser.role,
+            }
+          : metadata;
+
       await db.insert(auditLogs).values({
-        actorId,
+        actorId: effectiveActorId,
         action,
         targetType,
         targetId,
         endpoint: opts.endpoint,
         responseType: opts.responseType,
-        metadata,
+        metadata: effectiveMetadata,
       });
     } catch (error) {
       logger.error({ err: error }, 'audit write failed');

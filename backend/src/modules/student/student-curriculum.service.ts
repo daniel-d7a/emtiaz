@@ -66,6 +66,7 @@ export class StudentCurriculumService {
         ),
       db
         .select({
+          id: users.id,
           name: users.name,
           theme: users.landingTheme,
           banner: users.landingBanner,
@@ -156,6 +157,7 @@ export class StudentCurriculumService {
     return {
       course: serializeCourse(course),
       teacher: {
+        id: teacher?.id ?? course.teacherId,
         name: teacher?.name ?? '',
         theme: teacher?.theme ?? null,
         bannerUrl,

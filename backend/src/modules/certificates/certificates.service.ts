@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
@@ -19,6 +20,7 @@ import {
 } from '../../db/schema';
 import { IssueCertificatesDto, RevokeCertificateDto } from '../../lib/schemas';
 import { NotificationsService } from '../notifications/notifications.service';
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import type {
   CertificateDto,
   CertificateStatus,
@@ -44,7 +46,10 @@ function isPgUniqueViolation(err: unknown): boolean {
 
 @Injectable()
 export class CertificatesService {
-  constructor(private readonly notifications: NotificationsService) {}
+  constructor(
+    private readonly notifications: NotificationsService,
+    @Optional() private readonly dispatcher?: NotificationDispatcherService,
+  ) {}
 
   private serializeCertificate(row: Certificate): CertificateDto {
     const status: CertificateStatus = row.revokedAt ? 'revoked' : 'valid';
@@ -284,13 +289,19 @@ export class CertificatesService {
     }
 
     await Promise.allSettled(
-      inserted.map((cert) =>
-        this.notifications.sendInApp(
-          cert.studentId,
-          `تم إصدار شهادة جديدة لك في دورة "${cert.courseTitle}" (${cert.groupName}) — رمز التحقق: ${cert.verificationCode}`,
-          'TEACHER',
-        ),
-      ),
+      inserted.map((cert) => {
+        const message = `تم إصدار شهادة جديدة لك في دورة "${cert.courseTitle}" (${cert.groupName}) — رمز التحقق: ${cert.verificationCode}`;
+        if (this.dispatcher) {
+          return this.dispatcher.dispatch({
+            teacherId,
+            groupId: cert.groupId,
+            eventType: 'CERTIFICATE_ISSUED',
+            message,
+            recipientUserIds: [cert.studentId],
+          });
+        }
+        return this.notifications.sendInApp(cert.studentId, message, 'TEACHER');
+      }),
     );
 
     return inserted.map((row) => this.serializeCertificate(row));

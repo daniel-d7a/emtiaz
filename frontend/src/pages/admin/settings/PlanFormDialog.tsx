@@ -28,6 +28,8 @@ export function PlanFormDialog({
   const [yearlyMonthlyPriceOmr, setYearlyMonthlyPriceOmr] = useState(plan?.yearlyMonthlyPriceOmr ?? 12);
   const [monthlyPriceEgp, setMonthlyPriceEgp] = useState(plan?.monthlyPriceEgp ?? 800);
   const [yearlyMonthlyPriceEgp, setYearlyMonthlyPriceEgp] = useState(plan?.yearlyMonthlyPriceEgp ?? 600);
+  const [monthlyPriceUsd, setMonthlyPriceUsd] = useState(plan?.monthlyPriceUsd ?? 25);
+  const [yearlyMonthlyPriceUsd, setYearlyMonthlyPriceUsd] = useState(plan?.yearlyMonthlyPriceUsd ?? 19);
   const [maxStudents, setMaxStudents] = useState<string>(
     plan ? (plan.maxStudents != null ? String(plan.maxStudents) : '') : '100',
   );
@@ -53,6 +55,8 @@ export function PlanFormDialog({
         yearlyMonthlyPriceOmr: Number(yearlyMonthlyPriceOmr),
         monthlyPriceEgp: Number(monthlyPriceEgp),
         yearlyMonthlyPriceEgp: Number(yearlyMonthlyPriceEgp),
+        monthlyPriceUsd: Number(monthlyPriceUsd),
+        yearlyMonthlyPriceUsd: Number(yearlyMonthlyPriceUsd),
         maxStudents: maxStudents.trim() ? Number(maxStudents) : null,
         maxStorageBytes: storageGb.trim() ? Math.round(Number(storageGb) * 1073741824) : null,
         maxGroups: maxGroups.trim() ? Number(maxGroups) : null,
@@ -101,11 +105,13 @@ export function PlanFormDialog({
           <Input label={t('planDescriptionAr')} value={descriptionAr} onChange={(e) => setDescriptionAr(e.target.value)} />
           <Input label={t('planDescriptionEn')} value={descriptionEn} onChange={(e) => setDescriptionEn(e.target.value)} />
         </div>
-        <div className="grid gap-3 sm:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Input label={t('monthlyPriceOmr')} type="number" value={monthlyPriceOmr} onChange={(e) => setMonthlyPriceOmr(Number(e.target.value))} />
           <Input label={t('yearlyMonthlyPriceOmr')} type="number" value={yearlyMonthlyPriceOmr} onChange={(e) => setYearlyMonthlyPriceOmr(Number(e.target.value))} />
           <Input label={t('monthlyPriceEgp')} type="number" value={monthlyPriceEgp} onChange={(e) => setMonthlyPriceEgp(Number(e.target.value))} />
           <Input label={t('yearlyMonthlyPriceEgp')} type="number" value={yearlyMonthlyPriceEgp} onChange={(e) => setYearlyMonthlyPriceEgp(Number(e.target.value))} />
+          <Input label={t('monthlyPriceUsd')} type="number" value={monthlyPriceUsd} onChange={(e) => setMonthlyPriceUsd(Number(e.target.value))} />
+          <Input label={t('yearlyMonthlyPriceUsd')} type="number" value={yearlyMonthlyPriceUsd} onChange={(e) => setYearlyMonthlyPriceUsd(Number(e.target.value))} />
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <Input label={t('maxStudents')} type="number" placeholder={t('unlimited')} value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} />

@@ -43,7 +43,26 @@ export const SEED_EGYPT_GRADES: SeedGrade[] = [
   { country: 'EG', nameAr: 'الصف الثالث الثانوي', nameEn: '3rd Grade Secondary Education', displayOrder: 12 },
 ];
 
-export const SEED_GRADES: SeedGrade[] = [...SEED_OMAN_GRADES, ...SEED_EGYPT_GRADES];
+export const SEED_OTHER_GRADES: SeedGrade[] = [
+  { country: 'OTHER', nameAr: 'الصف الأول', nameEn: 'Grade 1', displayOrder: 1 },
+  { country: 'OTHER', nameAr: 'الصف الثاني', nameEn: 'Grade 2', displayOrder: 2 },
+  { country: 'OTHER', nameAr: 'الصف الثالث', nameEn: 'Grade 3', displayOrder: 3 },
+  { country: 'OTHER', nameAr: 'الصف الرابع', nameEn: 'Grade 4', displayOrder: 4 },
+  { country: 'OTHER', nameAr: 'الصف الخامس', nameEn: 'Grade 5', displayOrder: 5 },
+  { country: 'OTHER', nameAr: 'الصف السادس', nameEn: 'Grade 6', displayOrder: 6 },
+  { country: 'OTHER', nameAr: 'الصف السابع', nameEn: 'Grade 7', displayOrder: 7 },
+  { country: 'OTHER', nameAr: 'الصف الثامن', nameEn: 'Grade 8', displayOrder: 8 },
+  { country: 'OTHER', nameAr: 'الصف التاسع', nameEn: 'Grade 9', displayOrder: 9 },
+  { country: 'OTHER', nameAr: 'الصف العاشر', nameEn: 'Grade 10', displayOrder: 10 },
+  { country: 'OTHER', nameAr: 'الصف الحادي عشر', nameEn: 'Grade 11', displayOrder: 11 },
+  { country: 'OTHER', nameAr: 'الصف الثاني عشر', nameEn: 'Grade 12', displayOrder: 12 },
+];
+
+export const SEED_GRADES: SeedGrade[] = [
+  ...SEED_OMAN_GRADES,
+  ...SEED_EGYPT_GRADES,
+  ...SEED_OTHER_GRADES,
+];
 
 export const SEED_CATEGORIES: SeedCategory[] = [
   { nameEn: 'English Language', nameAr: 'اللغة الإنجليزية' },

@@ -1,6 +1,7 @@
 import { useLang } from '../../lib/i18n';
-import { Button, ErrorBox, Input, Select } from '../../components/ui';
-import type { Country } from '../../lib/api';
+import { Button, ErrorBox, Input } from '../../components/ui';
+import { CountrySelect } from '../../components/CountrySelect';
+import { getCountryMeta, type Country } from '../../lib/phone';
 
 export function Step2ContactForm({
   currentRoleLabel,
@@ -36,19 +37,16 @@ export function Step2ContactForm({
       <h1 className="text-xl font-bold">
         {currentRoleLabel} — {t('wizardStep2Title')}
       </h1>
-      <Select
+      <CountrySelect
         label={t('country')}
         value={country}
         onChange={(e) => onCountryChange(e.target.value as Country)}
-      >
-        <option value="OM">OM — {t('oman')} (+968)</option>
-        <option value="EG">EG — {t('egypt')} (+20)</option>
-      </Select>
+      />
       <Input
         label={t('phone')}
         value={phone}
         onChange={(e) => onPhoneChange(e.target.value)}
-        placeholder={country === 'EG' ? '010XXXXXXXX' : '94XXXXXX'}
+        placeholder={getCountryMeta(country).phonePlaceholder}
         required
         dir="ltr"
       />

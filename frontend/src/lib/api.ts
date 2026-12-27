@@ -1,5 +1,9 @@
 import type {
   Session,
+  ImpersonationInfo,
+  ImpersonateTeacherResponse,
+  StopImpersonationResponse,
+  MeImpersonationResponse,
   Country,
   Currency,
   Plan,
@@ -100,6 +104,30 @@ import type {
   IssueCertificatesDto,
   RevokeCertificateDto,
   PublicCertificateDto,
+  PublicTeacherReview,
+  TeacherReviewItem,
+  TeacherReviewStatus,
+  SubmitStudentReviewDto,
+  CreateTeacherReviewDto,
+  ModerateTeacherReviewDto,
+  PaginatedTeacherReviews,
+  PaginatedEntryCodeUsages,
+  ParentReportPeriod,
+  ParentChildPeriodReport,
+  PresignedUpload,
+  AdminLandingAnalyticsDto,
+  LandingVisitDto,
+  SignupAttributionDto,
+  NotificationEventType,
+  NotificationChannel,
+  TeacherNotificationRuleDto,
+  TeacherNotificationRulesResponse,
+  UpdateTeacherNotificationRulesDto,
+  TelegramConnectionStatus,
+  TelegramConnectLinkResponse,
+  TelegramTargetDto,
+  CreateTelegramChannelLinkDto,
+  TelegramChannelLinkResponse,
 } from '../../../shared/api';
 import { normalizePhone } from './phone';
 import { localizeError } from './errors';
@@ -142,6 +170,10 @@ export type {
   CourseType,
   Session,
   SessionUser,
+  ImpersonationInfo,
+  ImpersonateTeacherResponse,
+  StopImpersonationResponse,
+  MeImpersonationResponse,
   Country,
   Currency,
   Plan,
@@ -228,6 +260,30 @@ export type {
   IssueCertificatesDto,
   RevokeCertificateDto,
   PublicCertificateDto,
+  PublicTeacherReview,
+  TeacherReviewItem,
+  TeacherReviewStatus,
+  SubmitStudentReviewDto,
+  CreateTeacherReviewDto,
+  ModerateTeacherReviewDto,
+  PaginatedTeacherReviews,
+  PaginatedEntryCodeUsages,
+  ParentReportPeriod,
+  ParentChildPeriodReport,
+  PresignedUpload,
+  AdminLandingAnalyticsDto,
+  LandingVisitDto,
+  SignupAttributionDto,
+  NotificationEventType,
+  NotificationChannel,
+  TeacherNotificationRuleDto,
+  TeacherNotificationRulesResponse,
+  UpdateTeacherNotificationRulesDto,
+  TelegramConnectionStatus,
+  TelegramConnectLinkResponse,
+  TelegramTargetDto,
+  CreateTelegramChannelLinkDto,
+  TelegramChannelLinkResponse,
 } from '../../../shared/api';
 
 const BASE = import.meta.env.VITE_API_URL ?? '';
@@ -331,23 +387,47 @@ export const authApi = {
     if (isDemoMode()) {
       return getDemoSession();
     }
-    const session: Session = await fetch(`${BASE}/api/auth/get-session?disableCookieCache=true`, {
-      credentials: 'include',
-      cache: 'no-store',
-    }).then((r) => (r.ok ? r.json().catch(() => null) : null));
+    const session: Session = await fetch(
+      `${BASE}/api/auth/get-session?disableCookieCache=true`,
+      {
+        credentials: 'include',
+        cache: 'no-store',
+      },
+    ).then((r) => (r.ok ? r.json().catch(() => null) : null));
+    if (!session) return null;
+    const impersonatedBy = (session.session as Record<string, unknown> | undefined)?.impersonatedBy;
+    if (impersonatedBy) {
+      const impRes = await fetch(`${BASE}/api/me/impersonation`, {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (impRes.status === 403) {
+        return null;
+      }
+      if (impRes.ok) {
+        const impData = (await impRes.json().catch(() => null)) as MeImpersonationResponse | null;
+        session.impersonation = impData?.impersonation ?? null;
+      } else {
+        session.impersonation = null;
+      }
+    } else {
+      session.impersonation = null;
+    }
     if (
-      session?.user?.email &&
+      session.user?.email &&
       !session.user.email.endsWith('@phone.emtyazapp.com') &&
       getLastAuthMethod() === 'google'
     ) {
       setLastGoogleEmail(session.user.email);
     }
-    if (session?.user?.role === 'ADMIN') {
+    if (session.user?.role === 'ADMIN') {
       const res = await fetch(`${BASE}/api/admin/permissions`, { credentials: 'include', cache: 'no-store' });
       session.user.permissions = res.ok ? await res.json().catch(() => []) : [];
     }
     return session;
   },
+  stopImpersonation: () =>
+    api<StopImpersonationResponse>('/api/admin/impersonation/stop', { method: 'POST' }),
   login: async (identifier: string, password: string) => {
     const res = identifier.includes('@')
       ? await api('/api/auth/sign-in/email', { body: { email: identifier.trim(), password } })
@@ -415,6 +495,20 @@ export const teacherApi = {
     api<HomeworkRosterSummaryDto>(`/api/teacher/groups/${groupId}/homework/${homeworkId}/submissions`),
   gradeHomeworkSubmission: (groupId: string, homeworkId: string, studentId: string, dto: GradeHomeworkSubmissionDto) =>
     api<HomeworkSubmissionDto>(`/api/teacher/groups/${groupId}/homework/${homeworkId}/submissions/${studentId}/grade`, { method: 'POST', body: dto }),
+  getEntryCodeUsages: (
+    groupId: string,
+    codeId: string,
+    params?: { page?: number; limit?: number; q?: string },
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.page !== undefined) qs.set('page', String(params.page));
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params?.q?.trim()) qs.set('q', params.q.trim());
+    const q = qs.toString();
+    return api<PaginatedEntryCodeUsages>(
+      `/api/teacher/groups/${groupId}/entry-codes/${codeId}/usages${q ? `?${q}` : ''}`,
+    );
+  },
 };
 
 export const studentApi = {
@@ -458,11 +552,22 @@ export const questionBankApi = {
       method: 'POST',
       body: dto,
     }),
+  presignImage: (body: { fileName: string; mimeType: string; fileSizeBytes: number }) =>
+    api<PresignedUpload>('/api/storage/question-bank-image', { method: 'POST', body }),
 };
 
 export const parentApi = {
   getChildHomework: (studentId: string) =>
     api<ParentChildHomeworkDto[]>(`/api/parent/children/${studentId}/homework`),
+  getChildReport: (studentId: string, params?: { period?: ParentReportPeriod; date?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.period) qs.set('period', params.period);
+    if (params?.date) qs.set('date', params.date);
+    const q = qs.toString();
+    return api<ParentChildPeriodReport>(
+      `/api/parent/students/${studentId}/report${q ? `?${q}` : ''}`,
+    );
+  },
 };
 
 export const liveSessionsApi = {
@@ -520,13 +625,29 @@ export const onboardingApi = {
   listCategories: () => api<CategoryItem[]>('/api/onboarding/categories'),
   listGrades: (country?: Country) =>
     api<GradeItem[]>(`/api/onboarding/grades${country ? `?country=${country}` : ''}`),
-  registerTeacher: (dto: RegisterTeacherDto) => api('/api/onboarding/teacher', { body: dto }),
-  registerStudent: (dto: {
-    name: string; password: string; phoneNumber: string; email?: string; gradeId?: string; country?: Country;
-  }) => api('/api/onboarding/student', { body: dto }),
-  registerParent: (dto: {
-    name: string; email?: string; password: string; phoneNumber: string; monitoringCode?: string; studentPhone?: string; country?: Country;
-  }) => api('/api/onboarding/parent', { body: dto }),
+  registerTeacher: (dto: RegisterTeacherDto & SignupAttributionDto) =>
+    api('/api/onboarding/teacher', { body: dto }),
+  registerStudent: (
+    dto: {
+      name: string;
+      password: string;
+      phoneNumber: string;
+      email?: string;
+      gradeId?: string;
+      country?: Country;
+    } & SignupAttributionDto,
+  ) => api('/api/onboarding/student', { body: dto }),
+  registerParent: (
+    dto: {
+      name: string;
+      email?: string;
+      password: string;
+      phoneNumber: string;
+      monitoringCode?: string;
+      studentPhone?: string;
+      country?: Country;
+    } & SignupAttributionDto,
+  ) => api('/api/onboarding/parent', { body: dto }),
   joinByCode: (joinCode: string, entryCode?: string) =>
     api(`/api/onboarding/join/${encodeURIComponent(joinCode.trim().toUpperCase())}`, {
       body: { entryCode: entryCode?.trim().toUpperCase() || undefined },
@@ -556,6 +677,8 @@ export const adminApi = {
     api<any>(`/api/admin/teachers/${teacherId}/gift`, { method: 'POST', body }),
   resetUserPassword: (userId: string, body?: ResetUserPasswordDto) =>
     api<ResetUserPasswordResultDto>(`/api/admin/users/${userId}/reset-password`, { method: 'POST', body }),
+  impersonateTeacher: (teacherId: string) =>
+    api<ImpersonateTeacherResponse>(`/api/admin/teachers/${teacherId}/impersonate`, { method: 'POST' }),
   getAnalyticsOverview: (params: number | AdminAnalyticsQueryParams = 30) => {
     const p = typeof params === 'number' ? { days: params } : params;
     const qs = new URLSearchParams();
@@ -604,6 +727,81 @@ export const adminApi = {
       `/api/admin/analytics/teachers/${teacherId}/followup`,
       { method: 'PATCH', body },
     ),
+  getAnalyticsLanding: (params: number | AdminAnalyticsQueryParams = 30) => {
+    const p = typeof params === 'number' ? { days: params } : params;
+    const qs = new URLSearchParams();
+    if (p.days !== undefined) qs.set('days', String(p.days));
+    if (p.from) qs.set('from', p.from);
+    if (p.to) qs.set('to', p.to);
+    const q = qs.toString();
+    return api<AdminLandingAnalyticsDto>(`/api/admin/analytics/landing${q ? `?${q}` : ''}`);
+  },
+};
+
+export const reviewsApi = {
+  listTeacherReviews: (params?: { page?: number; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.page !== undefined) qs.set('page', String(params.page));
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return api<PaginatedTeacherReviews>(`/api/teacher/reviews${q ? `?${q}` : ''}`);
+  },
+  createTeacherReview: (body: CreateTeacherReviewDto) =>
+    api<TeacherReviewItem>('/api/teacher/reviews', { method: 'POST', body }),
+  moderateReview: (id: string, body: ModerateTeacherReviewDto) =>
+    api<TeacherReviewItem>(`/api/teacher/reviews/${id}`, { method: 'PATCH', body }),
+  deleteReview: (id: string) =>
+    api<{ ok: true }>(`/api/teacher/reviews/${id}`, { method: 'DELETE' }),
+  listReviewableTeachers: () =>
+    api<Array<{ teacherId: string; teacherName: string; landingSlug: string | null; myReview: TeacherReviewItem | null }>>(
+      '/api/student/reviewable-teachers',
+    ),
+  submitStudentReview: (teacherId: string, body: SubmitStudentReviewDto) =>
+    api<TeacherReviewItem>(`/api/student/teachers/${teacherId}/reviews`, { method: 'POST', body }),
+  submitParentReview: (teacherId: string, body: SubmitStudentReviewDto) =>
+    api<TeacherReviewItem>(`/api/parent/teachers/${teacherId}/reviews`, { method: 'POST', body }),
+};
+
+export const notificationsDispatcherApi = {
+  getTelegramStatus: () => api<TelegramConnectionStatus>('/api/notifications/telegram/status'),
+  createTelegramConnectLink: () =>
+    api<TelegramConnectLinkResponse>('/api/notifications/telegram/connect-link', { method: 'POST' }),
+  testTelegramUser: () =>
+    api<{ ok: boolean; status: string }>('/api/notifications/telegram/test', { method: 'POST' }),
+  disconnectTelegramUser: () =>
+    api<{ ok: true }>('/api/notifications/telegram/disconnect', { method: 'DELETE' }),
+  getTeacherRules: () => api<TeacherNotificationRulesResponse>('/api/teacher/notifications/rules'),
+  updateTeacherRules: (body: UpdateTeacherNotificationRulesDto) =>
+    api<TeacherNotificationRulesResponse>('/api/teacher/notifications/rules', {
+      method: 'PUT',
+      body,
+    }),
+  listTeacherTelegramTargets: () =>
+    api<TelegramTargetDto[]>('/api/teacher/notifications/telegram/targets'),
+  createTelegramChannelLink: (body?: CreateTelegramChannelLinkDto) =>
+    api<TelegramChannelLinkResponse>('/api/teacher/notifications/telegram/channel-link', {
+      method: 'POST',
+      body: body ?? {},
+    }),
+  testTelegramTarget: (id: string) =>
+    api<{ ok: boolean; status: string }>(`/api/teacher/notifications/telegram/targets/${id}/test`, {
+      method: 'POST',
+    }),
+  disconnectTelegramTarget: (id: string) =>
+    api<{ ok: true }>(`/api/teacher/notifications/telegram/targets/${id}`, { method: 'DELETE' }),
+};
+
+export const changelogApi = {
+  markSeen: (lastSeenChangelogId: string) =>
+    api<{ ok: true; lastSeenChangelogId: string }>('/api/me/changelog-seen', {
+      method: 'PATCH',
+      body: { lastSeenChangelogId },
+    }),
+};
+
+export const publicAnalyticsApi = {
+  recordLandingVisit: (body: LandingVisitDto) =>
+    api<{ ok: true }>('/api/public/analytics/visit', { method: 'POST', body }),
 };
 
 export * from '../../../shared/audit-events';

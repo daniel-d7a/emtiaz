@@ -55,4 +55,48 @@ describe('RouteErrorFallback', () => {
   it('is wired as the router defaultErrorComponent', () => {
     expect(router.options.defaultErrorComponent).toBe(RouteErrorFallback);
   });
+
+  it('renders Arabic update-deployed prompt and triggers reload for dynamic import chunk errors', () => {
+    const chunkErr = new TypeError(
+      'Failed to fetch dynamically imported module: https://emtyazapp.com/assets/Teacher-old.js',
+    );
+    const reset = vi.fn();
+    const onReload = vi.fn();
+
+    render(
+      <LanguageProvider>
+        <RouteErrorFallback error={chunkErr} reset={reset} onReload={onReload} />
+      </LanguageProvider>,
+    );
+
+    const alert = screen.getByRole('alert');
+    expect(alert.getAttribute('dir')).toBe('rtl');
+    expect(screen.getByText('تم نشر تحديث جديد للمنصة')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'تحديث الصفحة' }));
+    expect(onReload).toHaveBeenCalledTimes(1);
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it('renders English update-deployed prompt for dynamic import chunk errors when lang is en', () => {
+    localStorage.setItem('lang', 'en');
+    const chunkErr = new TypeError(
+      'Failed to fetch dynamically imported module: https://emtyazapp.com/assets/Teacher-old.js',
+    );
+    const reset = vi.fn();
+    const onReload = vi.fn();
+
+    render(
+      <LanguageProvider>
+        <RouteErrorFallback error={chunkErr} reset={reset} onReload={onReload} />
+      </LanguageProvider>,
+    );
+
+    const alert = screen.getByRole('alert');
+    expect(alert.getAttribute('dir')).toBe('ltr');
+    expect(screen.getByText('A new update has been deployed')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh page' }));
+    expect(onReload).toHaveBeenCalledTimes(1);
+  });
 });

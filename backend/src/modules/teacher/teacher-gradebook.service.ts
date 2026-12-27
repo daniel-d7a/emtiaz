@@ -5,10 +5,12 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { AdminService } from '../admin/admin.service';
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import { serializeGroup, serializeManualGradeColumn } from '../../lib/serializers';
 import type {
   TeacherAttendance,
@@ -28,6 +30,7 @@ import {
   manualGradeColumns,
   manualGradeValues,
   modules,
+  parentStudents,
   quizAttempts,
   quizQuestions,
   quizzes,
@@ -41,6 +44,7 @@ export class TeacherGradebookService {
   constructor(
     @Inject(forwardRef(() => AdminService))
     private readonly admin: AdminService,
+    @Optional() private readonly dispatcher?: NotificationDispatcherService,
   ) {}
 
   async getAttendance(
@@ -90,14 +94,15 @@ export class TeacherGradebookService {
     lessonId: string,
     records: Array<{ studentId: string; isPresent: boolean }>,
   ): Promise<TeacherAttendance> {
-    const { course } = await assertOwnsGroup(user, groupId);
-    await assertLessonInCourse(course.id, lessonId);
+    const { course, group } = await assertOwnsGroup(user, groupId);
+    const lesson = await assertLessonInCourse(course.id, lessonId);
     const roster = await db
-      .select({ studentId: groupStudents.studentId })
+      .select({ studentId: groupStudents.studentId, name: users.name })
       .from(groupStudents)
       .innerJoin(users, eq(groupStudents.studentId, users.id))
       .where(and(eq(groupStudents.groupId, groupId), isNull(users.deletedAt)));
     const enrolled = new Set(roster.map((row) => row.studentId));
+    const nameById = new Map(roster.map((row) => [row.studentId, row.name]));
     if (records.some((record) => !enrolled.has(record.studentId))) {
       throw new BadRequestException('Student not in group');
     }
@@ -111,6 +116,28 @@ export class TeacherGradebookService {
           markedAt: new Date(),
         },
       });
+    const absentIds = records.filter((r) => !r.isPresent).map((r) => r.studentId);
+    if (absentIds.length > 0 && this.dispatcher) {
+      const parentLinks = await db
+        .select({ parentId: parentStudents.parentId, studentId: parentStudents.studentId })
+        .from(parentStudents)
+        .where(and(inArray(parentStudents.studentId, absentIds), isNull(parentStudents.deletedAt)));
+      for (const sid of absentIds) {
+        const studentName = nameById.get(sid) ?? '';
+        const recipients = [
+          sid,
+          ...parentLinks.filter((p) => p.studentId === sid).map((p) => p.parentId),
+        ];
+        await this.dispatcher.dispatch({
+          teacherId: course.teacherId,
+          groupId,
+          eventType: 'ABSENT_ALERT',
+          message: `⚠️ تم تسجيل غياب ${studentName} في درس «${lesson.title}» (${group.name})`,
+          recipientUserIds: recipients,
+          inAppType: 'PARENT',
+        });
+      }
+    }
     await this.admin.audit(user.id, 'attendance.mark', 'lesson_attendance', lessonId, {
       groupId,
       recordCount: records.length,

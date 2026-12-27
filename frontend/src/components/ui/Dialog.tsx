@@ -45,12 +45,17 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
       onClose={() => {
         if (open) onOpenChange(false);
       }}
-      className={`m-auto w-[calc(100%-2rem)] max-w-2xl rounded-2xl border border-line bg-surface p-5 text-ink backdrop:bg-ink/40 ${className}`}
+      onClick={(e) => {
+        if (e.target === ref.current) onOpenChange(false);
+      }}
+      className={`m-auto w-[calc(100%-2rem)] max-w-2xl rounded-2xl border border-line bg-surface p-0 text-ink backdrop:bg-ink/40 ${className}`}
     >
-      <h2 id={`${id}-title`} className="text-lg font-bold">{title}</h2>
-      {description && <p id={`${id}-description`} className="mt-1 text-sm text-ink-soft">{description}</p>}
-      {children && <div className="mt-4">{children}</div>}
-      {footer && <div className="mt-5 flex flex-wrap justify-end gap-2">{footer}</div>}
+      <div className="p-5">
+        <h2 id={`${id}-title`} className="text-lg font-bold">{title}</h2>
+        {description && <p id={`${id}-description`} className="mt-1 text-sm text-ink-soft">{description}</p>}
+        {children && <div className="mt-4">{children}</div>}
+        {footer && <div className="mt-5 flex flex-wrap justify-end gap-2">{footer}</div>}
+      </div>
     </dialog>
   );
 }
@@ -96,15 +101,20 @@ export function Sheet({
       onClose={() => {
         if (open) onOpenChange(false);
       }}
-      className={`fixed inset-y-0 m-0 h-full max-h-none ${className || 'w-80'} max-w-[calc(100%-2rem)] overflow-y-auto border-line bg-surface p-5 text-ink backdrop:bg-ink/40 ${
+      onClick={(e) => {
+        if (e.target === ref.current) onOpenChange(false);
+      }}
+      className={`fixed inset-y-0 m-0 h-full max-h-none overflow-hidden ${className || 'w-80'} max-w-[calc(100%-2rem)] border-line bg-surface p-0 text-ink backdrop:bg-ink/40 ${
         side === 'end' ? 'end-0 border-s' : 'start-0 border-e'
       }`}
     >
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 id={`${id}-title`} className="text-lg font-bold">{title}</h2>
-        <IconButton label={closeLabel} onClick={() => onOpenChange(false)}>×</IconButton>
+      <div className="h-full overflow-y-auto p-5">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 id={`${id}-title`} className="text-lg font-bold">{title}</h2>
+          <IconButton label={closeLabel} onClick={() => onOpenChange(false)}>×</IconButton>
+        </div>
+        {children}
       </div>
-      {children}
     </dialog>
   );
 }

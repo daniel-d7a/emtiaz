@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { and, asc, count, eq, gte, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
@@ -20,6 +21,7 @@ import {
 } from '../../db/schema';
 import { CreateLiveSessionDto, UpdateLiveSessionDto } from '../../lib/schemas';
 import { NotificationsService } from '../notifications/notifications.service';
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import type {
   JoinLiveSessionResponse,
   LiveSessionDto,
@@ -50,7 +52,10 @@ export function isWithinAttendanceWindow(
 
 @Injectable()
 export class LiveSessionsService {
-  constructor(private readonly notifications: NotificationsService) {}
+  constructor(
+    private readonly notifications: NotificationsService,
+    @Optional() private readonly dispatcher?: NotificationDispatcherService,
+  ) {}
 
   private serializeSession(
     row: typeof liveSessions.$inferSelect,
@@ -248,12 +253,20 @@ export class LiveSessionsService {
         ),
       );
 
-    if (enrolledStudents.length > 0) {
-      const when = this.formatSessionStartForNotification(
-        created.startsAt,
-        created.teacherTimezone,
-      );
-      const message = `تم جدولة حصة مباشرة جديدة «${created.title}» لمجموعة ${group.name} (${when})`;
+    const when = this.formatSessionStartForNotification(
+      created.startsAt,
+      created.teacherTimezone,
+    );
+    const message = `تم جدولة حصة مباشرة جديدة «${created.title}» لمجموعة ${group.name} (${when})`;
+    if (this.dispatcher) {
+      await this.dispatcher.dispatch({
+        teacherId,
+        groupId,
+        eventType: 'LIVE_SESSION_SCHEDULED',
+        message,
+        recipientUserIds: enrolledStudents.map((s) => s.id),
+      });
+    } else if (enrolledStudents.length > 0) {
       await Promise.all(
         enrolledStudents.map((s) =>
           this.notifications.sendInApp(s.id, message, 'TEACHER'),

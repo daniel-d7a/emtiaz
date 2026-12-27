@@ -25,6 +25,7 @@ import type {
   HomeworkDto,
   HomeworkSubmissionDto,
   HomeworkSubmissionStatus,
+  ImpersonationInfo,
   InboxItem,
   Lesson,
   ManualGradeColumn,
@@ -36,6 +37,7 @@ import type {
   PublicPlan,
   PublicSupport,
   PublicTeacher,
+  PublicTeacherReview,
   QuestionBankItemDto,
   Quiz,
   QuizAttempt,
@@ -44,6 +46,7 @@ import type {
   StudentAttachment,
   TaughtGrade,
   TeacherQuizQuestion,
+  TeacherReviewItem,
   TeacherSummary,
   User,
 } from '../../shared/api';
@@ -69,6 +72,7 @@ import type {
   quizAttemptSessions,
   quizQuestions,
   quizzes,
+  teacherReviews,
   users,
 } from '../db/schema';
 
@@ -113,8 +117,12 @@ export function serializeUser(row: UserRow, taughtGrades?: TaughtGrade[]): User 
     ...(taughtGrades !== undefined ? { taughtGrades } : {}),
     landingSlug: row.landingSlug,
     landingBio: row.landingBio,
+    landingVideoUrl: row.landingVideoUrl ?? null,
     landingTheme: row.landingTheme,
     landingPublished: row.landingPublished,
+    lastSeenChangelogId: row.lastSeenChangelogId ?? null,
+    telegramLinked: Boolean(row.telegramChatId),
+    telegramUsername: row.telegramUsername ?? null,
     isTopTeacher: row.isTopTeacher,
     isActive: row.isActive,
     mustChangePassword: row.mustChangePassword,
@@ -140,6 +148,8 @@ export function serializePlan(row: PlanRow): Plan {
     yearlyMonthlyPriceOmr: row.yearlyMonthlyPriceOmr,
     monthlyPriceEgp: row.monthlyPriceEgp,
     yearlyMonthlyPriceEgp: row.yearlyMonthlyPriceEgp,
+    monthlyPriceUsd: row.monthlyPriceUsd,
+    yearlyMonthlyPriceUsd: row.yearlyMonthlyPriceUsd,
     maxStudents: row.maxStudents,
     maxStorageBytes: row.maxStorageBytes != null ? Number(row.maxStorageBytes) : null,
     maxGroups: row.maxGroups,
@@ -165,6 +175,8 @@ export function serializePublicPlan(row: PlanRow): PublicPlan {
     yearlyMonthlyPriceOmr: row.yearlyMonthlyPriceOmr,
     monthlyPriceEgp: row.monthlyPriceEgp,
     yearlyMonthlyPriceEgp: row.yearlyMonthlyPriceEgp,
+    monthlyPriceUsd: row.monthlyPriceUsd,
+    yearlyMonthlyPriceUsd: row.yearlyMonthlyPriceUsd,
     maxStudents: row.maxStudents,
     maxStorageBytes: row.maxStorageBytes,
     maxGroups: row.maxGroups,
@@ -178,6 +190,7 @@ export function serializeMe(
   avatarUrl: string | null,
   bannerUrl: string | null,
   taughtGrades: TaughtGrade[] = [],
+  impersonation: ImpersonationInfo | null = null,
 ): MeResponse {
   return {
     user: serializeUser(row, taughtGrades),
@@ -186,6 +199,7 @@ export function serializeMe(
     courseFocus: row.courseFocus ?? 'ACADEMIC',
     onboardingCompletedAt: isoOrNull(row.onboardingCompletedAt ?? null),
     taughtGrades,
+    impersonation,
   };
 }
 
@@ -367,6 +381,7 @@ export function serializeQuizAttemptSession(
 export function serializeQuestionBankItem(
   row: QuestionBankItemRow,
   gradeName?: string | null,
+  imageUrl?: string | null,
 ): QuestionBankItemDto {
   return {
     id: row.id,
@@ -378,6 +393,8 @@ export function serializeQuestionBankItem(
     tags: row.tags ?? [],
     questionType: row.questionType,
     prompt: row.prompt,
+    imageKey: row.imageKey ?? null,
+    imageUrl: imageUrl ?? null,
     options: row.options ?? null,
     correctAnswer: row.correctAnswer,
     explanation: row.explanation ?? null,
@@ -406,6 +423,8 @@ export function serializeTeacherQuizQuestion(
     ...serializeQuizQuestion(row, imageUrl),
     imageKey: row.imageKey,
     correctAnswer: row.correctAnswer,
+    explanation: row.explanation ?? null,
+    bankItemId: row.bankItemId ?? null,
   };
 }
 
@@ -676,17 +695,52 @@ export function serializeAdminAuditEntry(row: {
 }
 
 export function serializePublicTeacher(row: {
+  id?: string;
   name: string;
   email: string | null;
   phoneNumber: string | null;
   bio: string | null;
+  introVideoUrl?: string | null;
   subject: string | null;
   avatarUrl: string | null;
   theme: PublicTeacher['theme'];
   bannerUrl: string | null;
   isTopTeacher: boolean;
+  ratingAverage?: number | null;
+  ratingCount?: number;
 }): PublicTeacher {
-  return row;
+  return {
+    ...row,
+    introVideoUrl: row.introVideoUrl ?? null,
+    ratingAverage: row.ratingAverage ?? null,
+    ratingCount: row.ratingCount ?? 0,
+  };
+}
+
+export function serializePublicTeacherReview(
+  row: typeof teacherReviews.$inferSelect,
+): PublicTeacherReview {
+  return {
+    id: row.id,
+    authorName: row.authorName,
+    authorRole: row.authorRole,
+    rating: row.rating,
+    comment: row.comment,
+    verified: row.studentId !== null && row.authorRole !== 'TEACHER_ADDED',
+    createdAt: iso(row.createdAt),
+  };
+}
+
+export function serializeTeacherReview(
+  row: typeof teacherReviews.$inferSelect,
+): TeacherReviewItem {
+  return {
+    ...serializePublicTeacherReview(row),
+    teacherId: row.teacherId,
+    studentId: row.studentId,
+    status: row.status,
+    updatedAt: iso(row.updatedAt),
+  };
 }
 
 export function serializeTeacherSummary(row: {

@@ -207,6 +207,74 @@ describe('QuestionBankPage', () => {
       );
     });
   });
+
+  it('renders optional question images and uploads an image when creating a question bank item', async () => {
+    vi.spyOn(apiModule.onboardingApi, 'listGrades').mockResolvedValue(sampleGrades);
+    vi.spyOn(apiModule.questionBankApi, 'list').mockResolvedValue([
+      {
+        ...sampleItems[0],
+        imageKey: 'question-bank/diagram-1.png',
+        imageUrl: 'https://cdn.example.com/diagram-1.png',
+      },
+    ]);
+    const presignSpy = vi
+      .spyOn(apiModule.questionBankApi, 'presignImage')
+      .mockResolvedValue({
+        objectKey: 'question-bank/uploaded-diagram.png',
+        uploadUrl: 'https://upload.example.com/put',
+      });
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    const createSpy = vi
+      .spyOn(apiModule.questionBankApi, 'create')
+      .mockResolvedValue({
+        ...sampleItems[1],
+        id: 'qb-img',
+        imageKey: 'question-bank/uploaded-diagram.png',
+        imageUrl: 'https://cdn.example.com/uploaded-diagram.png',
+      });
+
+    renderWithProviders(<QuestionBankPage />);
+
+    expect(
+      await screen.findByText('ما وحدة قياس القوة في النظام الدولي؟'),
+    ).toBeTruthy();
+    const imgs = document.querySelectorAll('img');
+    expect(Array.from(imgs).some((img) => img.getAttribute('src') === 'https://cdn.example.com/diagram-1.png')).toBe(true);
+
+    fireEvent.click(screen.getByTestId('add-question-bank-btn'));
+    fireEvent.change(screen.getByLabelText('نوع السؤال'), {
+      target: { value: 'TRUE_FALSE' },
+    });
+
+    const fileInput = screen.getByTestId('question-bank-image-input');
+    const file = new File(['png-bytes'], 'diagram.png', { type: 'image/png' });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(presignSpy).toHaveBeenCalledWith({
+        fileName: 'diagram.png',
+        mimeType: 'image/png',
+        fileSizeBytes: file.size,
+      });
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'https://upload.example.com/put',
+        expect.objectContaining({ method: 'PUT' }),
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          imageKey: 'question-bank/uploaded-diagram.png',
+          questionType: 'TRUE_FALSE',
+        }),
+      );
+    });
+  });
 });
 
 describe('ImportFromBankDialog', () => {
@@ -233,6 +301,8 @@ describe('ImportFromBankDialog', () => {
         tags: ['وحدة-١'],
         questionType: 'TRUE_FALSE',
         prompt: 'السرعة كمية متجهة.',
+        imageKey: 'question-bank/velocity.png',
+        imageUrl: 'https://cdn.example.com/velocity.png',
         options: null,
         correctAnswer: 'true',
         explanation: null,
@@ -268,6 +338,8 @@ describe('ImportFromBankDialog', () => {
     );
 
     const checkbox = await screen.findByRole('checkbox');
+    const dialogImgs = document.querySelectorAll('img');
+    expect(Array.from(dialogImgs).some((img) => img.getAttribute('src') === 'https://cdn.example.com/velocity.png')).toBe(true);
     fireEvent.click(checkbox);
     fireEvent.click(screen.getByRole('button', { name: 'استيراد (1)' }));
 

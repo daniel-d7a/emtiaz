@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell } from 'lucide-react';
 import { api } from '../lib/api';
@@ -10,9 +10,27 @@ export function NotificationBell() {
   const { t, lang } = useLang();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLButtonElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useEscapeDismiss(open, close, triggerRef);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node;
+      if (containerRef.current?.contains(target)) return;
+      if (backdropRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('touchstart', onOutside);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('touchstart', onOutside);
+    };
+  }, [open]);
   const list = useQuery({
     queryKey: ['inbox'],
     queryFn: () => api<InboxItem[]>('/api/notifications?limit=30'),
@@ -40,7 +58,7 @@ export function NotificationBell() {
   const count = unread.data?.unread ?? 0;
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       <button
         ref={triggerRef}
         type="button"
@@ -61,6 +79,7 @@ export function NotificationBell() {
       {open && (
         <>
           <button
+            ref={backdropRef}
             type="button"
             tabIndex={-1}
             aria-label={t('cancel')}

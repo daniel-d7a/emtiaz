@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, Patch, Post, Query, Req, Res, ServiceUnavailableException } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, HttpCode, HttpStatus, NotFoundException, Param, Patch, Post, Query, Req, Res, ServiceUnavailableException } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import type { Request } from 'express';
@@ -6,8 +6,9 @@ import { auth } from '../../auth/auth';
 import { Public } from '../../auth/public.decorator';
 import { Roles } from '../../auth/roles.decorator';
 import { OnboardingService } from './onboarding.service';
-import { ZodBodyPipe, CheckAvailabilityDto, ClaimAccountDto, CompleteProfileDto, TeacherSignupDto, StudentSignupDto, ParentSignupDto, UpdateMeDto, ChangePasswordDto, JoinEntryDto } from '../../lib/schemas';
+import { ZodBodyPipe, CheckAvailabilityDto, ClaimAccountDto, CompleteProfileDto, TeacherSignupDto, StudentSignupDto, ParentSignupDto, UpdateMeDto, ChangePasswordDto, JoinEntryDto, MarkChangelogSeenDto } from '../../lib/schemas';
 import { toWebHeaders } from '../../auth/web-headers';
+import { buildImpersonationInfo } from '../../auth/impersonation-context';
 import { z } from 'zod';
 import { sql } from 'drizzle-orm';
 import { db } from '../../db';
@@ -93,7 +94,14 @@ export class OnboardingController {
   @Get('api/me')
   @Roles('TEACHER', 'STUDENT', 'ADMIN', 'PARENT')
   meGet(@Req() req: Request) {
-    return this.onboarding.me(req.user!.id);
+    const impersonation = buildImpersonationInfo(req.impersonator, req.session);
+    return this.onboarding.me(req.user!.id, impersonation);
+  }
+
+  @Get('api/me/impersonation')
+  @Roles('TEACHER', 'STUDENT', 'ADMIN', 'PARENT')
+  meImpersonation(@Req() req: Request) {
+    return { impersonation: buildImpersonationInfo(req.impersonator, req.session) };
   }
 
   @Patch('api/me')
@@ -103,6 +111,18 @@ export class OnboardingController {
     @Body(new ZodBodyPipe(UpdateMeDto)) dto: z.infer<typeof UpdateMeDto>,
   ) {
     return this.onboarding.updateMe(req.user!.id, dto);
+  }
+
+  @Patch('api/me/changelog-seen')
+  @Roles('TEACHER', 'STUDENT', 'ADMIN', 'PARENT')
+  markChangelogSeen(
+    @Req() req: Request,
+    @Body(new ZodBodyPipe(MarkChangelogSeenDto)) dto: z.infer<typeof MarkChangelogSeenDto>,
+  ) {
+    if (req.impersonator) {
+      return { ok: true as const, lastSeenChangelogId: dto.lastSeenChangelogId.trim() };
+    }
+    return this.onboarding.markChangelogSeen(req.user!.id, dto.lastSeenChangelogId);
   }
 
   @Post('api/me/complete-profile')
@@ -121,6 +141,9 @@ export class OnboardingController {
     @Res({ passthrough: true }) res: Response,
     @Body(new ZodBodyPipe(ChangePasswordDto)) dto: z.infer<typeof ChangePasswordDto>,
   ) {
+    if (req.impersonator) {
+      throw new ForbiddenException('Cannot change password while impersonating');
+    }
     const result = await this.onboarding.changePassword(
       req.user!.id,
       dto,

@@ -140,6 +140,16 @@ export function StudentQuizRunner({
   const remainingMs = expiresAt ? getRemainingMs(expiresAt, nowMs) : null;
   const expiringSoon = remainingMs !== null && isExpiringSoon(remainingMs);
   const timerExpired = remainingMs !== null && remainingMs <= 0;
+  const totalDurationMs =
+    quiz?.timeLimitMinutes != null && quiz.timeLimitMinutes > 0
+      ? quiz.timeLimitMinutes * 60_000
+      : activeSession?.startedAt && expiresAt
+        ? Math.max(1000, new Date(expiresAt).getTime() - new Date(activeSession.startedAt).getTime())
+        : null;
+  const timerProgressPct =
+    totalDurationMs && remainingMs !== null
+      ? Math.max(0, Math.min(100, (remainingMs / totalDurationMs) * 100))
+      : 0;
 
   useEffect(() => {
     if (
@@ -190,7 +200,7 @@ export function StudentQuizRunner({
   };
 
   return (
-    <Page title={quiz?.title ?? t('quiz')}>
+    <Page wide title={quiz?.title ?? t('quiz')}>
       {backSlot && <div className="mb-5">{backSlot}</div>}
 
       {isLoading ? (
@@ -254,19 +264,49 @@ export function StudentQuizRunner({
               const r = shown.result.find((x) => x.questionId === q.id);
               const given = shown.answers[q.id];
               const awaitingGrade = shown.pending && q.questionType === 'WRITTEN';
+              const writtenGrades: Record<string, number> | null =
+                'writtenGrades' in shown && shown.writtenGrades
+                  ? (shown.writtenGrades as Record<string, number>)
+                  : null;
+              const questionEarned = awaitingGrade
+                ? null
+                : q.questionType === 'WRITTEN' && writtenGrades && typeof writtenGrades[q.id] === 'number'
+                  ? writtenGrades[q.id]
+                  : r?.correct
+                    ? q.points
+                    : 0;
+              const studentBoxClasses = awaitingGrade
+                ? 'border-amber-300 bg-amber-50/70 text-amber-950'
+                : r?.correct
+                  ? 'border-emerald-300 bg-emerald-50/70 text-emerald-950'
+                  : 'border-danger/40 bg-danger/5 text-ink';
               return (
-                <Card key={q.id} className={r?.correct ? 'border-primary/40' : 'border-line'}>
-                  <div className="mb-2 flex items-start gap-2">
-                    {awaitingGrade ? (
-                      <Clock size={18} className="mt-0.5 shrink-0 text-ink-soft" />
-                    ) : r?.correct ? (
-                      <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-primary" />
-                    ) : (
-                      <XCircle size={18} className="mt-0.5 shrink-0 text-secondary" />
-                    )}
-                    <p className="font-semibold">
-                      {i + 1}. {q.prompt}
-                    </p>
+                <Card
+                  key={q.id}
+                  className={
+                    awaitingGrade
+                      ? 'border-amber-200'
+                      : r?.correct
+                        ? 'border-emerald-200'
+                        : 'border-line'
+                  }
+                >
+                  <div className="mb-3 flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-start gap-2">
+                      {awaitingGrade ? (
+                        <Clock size={18} className="mt-0.5 shrink-0 text-amber-600" />
+                      ) : r?.correct ? (
+                        <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-emerald-600" />
+                      ) : (
+                        <XCircle size={18} className="mt-0.5 shrink-0 text-danger" />
+                      )}
+                      <p className="font-semibold text-ink">
+                        {i + 1}. {q.prompt}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-sm font-bold tabular-nums text-ink-soft">
+                      {questionEarned !== null ? questionEarned : '—'}/{q.points}
+                    </span>
                   </div>
                   {q.imageUrl && (
                     <img
@@ -275,23 +315,26 @@ export function StudentQuizRunner({
                       className="mb-3 max-h-64 rounded-xl border border-line object-contain"
                     />
                   )}
-                  <dl className="grid gap-1 text-sm">
-                    <div className="flex flex-wrap gap-1">
-                      <dt className="text-ink-soft">{t('yourAnswer')}:</dt>
-                      <dd>{given ? formatAnswer(given, t) : t('notAnswered')}</dd>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className={`rounded-xl border px-3.5 py-3 ${studentBoxClasses}`}>
+                      <p className="mb-1 text-xs font-semibold opacity-80">{t('yourAnswer')}</p>
+                      <p className="whitespace-pre-wrap break-words text-sm font-semibold">
+                        {given ? formatAnswer(given, t) : t('notAnswered')}
+                      </p>
                     </div>
-                    {!awaitingGrade && (
-                      <div className="flex flex-wrap gap-1">
-                        <dt className="text-ink-soft">
-                          {q.questionType === 'WRITTEN' ? t('modelAnswer') : t('correctAnswer')}:
-                        </dt>
-                        <dd className="font-semibold text-primary">
-                          {formatAnswer(r?.expected ?? '', t)}
-                        </dd>
-                      </div>
-                    )}
-                    {r?.explanation && <p className="text-ink-soft">{r.explanation}</p>}
-                  </dl>
+                    <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 px-3.5 py-3 text-emerald-950">
+                      <p className="mb-1 text-xs font-semibold text-emerald-800">{t('correctAnswer')}</p>
+                      <p className="whitespace-pre-wrap break-words text-sm font-semibold">
+                        {r?.expected ? formatAnswer(r.expected, t) : '—'}
+                      </p>
+                    </div>
+                  </div>
+                  {r?.explanation?.trim() && (
+                    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950">
+                      <span className="font-bold">{t('questionNote')}: </span>
+                      <span className="whitespace-pre-wrap">{r.explanation}</span>
+                    </div>
+                  )}
                 </Card>
               );
             })}
@@ -388,60 +431,82 @@ export function StudentQuizRunner({
             }}
           >
             {(expiresAt !== null || maxAttempts !== null) && (
-              <div className="sticky top-18 z-20" data-testid="quiz-session-bar">
-              <Card
-                className={`flex flex-wrap items-center justify-between gap-3 ${
-                  expiringSoon || timerExpired
-                    ? 'border-secondary bg-secondary-light text-ink'
-                    : 'border-primary/40 bg-surface'
-                }`}
-              >
-                {remainingMs !== null ? (
-                  <div className="flex items-center gap-2">
-                    {expiringSoon || timerExpired ? (
-                      <AlertTriangle size={18} className="shrink-0 text-secondary" />
-                    ) : (
-                      <Clock size={18} className="shrink-0 text-primary" />
-                    )}
-                    <div className="flex flex-col">
-                      <span className="text-xs font-semibold text-ink-soft">
-                        {t('timeRemainingLabel')}
-                      </span>
-                      <span
-                        dir="ltr"
-                        className={`text-lg font-bold tabular-nums ${
-                          expiringSoon || timerExpired ? 'text-secondary' : 'text-primary-dark'
-                        }`}
-                        data-testid="quiz-countdown"
-                      >
-                        {formatCountdown(remainingMs)}
-                      </span>
+              <div className="sticky top-16 z-20 w-full" data-testid="quiz-session-bar">
+                <Card
+                  className={`flex flex-col gap-2.5 !p-4 ${
+                    expiringSoon || timerExpired
+                      ? 'border-danger/50 bg-secondary-light text-ink'
+                      : 'border-primary/40 bg-surface'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      {remainingMs !== null ? (
+                        expiringSoon || timerExpired ? (
+                          <AlertTriangle size={20} className="shrink-0 text-danger" />
+                        ) : (
+                          <Clock size={20} className="shrink-0 text-primary" />
+                        )
+                      ) : null}
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-ink-soft">
+                          {quiz.title}
+                          {remainingMs !== null ? ` · ${t('timeRemaining')}` : ''}
+                        </p>
+                        {remainingMs !== null && (
+                          <span
+                            dir="ltr"
+                            className={`text-xl font-bold tabular-nums leading-tight ${
+                              expiringSoon || timerExpired ? 'text-danger' : 'text-primary-dark'
+                            }`}
+                            data-testid="quiz-countdown"
+                          >
+                            {formatCountdown(remainingMs)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {expiringSoon && (
+                        <span className="text-xs font-semibold text-danger">
+                          {t('timeExpiringSoon')}
+                        </span>
+                      )}
+                      {timerExpired && submit.isPending && (
+                        <span className="text-xs font-semibold text-danger">
+                          {t('autoSubmittingQuiz')}
+                        </span>
+                      )}
+                      {maxAttempts !== null && (
+                        <span className="text-xs font-semibold tabular-nums text-ink-soft">
+                          {t('attemptsRemainingLabel')
+                            .replace('{remaining}', String(remainingAttempts ?? 0))
+                            .replace('{max}', String(maxAttempts))}
+                        </span>
+                      )}
                     </div>
                   </div>
-                ) : (
-                  <span className="text-sm font-semibold text-ink">{quiz.title}</span>
-                )}
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {expiringSoon && (
-                    <span className="text-xs font-semibold text-secondary">
-                      {t('timeExpiringSoon')}
-                    </span>
+                  {remainingMs !== null && totalDurationMs !== null && (
+                    <div
+                      className="h-2 w-full overflow-hidden rounded-full bg-line"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round(timerProgressPct)}
+                      aria-label={t('timeRemaining')}
+                      data-testid="quiz-timer-progress"
+                    >
+                      <div
+                        className={`h-full rounded-full transition-[width] duration-1000 ease-linear ${
+                          expiringSoon || timerExpired ? 'bg-danger' : 'bg-primary'
+                        }`}
+                        style={{ width: `${timerProgressPct}%` }}
+                      />
+                    </div>
                   )}
-                  {timerExpired && submit.isPending && (
-                    <span className="text-xs font-semibold text-secondary">
-                      {t('autoSubmittingQuiz')}
-                    </span>
-                  )}
-                  {maxAttempts !== null && (
-                    <Badge tone="neutral" className="tabular-nums">
-                      {t('attemptsRemainingLabel')
-                        .replace('{remaining}', String(remainingAttempts ?? 0))
-                        .replace('{max}', String(maxAttempts))}
-                    </Badge>
-                  )}
-                </div>
-              </Card>
+                </Card>
               </div>
             )}
 

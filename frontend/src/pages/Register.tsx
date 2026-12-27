@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authApi, onboardingApi, type CategoryItem, type Country, type CourseType, type GradeItem } from '../lib/api';
+import { clearSignupAttribution, getSignupAttribution } from '../lib/attribution';
 import { sessionQuery } from '../lib/session';
 import { useLang } from '../lib/i18n';
 import { Card } from '../components/ui';
@@ -180,6 +181,7 @@ export default function Register() {
     setError(null);
     setBusy(true);
     try {
+      const attribution = getSignupAttribution();
       if (isTeacher) {
         const customGrades = customGrade.trim() ? [customGrade.trim()] : undefined;
         const subjectValue =
@@ -213,6 +215,7 @@ export default function Register() {
           gradeIds: courseFocus === 'ACADEMIC' ? selectedGradeIds : undefined,
           customGrades: courseFocus === 'ACADEMIC' ? customGrades : undefined,
           subject: subjectValue,
+          ...attribution,
         });
       } else if (isParent) {
         const rawChild = studentPhoneOrCode.trim();
@@ -226,6 +229,7 @@ export default function Register() {
           country,
           monitoringCode: isMonitoringCode ? rawChild.toUpperCase() : undefined,
           studentPhone: rawChild && !isMonitoringCode ? rawChild : undefined,
+          ...attribution,
         });
       } else {
         await onboardingApi.registerStudent({
@@ -235,8 +239,10 @@ export default function Register() {
           email: email.trim() || undefined,
           country,
           gradeId: studentGradeId || undefined,
+          ...attribution,
         });
       }
+      clearSignupAttribution();
 
       const loginIdentifier = isTeacher && email.trim() ? email.trim() : phone.trim();
       await authApi.login(loginIdentifier, password);

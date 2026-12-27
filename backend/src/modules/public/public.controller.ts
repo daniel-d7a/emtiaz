@@ -1,16 +1,21 @@
-import { Controller, Get, Headers, NotFoundException, Optional, Param, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, HttpStatus, NotFoundException, Optional, Param, Post, Query, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
+import { z } from 'zod';
 import { and, asc, count, eq, ilike, inArray, isNull, isNotNull, type SQL } from 'drizzle-orm';
 import { Public } from '../../auth/public.decorator';
 import { db } from '../../db';
 import { StorageService } from '../storage/storage.service';
 import { NotificationSettingsService } from '../notifications/notification-settings.service';
+import { ReviewsService } from '../reviews/reviews.service';
+import { UsageService } from '../analytics/usage.service';
 import { RedisService } from '../redis/redis.service';
 import { CACHE_KEYS, CACHE_TTL_SEC } from '../redis/cache-keys';
 import { AppConfig, config as defaultConfig } from '../../config/env';
 import { isSyntheticEmail } from '../../lib/synthetic-email';
 import { parsePagination, setPaginationHeaders } from '../../lib/pagination';
+import { LandingVisitDto, ZodBodyPipe } from '../../lib/schemas';
+import { countryCurrency } from '../../lib/phone';
 import { categories, courses, grades, lessons, modules, plans, users } from '../../db/schema';
 import type { CourseCatalogue, PublicPlan, PublicPlansResponse, PublicTeacherPage, TeacherSummary } from '../../../shared/api';
 import {
@@ -27,6 +32,8 @@ export class PublicController {
   constructor(
     private readonly storage: StorageService,
     private readonly settings: NotificationSettingsService,
+    private readonly reviews: ReviewsService,
+    private readonly usage: UsageService,
     private readonly config: AppConfig = defaultConfig,
     @Optional() private readonly redis?: RedisService,
   ) {}
@@ -39,6 +46,7 @@ export class PublicController {
         email: users.email,
         phoneNumber: users.phoneNumber,
         bio: users.landingBio,
+        introVideoUrl: users.landingVideoUrl,
         subject: categories.name,
         image: users.image,
         theme: users.landingTheme,
@@ -74,14 +82,18 @@ export class PublicController {
   private async publicTeacherFromRow(
     slug: string,
     teacher: Awaited<ReturnType<PublicController['publishedTeacher']>>,
+    rating?: { ratingAverage: number | null; ratingCount: number },
   ) {
-    const { id: _id, image, banner, email, ...rest } = teacher;
+    const { id, image, banner, email, ...rest } = teacher;
     return serializePublicTeacher({
       ...rest,
+      id,
       isTopTeacher: teacher.isTopTeacher,
       email: isSyntheticEmail(email) ? null : email,
       avatarUrl: image ? `/api/public/teachers/${slug}/avatar` : null,
       bannerUrl: await this.signed(banner),
+      ratingAverage: rating?.ratingAverage ?? null,
+      ratingCount: rating?.ratingCount ?? 0,
     });
   }
 
@@ -142,7 +154,7 @@ export class PublicController {
     }
 
     const country = (Array.isArray(countryHeader) ? countryHeader[0] : countryHeader)?.trim().toUpperCase();
-    const defaultCurrency = country ? (country === 'EG' ? 'EGP' : 'OMR') : undefined;
+    const defaultCurrency = country ? countryCurrency(country) : undefined;
 
     return {
       plans: publicPlans,
@@ -509,7 +521,7 @@ export class PublicController {
     if (cached) return cached;
 
     const teacher = await this.publishedTeacher(slug);
-    const [list, publicTeacher, support] = await Promise.all([
+    const [list, reviewStats, support] = await Promise.all([
       db
         .select({
           id: courses.id,
@@ -527,22 +539,49 @@ export class PublicController {
           ),
         )
         .orderBy(asc(courses.title)),
-      this.publicTeacherFromRow(slug, teacher),
+      this.reviews.getPublicApprovedReviews(teacher.id),
       this.support(),
     ]);
 
-    const publicCourses = await Promise.all(
-      list.map(async ({ image, ...course }) =>
-        serializePublicCourseCard(course, await this.signed(image)),
+    const [publicTeacher, publicCourses] = await Promise.all([
+      this.publicTeacherFromRow(slug, teacher, {
+        ratingAverage: reviewStats.ratingAverage,
+        ratingCount: reviewStats.ratingCount,
+      }),
+      Promise.all(
+        list.map(async ({ image, ...course }) =>
+          serializePublicCourseCard(course, await this.signed(image)),
+        ),
       ),
-    );
+    ]);
     const payload: PublicTeacherPage = {
       teacher: publicTeacher,
       courses: publicCourses,
+      reviews: reviewStats.reviews,
       support,
     };
     await this.redis?.setJson(cacheKey, payload, CACHE_TTL_SEC.publicTeacher);
     return payload;
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Post('api/public/analytics/visit')
+  @HttpCode(HttpStatus.OK)
+  async recordLandingVisit(
+    @Body(new ZodBodyPipe(LandingVisitDto)) dto: z.infer<typeof LandingVisitDto>,
+  ) {
+    await this.usage.track({
+      event: 'landing.visit',
+      metadata: {
+        path: dto.path,
+        utmSource: dto.utmSource?.trim() || null,
+        utmMedium: dto.utmMedium?.trim() || null,
+        utmCampaign: dto.utmCampaign?.trim() || null,
+        referrer: dto.referrer?.trim() || null,
+      },
+    });
+    return { ok: true as const };
   }
 
   @Public()

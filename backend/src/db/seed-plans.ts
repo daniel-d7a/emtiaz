@@ -13,6 +13,8 @@ export const SEED_PLANS = [
     yearlyMonthlyPriceOmr: 0,
     monthlyPriceEgp: 0,
     yearlyMonthlyPriceEgp: 0,
+    monthlyPriceUsd: 0,
+    yearlyMonthlyPriceUsd: 0,
     maxStudents: 10,
     maxStorageBytes: 1073741824, // 1 GB
     maxGroups: null,
@@ -32,6 +34,8 @@ export const SEED_PLANS = [
     yearlyMonthlyPriceOmr: 5,
     monthlyPriceEgp: 300,
     yearlyMonthlyPriceEgp: 300,
+    monthlyPriceUsd: 12,
+    yearlyMonthlyPriceUsd: 10,
     maxStudents: 500,
     maxStorageBytes: 107374182400, // 100 GB
     maxGroups: null,
@@ -51,6 +55,8 @@ export const SEED_PLANS = [
     yearlyMonthlyPriceOmr: 7,
     monthlyPriceEgp: 500,
     yearlyMonthlyPriceEgp: 300,
+    monthlyPriceUsd: 25,
+    yearlyMonthlyPriceUsd: 19,
     maxStudents: 50,
     maxStorageBytes: 10737418240, // 10 GB
     maxGroups: null,
@@ -70,6 +76,8 @@ export const SEED_PLANS = [
     yearlyMonthlyPriceOmr: 20,
     monthlyPriceEgp: 1500,
     yearlyMonthlyPriceEgp: 1000,
+    monthlyPriceUsd: 65,
+    yearlyMonthlyPriceUsd: 49,
     maxStudents: 200,
     maxStorageBytes: 53687091200, // 50 GB
     maxGroups: null,
@@ -97,6 +105,8 @@ export async function seedPlans(database: any) {
           yearlyMonthlyPriceOmr: plan.yearlyMonthlyPriceOmr,
           monthlyPriceEgp: plan.monthlyPriceEgp,
           yearlyMonthlyPriceEgp: plan.yearlyMonthlyPriceEgp,
+          monthlyPriceUsd: plan.monthlyPriceUsd,
+          yearlyMonthlyPriceUsd: plan.yearlyMonthlyPriceUsd,
           maxStudents: plan.maxStudents,
           maxStorageBytes: plan.maxStorageBytes,
           maxGroups: plan.maxGroups,

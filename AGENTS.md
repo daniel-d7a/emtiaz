@@ -24,6 +24,8 @@ cd mobile && npm run dev:tunnel                # Expo Go + compose tunnel
 - **Arabic is the source.** Both languages in `frontend/src/lib/i18n.tsx`; RTL is the default layout, not a text swap.
 - **Docs travel with the change.** Access change → `docs/security.md`; module or relationship → `docs/architecture.md`; structural decision → ADR in `docs/adr/`.
 - **Migrations are append-only.** Live users exist in production: never squash, edit, or delete already-applied Drizzle migrations, and never assume wiping or reseeding the database is safe. Always generate forward-only incremental migrations and backfill existing rows safely.
+- **Dismiss-on-outside-click.** Every modal, dialog, drawer/sheet, and floating window/popover (notifications, menus, dropdowns) MUST close when clicking outside of it as well as on `Escape`.
+- **Pill restraint.** Reserve full-radius pills strictly for essential status or high-signal metadata (at most 1–2 per card/header); never add decorative, redundant, or action-echoing pills (e.g., "بدء الاختبار", "صالحة وموثّقة", "شهادة منقولة").
 - **SPA Routing on Cloudflare Workers Static Assets.** The frontend is deployed as a Cloudflare Worker with Static Assets (`emtiaz`), NOT legacy Cloudflare Pages. SPA fallback is configured via `"not_found_handling": "single-page-application"` in `wrangler.jsonc` (and `frontend/wrangler.jsonc`). Never put `200` rewrite rules to `/index.html` in `frontend/public/_redirects` (triggers Cloudflare error `100324`), and never add `_worker.js` or `functions/` as those are Pages-only features.
 
 ## Agent skills

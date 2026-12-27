@@ -12,9 +12,9 @@ export default function TeacherCourseGroups() {
   const { data, isLoading, error } = useQuery(teacherCoursesQuery);
   const course = data?.find((item) => item.id === courseId);
 
-  if (isLoading) return <Page title={t('groups')}><Loading /></Page>;
-  if (error) return <Page title={t('groups')}><ErrorBox error={error} /></Page>;
-  if (!course) return <Page title={t('groups')}><EmptyState title={t('noResults')} /></Page>;
+  if (isLoading) return <Page title={t('groups')} wide><Loading /></Page>;
+  if (error) return <Page title={t('groups')} wide><ErrorBox error={error} /></Page>;
+  if (!course) return <Page title={t('groups')} wide><EmptyState title={t('noResults')} /></Page>;
 
   return (
     <Page
@@ -65,7 +65,15 @@ export default function TeacherCourseGroups() {
               <tbody>
                 {course.groups.map((group) => (
                   <tr key={group.id}>
-                    <td className="border-b border-line px-3 py-3 font-semibold">{group.name}</td>
+                    <td className="border-b border-line px-3 py-3 font-semibold">
+                      <Link
+                        to="/teacher/groups/$groupId"
+                        params={{ groupId: group.id }}
+                        className="transition hover:text-primary hover:underline"
+                      >
+                        {group.name}
+                      </Link>
+                    </td>
                     <td className="border-b border-line px-3 py-3" dir="ltr">{group.joinCode}</td>
                     <td className="border-b border-line px-3 py-3 text-ink-soft">{formatDateTime(group.createdAt, lang)}</td>
                     <td className="border-b border-line px-3 py-3 tabular-nums">{group.studentCount}</td>

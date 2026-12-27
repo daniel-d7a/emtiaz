@@ -15,10 +15,11 @@ export const CACHE_PREFIXES = {
 export const CACHE_KEYS = {
   notificationSettings: 'cache:notification-settings:global',
   grades: (country?: string) =>
-    `cache:taxonomy:grades:${country === 'OM' || country === 'EG' ? country : 'ALL'}`,
+    `cache:taxonomy:grades:${country ? country.toUpperCase() : 'ALL'}`,
   allGradeKeys: [
     'cache:taxonomy:grades:OM',
     'cache:taxonomy:grades:EG',
+    'cache:taxonomy:grades:OTHER',
     'cache:taxonomy:grades:ALL',
   ],
   categories: 'cache:taxonomy:categories',

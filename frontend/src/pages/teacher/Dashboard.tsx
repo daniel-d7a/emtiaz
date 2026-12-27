@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Clock, Eye, EyeOff, ListTree, Pencil, Plus, TrendingUp, Users } from 'lucide-react';
+import { BookOpen, Clock, ListTree, Pencil, Plus, TrendingUp, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
 import { teacherCoursesQuery, teacherStatsQuery } from '../../lib/queries';
 import { deleteUploadedObject } from '../../lib/upload';
 import { useLang } from '../../lib/i18n';
-import { ActionMenu, Badge, Button, Card, Dialog, EmptyState, ErrorBox, InfoHint, Input, Loading, Page, StatCard } from '../../components/ui';
+import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorBox, IconButton, InfoHint, Input, Loading, Page, StatCard } from '../../components/ui';
 import type { MeResponse, PresignedUpload, TeacherCourse as Course } from '../../../../shared/api';
 import { ThemeStrip, ThemeSurface } from '../../components/TeacherTheme';
 import { OnboardingGuide } from '../../components/OnboardingGuide';
@@ -155,22 +155,12 @@ function CourseCard({
           </div>
         </div>
 
-        <ActionMenu
-          label={t('moreActions')}
-          items={[
-            {
-              label: t('edit'),
-              icon: <Pencil size={16} />,
-              onClick: () => setEditing(true),
-            },
-            {
-              label: course.isPublished ? t('suspend') : t('activate'),
-              icon: course.isPublished ? <EyeOff size={16} /> : <Eye size={16} />,
-              onClick: () => publish(course),
-              disabled: publishing,
-            },
-          ]}
-        />
+        <IconButton
+          label={t('editCourse')}
+          onClick={() => setEditing(true)}
+        >
+          <Pencil size={16} />
+        </IconButton>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line/60 pt-3 text-xs text-ink-soft">
@@ -223,6 +213,8 @@ function CourseCard({
           course={course}
           open={editing}
           onClose={() => setEditing(false)}
+          publish={publish}
+          publishing={publishing}
         />
       )}
     </Card>
@@ -233,10 +225,14 @@ function EditCourseDialog({
   course,
   open,
   onClose,
+  publish,
+  publishing,
 }: {
   course: Course;
   open: boolean;
   onClose: () => void;
+  publish: (course: Course) => void;
+  publishing: boolean;
 }) {
   const { t } = useLang();
   const qc = useQueryClient();
@@ -246,6 +242,7 @@ function EditCourseDialog({
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<Error | null>(null);
+  const [confirmDeactivate, setConfirmDeactivate] = useState(false);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -312,10 +309,11 @@ function EditCourseDialog({
   };
 
   return (
+    <>
     <Dialog
       open={open}
       onOpenChange={(next) => (next ? null : handleClose())}
-      title={t('edit')}
+      title={t('editCourse')}
       footer={
         <>
           <Button variant="ghost" onClick={handleClose}>{t('cancel')}</Button>
@@ -368,8 +366,48 @@ function EditCourseDialog({
           <p className="text-xs text-ink-soft">{t('imageHint')}</p>
           {uploadError && <div className="mt-2"><ErrorBox error={uploadError} /></div>}
         </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-ink-soft">{t('status')}:</span>
+            <Badge tone={course.isPublished ? 'primary' : 'secondary'}>
+              {course.isPublished ? t('active') : t('suspended')}
+            </Badge>
+          </div>
+          {course.isPublished ? (
+            <Button
+              type="button"
+              variant="danger"
+              className="!min-h-10 whitespace-nowrap"
+              disabled={publishing}
+              onClick={() => setConfirmDeactivate(true)}
+            >
+              {t('deactivateCourse')}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="primary"
+              className="!min-h-10 whitespace-nowrap"
+              disabled={publishing}
+              onClick={() => publish(course)}
+            >
+              {t('activateCourse')}
+            </Button>
+          )}
+        </div>
         {save.error && <ErrorBox error={save.error} />}
       </div>
     </Dialog>
+    <ConfirmDialog
+      open={confirmDeactivate}
+      onOpenChange={setConfirmDeactivate}
+      title={t('deactivateCourse')}
+      description={course.title}
+      confirmLabel={t('deactivateCourse')}
+      cancelLabel={t('cancel')}
+      destructive
+      onConfirm={() => publish(course)}
+    />
+    </>
   );
 }

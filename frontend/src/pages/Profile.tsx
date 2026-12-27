@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { api, type SessionUser } from '../lib/api';
+import { api, notificationsDispatcherApi, type SessionUser } from '../lib/api';
+import { isDemoMode } from '../demo/store';
 import { sessionQuery } from '../lib/session';
 import { localizeName, useLang } from '../lib/i18n';
 import { Button, Loading, Page } from '../components/ui';
@@ -12,6 +13,17 @@ import { AccountDataCard } from './profile/AccountDataCard';
 import { MonitoringCodeCard } from './profile/MonitoringCodeCard';
 import { TeacherEntitlementsCard } from './profile/TeacherEntitlementsCard';
 import { TeacherLandingCard } from './profile/TeacherLandingCard';
+import { TelegramConnectCard } from './profile/TelegramConnectCard';
+import { TeacherReviewsCard } from './profile/TeacherReviewsCard';
+
+type TeacherSettingsTab = 'personal' | 'subscription' | 'reviews' | 'public';
+
+const TEACHER_TABS: Array<{ key: TeacherSettingsTab; labelKey: 'tabPersonal' | 'tabSubscription' | 'tabReviews' | 'tabPublicPage' }> = [
+  { key: 'personal', labelKey: 'tabPersonal' },
+  { key: 'subscription', labelKey: 'tabSubscription' },
+  { key: 'reviews', labelKey: 'tabReviews' },
+  { key: 'public', labelKey: 'tabPublicPage' },
+];
 
 export default function Profile() {
   const { t, lang } = useLang();
@@ -42,8 +54,10 @@ export default function Profile() {
   const [gradeId, setGradeId] = useState('');
   const [landingSlug, setLandingSlug] = useState('');
   const [landingBio, setLandingBio] = useState('');
+  const [landingVideoUrl, setLandingVideoUrl] = useState('');
   const [landingPublished, setLandingPublished] = useState(false);
   const [theme, setTheme] = useState<TeacherTheme>(normalizeTheme(null));
+  const [teacherTab, setTeacherTab] = useState<TeacherSettingsTab>('personal');
   const [init, setInit] = useState(false);
   const [landingInit, setLandingInit] = useState(false);
 
@@ -69,6 +83,7 @@ export default function Profile() {
   if (me?.user && !landingInit) {
     setLandingSlug(me.user.landingSlug ?? '');
     setLandingBio(me.user.landingBio ?? '');
+    setLandingVideoUrl(me.user.landingVideoUrl ?? '');
     setLandingPublished(me.user.landingPublished);
     setTheme(normalizeTheme(me.user.landingTheme));
     setDateOfBirth(me.user.dateOfBirth ?? '');
@@ -138,6 +153,7 @@ export default function Profile() {
                   customGrades: customGrades.length ? customGrades : undefined,
                   landingSlug,
                   landingBio,
+                  landingVideoUrl: landingVideoUrl.trim() || null,
                   landingPublished,
                   landingTheme: theme,
                 }
@@ -183,78 +199,172 @@ export default function Profile() {
     setCustomGradeInput('');
   };
 
+  const isTeacher = user.role === 'TEACHER';
+  const showTelegram = !isDemoMode();
+  const telegramStatusQ = useQuery({
+    queryKey: ['telegram-status'],
+    queryFn: () => notificationsDispatcherApi.getTelegramStatus(),
+    enabled: showTelegram && isTeacher,
+  });
+  const telegramConfigured = Boolean(telegramStatusQ.data?.botConfigured);
+  const showSaveButton = !isTeacher || teacherTab === 'personal' || teacherTab === 'public';
+
   return (
     <Page
       title={t('profile')}
+      wide
       right={
-        <Button onClick={() => save.mutate()} disabled={!name.trim() || save.isPending}>
-          {t('save')}
-        </Button>
+        showSaveButton ? (
+          <Button onClick={() => save.mutate()} disabled={!name.trim() || save.isPending}>
+            {t('save')}
+          </Button>
+        ) : undefined
       }
     >
-      <div className="flex flex-col gap-6">
-        <AccountDataCard
-          user={user}
-          version={version}
-          avatarPreview={avatarPreview}
-          avatarErr={avatarErr}
-          onPickAvatar={pickAvatar}
-          name={name}
-          onNameChange={setName}
-          country={country}
-          onCountryChange={setCountry}
-          phone={phone}
-          onPhoneChange={setPhone}
-          dateOfBirth={dateOfBirth}
-          onDateOfBirthChange={setDateOfBirth}
-          gradeId={gradeId}
-          onGradeIdChange={setGradeId}
-          grades={grades}
-          courseFocus={courseFocus}
-          onCourseFocusChange={setCourseFocus}
-          subject={subject}
-          onSubjectChange={setSubject}
-          subjectName={subjectName}
-          subjects={subjects}
-          selectedGradeIds={selectedGradeIds}
-          onToggleGrade={toggleGrade}
-          customGrades={customGrades}
-          onRemoveCustomGrade={(cg) => setCustomGrades((prev) => prev.filter((item) => item !== cg))}
-          customGradeInput={customGradeInput}
-          onCustomGradeInputChange={setCustomGradeInput}
-          onAddCustomGrade={addCustomGrade}
-          isSaving={save.isPending}
-          saveError={save.error}
-        />
+      {isTeacher ? (
+        <div className="flex flex-col gap-6">
+          <div
+            role="tablist"
+            aria-label={t('profile')}
+            className="flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1"
+          >
+            {TEACHER_TABS.map(({ key, labelKey }) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                id={`teacher-profile-tab-${key}`}
+                aria-selected={teacherTab === key}
+                aria-controls={`teacher-profile-panel-${key}`}
+                onClick={() => setTeacherTab(key)}
+                className={`min-h-10 shrink-0 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                  teacherTab === key
+                    ? 'bg-primary text-white'
+                    : 'text-ink-soft hover:bg-primary-light hover:text-primary-dark'
+                }`}
+              >
+                {key === 'personal' && !telegramConfigured ? t('accountData') : t(labelKey)}
+              </button>
+            ))}
+          </div>
 
-        {user.role === 'STUDENT' && (
-          <MonitoringCodeCard monitoringCode={me?.user.monitoringCode} />
-        )}
+          <div
+            role="tabpanel"
+            id={`teacher-profile-panel-${teacherTab}`}
+            aria-labelledby={`teacher-profile-tab-${teacherTab}`}
+            className="flex flex-col gap-6"
+          >
+            {teacherTab === 'personal' && (
+              <>
+                <AccountDataCard
+                  user={user}
+                  version={version}
+                  avatarPreview={avatarPreview}
+                  avatarErr={avatarErr}
+                  onPickAvatar={pickAvatar}
+                  name={name}
+                  onNameChange={setName}
+                  country={country}
+                  onCountryChange={setCountry}
+                  phone={phone}
+                  onPhoneChange={setPhone}
+                  dateOfBirth={dateOfBirth}
+                  onDateOfBirthChange={setDateOfBirth}
+                  gradeId={gradeId}
+                  onGradeIdChange={setGradeId}
+                  grades={grades}
+                  courseFocus={courseFocus}
+                  onCourseFocusChange={setCourseFocus}
+                  subject={subject}
+                  onSubjectChange={setSubject}
+                  subjectName={subjectName}
+                  subjects={subjects}
+                  selectedGradeIds={selectedGradeIds}
+                  onToggleGrade={toggleGrade}
+                  customGrades={customGrades}
+                  onRemoveCustomGrade={(cg) => setCustomGrades((prev) => prev.filter((item) => item !== cg))}
+                  customGradeInput={customGradeInput}
+                  onCustomGradeInputChange={setCustomGradeInput}
+                  onAddCustomGrade={addCustomGrade}
+                  isSaving={save.isPending}
+                  saveError={save.error}
+                />
+                {showTelegram && <TelegramConnectCard />}
+              </>
+            )}
 
-        {user.role === 'TEACHER' && <TeacherEntitlementsCard user={user} />}
+            {teacherTab === 'subscription' && <TeacherEntitlementsCard user={user} />}
 
-        {user.role === 'TEACHER' && (
-          <TeacherLandingCard
-            landingSlug={landingSlug}
-            onLandingSlugChange={setLandingSlug}
-            landingBio={landingBio}
-            onLandingBioChange={setLandingBio}
-            landingPublished={landingPublished}
-            onLandingPublishedChange={setLandingPublished}
-            theme={theme}
-            onThemeChange={setTheme}
-            bannerPreview={bannerPreview}
-            currentBannerUrl={me?.bannerUrl ?? null}
-            removeBanner={removeBanner}
-            onRemoveBanner={handleRemoveBanner}
-            onPickBanner={pickBanner}
-            bannerErr={bannerErr}
-            isSaving={save.isPending}
-            displayName={name || user.name}
+            {teacherTab === 'reviews' && <TeacherReviewsCard />}
+
+            {teacherTab === 'public' && (
+              <TeacherLandingCard
+                landingSlug={landingSlug}
+                onLandingSlugChange={setLandingSlug}
+                landingBio={landingBio}
+                onLandingBioChange={setLandingBio}
+                landingVideoUrl={landingVideoUrl}
+                onLandingVideoUrlChange={setLandingVideoUrl}
+                landingPublished={landingPublished}
+                onLandingPublishedChange={setLandingPublished}
+                theme={theme}
+                onThemeChange={setTheme}
+                bannerPreview={bannerPreview}
+                currentBannerUrl={me?.bannerUrl ?? null}
+                removeBanner={removeBanner}
+                onRemoveBanner={handleRemoveBanner}
+                onPickBanner={pickBanner}
+                bannerErr={bannerErr}
+                isSaving={save.isPending}
+                displayName={name || user.name}
+                subjectName={subjectName}
+              />
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-6">
+          <AccountDataCard
+            user={user}
+            version={version}
+            avatarPreview={avatarPreview}
+            avatarErr={avatarErr}
+            onPickAvatar={pickAvatar}
+            name={name}
+            onNameChange={setName}
+            country={country}
+            onCountryChange={setCountry}
+            phone={phone}
+            onPhoneChange={setPhone}
+            dateOfBirth={dateOfBirth}
+            onDateOfBirthChange={setDateOfBirth}
+            gradeId={gradeId}
+            onGradeIdChange={setGradeId}
+            grades={grades}
+            courseFocus={courseFocus}
+            onCourseFocusChange={setCourseFocus}
+            subject={subject}
+            onSubjectChange={setSubject}
             subjectName={subjectName}
+            subjects={subjects}
+            selectedGradeIds={selectedGradeIds}
+            onToggleGrade={toggleGrade}
+            customGrades={customGrades}
+            onRemoveCustomGrade={(cg) => setCustomGrades((prev) => prev.filter((item) => item !== cg))}
+            customGradeInput={customGradeInput}
+            onCustomGradeInputChange={setCustomGradeInput}
+            onAddCustomGrade={addCustomGrade}
+            isSaving={save.isPending}
+            saveError={save.error}
           />
-        )}
-      </div>
+
+          {user.role === 'STUDENT' && (
+            <MonitoringCodeCard monitoringCode={me?.user.monitoringCode} />
+          )}
+
+          {showTelegram && <TelegramConnectCard />}
+        </div>
+      )}
     </Page>
   );
 }

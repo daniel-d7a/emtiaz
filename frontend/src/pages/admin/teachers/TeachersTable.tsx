@@ -3,7 +3,7 @@ import {
   flexRender, getCoreRowModel, getSortedRowModel, useReactTable,
   type ColumnDef,
 } from '@tanstack/react-table';
-import { ArrowUpDown, Ban, CheckCircle2, CreditCard, KeyRound, Pencil, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowUpDown, Ban, CheckCircle2, CreditCard, KeyRound, Pencil, RotateCcw, Sparkles, Trash2, UserCheck } from 'lucide-react';
 import { localizeName, useLang } from '../../../lib/i18n';
 import { ActionMenu, type ActionMenuItem, Button, Card, ErrorBox, IconButton, Loading } from '../../../components/ui';
 import type { ResetTargetUser } from '../../../components/ResetPasswordModal';
@@ -32,6 +32,7 @@ type TeachersTableProps = {
   onRestore: (id: string) => void;
   onDelete: (teacher: TeacherRow) => void;
   onResetPassword: (user: ResetTargetUser) => void;
+  onImpersonate: (teacher: TeacherRow) => void;
 };
 
 export function TeachersTable({
@@ -49,6 +50,7 @@ export function TeachersTable({
   onRestore,
   onDelete,
   onResetPassword,
+  onImpersonate,
 }: TeachersTableProps) {
   const { t, lang } = useLang();
 
@@ -138,6 +140,15 @@ export function TeachersTable({
         }
 
         const menuItems: ActionMenuItem[] = [
+          ...(!teacher.deletedAt && teacher.isActive
+            ? [
+                {
+                  label: t('impersonateTeacher'),
+                  icon: <UserCheck size={16} />,
+                  onClick: () => onImpersonate(teacher),
+                },
+              ]
+            : []),
           {
             label: teacher.isTopTeacher ? t('unmarkTopTeacher') : t('topTeacherToggle'),
             icon: <Sparkles size={16} className={teacher.isTopTeacher ? 'text-amber-500' : ''} />,

@@ -1,49 +1,40 @@
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Bell, BookOpen, Plus, Sparkles } from 'lucide-react';
-import { toast } from 'sonner';
 import { api } from '../../lib/api';
 import { studentHomeQuery } from '../../lib/queries';
 import { formatDateTime, localizeName, useLang } from '../../lib/i18n';
 import { useSession } from '../../lib/session';
-import { Button, Card, EmptyState, ErrorBox, InfoHint, Input, Loading, Page, Progress, StatCard } from '../../components/ui';
+import { Button, Card, EmptyState, ErrorBox, Loading, Page, Progress, StatCard } from '../../components/ui';
 import { OnboardingGuide } from '../../components/OnboardingGuide';
 import { StudentLiveSessionsCard } from '../../features/live-sessions';
+import { JoinGroupModal } from './JoinGroupModal';
 import type { InboxItem } from '../../../../shared/api';
 
 export default function StudentDashboard() {
   const { t, lang } = useLang();
   const { data: session } = useSession();
-  const qc = useQueryClient();
   const home = useQuery(studentHomeQuery);
   const announcements = useQuery({
     queryKey: ['student-announcements'],
     queryFn: () => api<InboxItem[]>('/api/notifications?limit=5'),
   });
-  const [code, setCode] = useState('');
-  const [entry, setEntry] = useState('');
-  const join = useMutation({
-    mutationFn: () =>
-      api('/api/student/groups/join', {
-        body: {
-          joinCode: code.trim(),
-          entryCode: entry.trim() || undefined,
-        },
-      }),
-    onSuccess: () => {
-      setCode('');
-      setEntry('');
-      toast.success(t('joinedOk'));
-      void qc.invalidateQueries({ queryKey: ['student-home'] });
-      void qc.invalidateQueries({ queryKey: ['inbox'] });
-    },
-  });
+  const [joinOpen, setJoinOpen] = useState(false);
 
   const stats = home.data?.stats;
 
   return (
-    <Page title={`${t('welcome')} ${session?.user.name ?? ''}`}>
+    <Page
+      wide
+      title={`${t('welcome')} ${session?.user.name ?? ''}`}
+      right={
+        <Button onClick={() => setJoinOpen(true)}>
+          <Plus size={18} />
+          {t('joinClass')}
+        </Button>
+      }
+    >
       <OnboardingGuide
         role="STUDENT"
         completedSteps={[
@@ -69,10 +60,10 @@ export default function StudentDashboard() {
                 {t('myCourses')}
               </Link>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-4">
               {home.data?.latestCourses.map((e) => (
-                <Link key={e.group.id} to="/student/groups/$groupId" params={{ groupId: e.group.id }}>
-                  <Card className="transition hover:border-primary">
+                <Link key={e.group.id} to="/student/groups/$groupId" params={{ groupId: e.group.id }} className="block w-full">
+                  <Card className="w-full transition hover:border-primary">
                     <div className="mb-2 flex items-center gap-2 text-primary">
                       <BookOpen size={18} />
                       <span className="text-xs font-semibold uppercase tracking-wide">{e.group.name}</span>
@@ -96,9 +87,17 @@ export default function StudentDashboard() {
                 </Link>
               ))}
               {home.data?.latestCourses.length === 0 && (
-                <div className="sm:col-span-2">
-                  <EmptyState title={t('noGroupsTitle')} description={t('noGroupsHint')} icon={BookOpen} />
-                </div>
+                <EmptyState
+                  title={t('noGroupsTitle')}
+                  description={t('myCoursesHint')}
+                  icon={BookOpen}
+                  action={
+                    <Button onClick={() => setJoinOpen(true)}>
+                      <Plus size={18} />
+                      {t('joinClass')}
+                    </Button>
+                  }
+                />
               )}
             </div>
           </section>
@@ -125,44 +124,7 @@ export default function StudentDashboard() {
         </>
       )}
 
-      <Card>
-        <div className="mb-3 flex items-center gap-2">
-          <h2 className="text-lg font-bold">{t('joinClass')}</h2>
-          <InfoHint
-            title={t('hintStudentJoinTitle')}
-            steps={[
-              { title: t('hintStudentJoinStep1Title'), body: t('hintStudentJoinStep1Body') },
-              { title: t('hintStudentJoinStep2Title'), body: t('hintStudentJoinStep2Body') },
-              { title: t('hintStudentJoinStep3Title'), body: t('hintStudentJoinStep3Body') },
-            ]}
-          />
-        </div>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="grow">
-            <Input
-              label={t('enterCode')}
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder={t('enterCodePlaceholder')}
-              maxLength={16}
-              dir="ltr"
-            />
-          </div>
-          <div className="grow">
-            <Input
-              label={t('entryCodeOptional')}
-              value={entry}
-              onChange={(e) => setEntry(e.target.value)}
-              maxLength={8}
-              dir="ltr"
-            />
-          </div>
-          <Button onClick={() => join.mutate()} disabled={code.trim().length < 3}>
-            <Plus className="inline" size={18} /> {t('join')}
-          </Button>
-        </div>
-        {join.error && <div className="mt-2"><ErrorBox error={join.error} /></div>}
-      </Card>
+      <JoinGroupModal open={joinOpen} onOpenChange={setJoinOpen} />
     </Page>
   );
 }

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Check, MessageCircle, Sparkles, Zap } from 'lucide-react';
 import { Badge, Button, Dialog } from './ui';
 import { useLang } from '../lib/i18n';
-import { detectDefaultCurrency } from '../lib/phone';
+import { detectDefaultCurrency, type Currency } from '../lib/phone';
 import { publicApi, type PublicPlan, type TeacherUpgradeOption } from '../lib/api';
 
 type TeacherPlansModalProps = {
@@ -20,7 +20,7 @@ type TeacherPlansModalProps = {
     nameEn?: string;
     tierRank?: number;
   };
-  currency?: 'OMR' | 'EGP';
+  currency?: Currency;
   supportWhatsapp?: string | null;
   upgradeOptions?: TeacherUpgradeOption[];
   customPlanPrompt?: string | null;
@@ -37,7 +37,7 @@ export function TeacherPlansModal({
   customPlanPrompt,
 }: TeacherPlansModalProps) {
   const { t, lang } = useLang();
-  const [selectedCurrency, setSelectedCurrency] = useState<'OMR' | 'EGP'>(
+  const [selectedCurrency, setSelectedCurrency] = useState<Currency>(
     () => defaultCurrency ?? detectDefaultCurrency(),
   );
 
@@ -61,8 +61,18 @@ export function TeacherPlansModal({
 
   const selectPlanAndRedirect = (plan: PublicPlan) => {
     const planName = lang === 'ar' ? plan.nameAr : plan.nameEn;
-    const priceNum = selectedCurrency === 'EGP' ? plan.monthlyPriceEgp : plan.monthlyPriceOmr;
-    const priceUnit = selectedCurrency === 'EGP' ? (lang === 'ar' ? 'ج.م' : 'EGP') : (lang === 'ar' ? 'ر.ع' : 'OMR');
+    const priceNum =
+      selectedCurrency === 'EGP'
+        ? plan.monthlyPriceEgp
+        : selectedCurrency === 'OMR'
+          ? plan.monthlyPriceOmr
+          : plan.monthlyPriceUsd;
+    const priceUnit =
+      selectedCurrency === 'EGP'
+        ? (lang === 'ar' ? 'ج.م' : 'EGP')
+        : selectedCurrency === 'OMR'
+          ? (lang === 'ar' ? 'ر.ع' : 'OMR')
+          : (lang === 'ar' ? 'دولار' : 'USD');
     const priceStr = priceNum === 0
       ? (lang === 'ar' ? 'مجانًا' : 'Free')
       : `${priceNum} ${priceUnit}/${lang === 'ar' ? 'شهريًا' : 'month'}`;
@@ -71,7 +81,11 @@ export function TeacherPlansModal({
     const opt = upgradeOptions.find((o) => o.slug === plan.slug);
     const isDiscountEligible = opt ? opt.firstMonthDiscountEligible : false;
     const discountPrice = isDiscountEligible
-      ? (selectedCurrency === 'EGP' ? plan.yearlyMonthlyPriceEgp : plan.yearlyMonthlyPriceOmr)
+      ? (selectedCurrency === 'EGP'
+          ? plan.yearlyMonthlyPriceEgp
+          : selectedCurrency === 'OMR'
+            ? plan.yearlyMonthlyPriceOmr
+            : plan.yearlyMonthlyPriceUsd)
       : null;
     const discountNote = discountPrice != null
       ? (lang === 'ar' ? ` (مع خصم الشهر الأول: ${discountPrice} ${priceUnit})` : ` (with first-month discount: ${discountPrice} ${priceUnit})`)
@@ -136,6 +150,15 @@ export function TeacherPlansModal({
             >
               ج.م (EGP)
             </button>
+            <button
+              type="button"
+              onClick={() => setSelectedCurrency('USD')}
+              className={`rounded px-2.5 py-1 transition ${
+                selectedCurrency === 'USD' ? 'bg-primary text-white shadow-xs' : 'text-ink-soft hover:text-ink'
+              }`}
+            >
+              $ (USD)
+            </button>
           </div>
         </div>
 
@@ -143,15 +166,22 @@ export function TeacherPlansModal({
         <div className="grid gap-4 sm:grid-cols-2">
           {plans.map((p) => {
             const isCurrent = p.slug === activePlan.slug;
-            const isFree = p.slug === 'free' || (selectedCurrency === 'OMR' ? p.monthlyPriceOmr === 0 : p.monthlyPriceEgp === 0);
+            const priceNum =
+              selectedCurrency === 'EGP'
+                ? p.monthlyPriceEgp
+                : selectedCurrency === 'OMR'
+                  ? p.monthlyPriceOmr
+                  : p.monthlyPriceUsd;
+            const isFree = p.slug === 'free' || priceNum === 0;
             const planName = lang === 'ar' ? p.nameAr : p.nameEn;
             const desc = lang === 'ar' ? p.descriptionAr : p.descriptionEn;
-            const priceNum = selectedCurrency === 'EGP' ? p.monthlyPriceEgp : p.monthlyPriceOmr;
             const priceUnit = isFree
               ? (lang === 'ar' ? 'مجانًا دائمًا' : 'Free forever')
               : selectedCurrency === 'EGP'
                 ? (lang === 'ar' ? 'ج.م / شهريًا' : 'EGP / month')
-                : (lang === 'ar' ? 'ر.ع / شهريًا' : 'OMR / month');
+                : selectedCurrency === 'OMR'
+                  ? (lang === 'ar' ? 'ر.ع / شهريًا' : 'OMR / month')
+                  : (lang === 'ar' ? 'دولار / شهريًا' : 'USD / month');
 
             const studentLabel = p.maxStudents
               ? (lang === 'ar' ? `حتى ${p.maxStudents} طالب نشط` : `Up to ${p.maxStudents} active students`)
@@ -160,7 +190,11 @@ export function TeacherPlansModal({
             const opt = upgradeOptions.find((o) => o.slug === p.slug);
             const isDiscountEligible = opt ? opt.firstMonthDiscountEligible : false;
             const discountPrice = isDiscountEligible
-              ? (selectedCurrency === 'EGP' ? p.yearlyMonthlyPriceEgp : p.yearlyMonthlyPriceOmr)
+              ? (selectedCurrency === 'EGP'
+                  ? p.yearlyMonthlyPriceEgp
+                  : selectedCurrency === 'OMR'
+                    ? p.yearlyMonthlyPriceOmr
+                    : p.yearlyMonthlyPriceUsd)
               : null;
             const hasFirstMonthDiscount = discountPrice != null;
 
@@ -195,7 +229,7 @@ export function TeacherPlansModal({
                   {hasFirstMonthDiscount && (
                     <p className="mt-1 text-xs font-semibold text-secondary">
                       {lang === 'ar'
-                        ? `خصم الشهر الأول: ${discountPrice} ${selectedCurrency === 'EGP' ? 'ج.م' : 'ر.ع'}`
+                        ? `خصم الشهر الأول: ${discountPrice} ${selectedCurrency === 'EGP' ? 'ج.م' : selectedCurrency === 'OMR' ? 'ر.ع' : 'دولار'}`
                         : `First-month discount: ${discountPrice} ${selectedCurrency}`}
                     </p>
                   )}

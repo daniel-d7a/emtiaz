@@ -5,11 +5,12 @@ import { notificationSettings } from '../../db/schema';
 import { RedisService } from '../redis/redis.service';
 import { CACHE_KEYS, CACHE_PREFIXES, CACHE_TTL_SEC } from '../redis/cache-keys';
 
-export type NotificationChannel = 'whatsapp' | 'email' | 'inApp';
+export type NotificationChannel = 'whatsapp' | 'telegram' | 'email' | 'inApp';
 export type NotificationType = 'ADMIN' | 'PARENT' | 'TEACHER' | 'SYSTEM';
 
 const column = {
   whatsapp: 'whatsappEnabled',
+  telegram: 'telegramEnabled',
   email: 'emailEnabled',
   inApp: 'inAppEnabled',
 } as const;
@@ -69,6 +70,7 @@ export class NotificationSettingsService {
       Pick<
         typeof notificationSettings.$inferInsert,
         | 'whatsappEnabled'
+        | 'telegramEnabled'
         | 'emailEnabled'
         | 'inAppEnabled'
         | 'adminEnabled'

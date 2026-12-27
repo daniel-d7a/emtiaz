@@ -1,9 +1,11 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
 import { db } from '../../db';
 import {
+  courses,
   groupHomeworkAccess,
   groupLessonAccess,
+  groupQuizAccess,
   groupStudents,
   groups,
   homework,
@@ -13,18 +15,86 @@ import {
   modules,
   parentReports,
   parentStudents,
+  quizAttempts,
+  quizzes,
   users,
 } from '../../db/schema';
 import { StudentService } from '../student/student.service';
 import { UsageService } from '../analytics/usage.service';
-import type { ParentChild, ParentChildHomeworkDto } from '../../../shared/api';
+import { StorageService } from '../storage/storage.service';
+import type {
+  ParentChild,
+  ParentChildHomeworkDto,
+  ParentChildPeriodReport,
+  ParentReportPeriod,
+} from '../../../shared/api';
+
+function resolveReportWindow(period: ParentReportPeriod, date?: string) {
+  let year: number;
+  let month: number;
+  let day: number;
+
+  if (date) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    if (!match) {
+      throw new BadRequestException('date must be YYYY-MM-DD');
+    }
+    year = Number(match[1]);
+    month = Number(match[2]) - 1;
+    day = Number(match[3]);
+    const check = new Date(Date.UTC(year, month, day));
+    if (
+      check.getUTCFullYear() !== year ||
+      check.getUTCMonth() !== month ||
+      check.getUTCDate() !== day
+    ) {
+      throw new BadRequestException('date must be a valid calendar date');
+    }
+  } else {
+    const now = new Date();
+    year = now.getUTCFullYear();
+    month = now.getUTCMonth();
+    day = now.getUTCDate();
+  }
+
+  let start: Date;
+  let end: Date;
+  if (period === 'week') {
+    const anchor = new Date(Date.UTC(year, month, day));
+    const dow = anchor.getUTCDay(); // Sunday = 0 .. Saturday = 6
+    start = new Date(Date.UTC(year, month, day - dow, 0, 0, 0, 0));
+    end = new Date(Date.UTC(year, month, day - dow + 6, 23, 59, 59, 999));
+  } else {
+    start = new Date(Date.UTC(year, month, 1, 0, 0, 0, 0));
+    end = new Date(Date.UTC(year, month + 1, 0, 23, 59, 59, 999));
+  }
+
+  return {
+    start,
+    end,
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
+}
 
 @Injectable()
 export class ParentService {
+  private readonly storage = new StorageService();
+
   constructor(
     private readonly students: StudentService,
     private readonly usage: UsageService,
   ) {}
+
+  private async presignAvatarKey(image: string | null): Promise<string | null> {
+    if (!image) return null;
+    if (/^https?:\/\//i.test(image)) return image;
+    try {
+      return await this.storage.presignedGet(image);
+    } catch {
+      return null;
+    }
+  }
 
   /**
    * Resolves an active student by monitoring code.
@@ -74,6 +144,7 @@ export class ParentService {
         email: users.email,
         phoneNumber: users.phoneNumber,
         gradeId: users.gradeId,
+        image: users.image,
       })
       .from(parentStudents)
       .innerJoin(users, eq(parentStudents.studentId, users.id))
@@ -88,7 +159,8 @@ export class ParentService {
     if (!rows.length) return [];
 
     const studentIds = rows.map((r) => r.id);
-    const [groupsByStudent, reportRows] = await Promise.all([
+    const uniqueImages = [...new Set(rows.map((r) => r.image).filter((k): k is string => !!k))];
+    const [groupsByStudent, reportRows, avatarEntries] = await Promise.all([
       this.students.myGroupsForStudents(studentIds),
       db
         .select({
@@ -105,7 +177,11 @@ export class ParentService {
           ),
         )
         .orderBy(desc(parentReports.createdAt)),
+      Promise.all(
+        uniqueImages.map(async (key) => [key, await this.presignAvatarKey(key)] as const),
+      ),
     ]);
+    const avatarUrlMap = new Map(avatarEntries);
 
     const reportsByStudent = new Map<
       string,
@@ -216,8 +292,15 @@ export class ParentService {
             totals && totals.max ? Math.round((totals.earned / totals.max) * 100) : 0,
         };
       });
+      withAttendance.sort(
+        (a, b) =>
+          new Date(b.joinedAt).getTime() - new Date(a.joinedAt).getTime() ||
+          a.group.id.localeCompare(b.group.id),
+      );
       return {
         ...student,
+        image: student.image ?? null,
+        avatarUrl: student.image ? avatarUrlMap.get(student.image) ?? null : null,
         groups: withAttendance,
         reports: reportsByStudent.get(student.id) ?? [],
       };
@@ -398,19 +481,306 @@ export class ParentService {
     return results;
   }
 
+  async getChildPeriodReport(
+    parentId: string,
+    studentId: string,
+    period: ParentReportPeriod = 'week',
+    date?: string,
+  ): Promise<ParentChildPeriodReport> {
+    await this.assertLinked(parentId, studentId);
+    const { start, end, startDate, endDate } = resolveReportWindow(period, date);
+
+    const enrolledGroups = await db
+      .select({
+        groupId: groups.id,
+        groupName: groups.name,
+        courseId: courses.id,
+        courseTitle: courses.title,
+      })
+      .from(groupStudents)
+      .innerJoin(groups, eq(groupStudents.groupId, groups.id))
+      .innerJoin(courses, eq(groups.courseId, courses.id))
+      .innerJoin(users, eq(courses.teacherId, users.id))
+      .where(
+        and(
+          eq(groupStudents.studentId, studentId),
+          isNull(groups.deletedAt),
+          isNull(courses.deletedAt),
+          eq(users.isActive, true),
+          isNull(users.deletedAt),
+        ),
+      );
+
+    if (!enrolledGroups.length) {
+      return {
+        studentId,
+        period,
+        startDate,
+        endDate,
+        attendance: { present: 0, absent: 0, total: 0, percent: 0, items: [] },
+        grades: { averagePercent: null, quizCount: 0, items: [] },
+        homework: { submitted: 0, graded: 0, late: 0, pending: 0, items: [] },
+      };
+    }
+
+    const groupIds = [...new Set(enrolledGroups.map((g) => g.groupId))];
+    const courseIds = [...new Set(enrolledGroups.map((g) => g.courseId))];
+    const groupsByCourse = new Map<string, typeof enrolledGroups>();
+    for (const g of enrolledGroups) {
+      const list = groupsByCourse.get(g.courseId) ?? [];
+      list.push(g);
+      groupsByCourse.set(g.courseId, list);
+    }
+
+    const [
+      hiddenLessonRows,
+      hiddenQuizRows,
+      hiddenHomeworkRows,
+      attendanceRows,
+      quizRows,
+      hwSubmissionRows,
+    ] = await Promise.all([
+      db
+        .select({ groupId: groupLessonAccess.groupId, lessonId: groupLessonAccess.lessonId })
+        .from(groupLessonAccess)
+        .where(
+          and(
+            inArray(groupLessonAccess.groupId, groupIds),
+            eq(groupLessonAccess.isHidden, true),
+          ),
+        ),
+      db
+        .select({ groupId: groupQuizAccess.groupId, quizId: groupQuizAccess.quizId })
+        .from(groupQuizAccess)
+        .where(
+          and(
+            inArray(groupQuizAccess.groupId, groupIds),
+            eq(groupQuizAccess.isHidden, true),
+          ),
+        ),
+      db
+        .select({ groupId: groupHomeworkAccess.groupId, homeworkId: groupHomeworkAccess.homeworkId })
+        .from(groupHomeworkAccess)
+        .where(
+          and(
+            inArray(groupHomeworkAccess.groupId, groupIds),
+            eq(groupHomeworkAccess.isHidden, true),
+          ),
+        ),
+      db
+        .select({
+          lessonId: lessonAttendance.lessonId,
+          lessonTitle: lessons.title,
+          courseId: modules.courseId,
+          isPresent: lessonAttendance.isPresent,
+          markedAt: lessonAttendance.markedAt,
+        })
+        .from(lessonAttendance)
+        .innerJoin(lessons, eq(lessonAttendance.lessonId, lessons.id))
+        .innerJoin(modules, eq(lessons.moduleId, modules.id))
+        .where(
+          and(
+            eq(lessonAttendance.studentId, studentId),
+            inArray(modules.courseId, courseIds),
+            gte(lessonAttendance.markedAt, start),
+            lte(lessonAttendance.markedAt, end),
+          ),
+        )
+        .orderBy(desc(lessonAttendance.markedAt)),
+      db
+        .select({
+          quizId: quizAttempts.quizId,
+          title: quizzes.title,
+          groupId: quizAttempts.groupId,
+          groupName: groups.name,
+          courseTitle: courses.title,
+          score: quizAttempts.score,
+          maxScore: quizAttempts.maxScore,
+          pending: quizAttempts.pending,
+          submittedAt: quizAttempts.submittedAt,
+        })
+        .from(quizAttempts)
+        .innerJoin(quizzes, eq(quizAttempts.quizId, quizzes.id))
+        .innerJoin(groups, eq(quizAttempts.groupId, groups.id))
+        .innerJoin(courses, eq(groups.courseId, courses.id))
+        .where(
+          and(
+            eq(quizAttempts.studentId, studentId),
+            inArray(quizAttempts.groupId, groupIds),
+            gte(quizAttempts.submittedAt, start),
+            lte(quizAttempts.submittedAt, end),
+          ),
+        )
+        .orderBy(desc(quizAttempts.submittedAt)),
+      db
+        .select({
+          homeworkId: homeworkSubmissions.homeworkId,
+          lessonId: homework.lessonId,
+          title: homework.title,
+          groupId: homeworkSubmissions.groupId,
+          groupName: groups.name,
+          courseTitle: courses.title,
+          status: homeworkSubmissions.status,
+          score: homeworkSubmissions.score,
+          maxScore: homework.maxScore,
+          isLate: homeworkSubmissions.isLate,
+          teacherFeedback: homeworkSubmissions.teacherFeedback,
+          submittedAt: homeworkSubmissions.submittedAt,
+        })
+        .from(homeworkSubmissions)
+        .innerJoin(homework, eq(homeworkSubmissions.homeworkId, homework.id))
+        .innerJoin(groups, eq(homeworkSubmissions.groupId, groups.id))
+        .innerJoin(courses, eq(groups.courseId, courses.id))
+        .where(
+          and(
+            eq(homeworkSubmissions.studentId, studentId),
+            inArray(homeworkSubmissions.groupId, groupIds),
+            gte(homeworkSubmissions.submittedAt, start),
+            lte(homeworkSubmissions.submittedAt, end),
+          ),
+        )
+        .orderBy(desc(homeworkSubmissions.submittedAt)),
+    ]);
+
+    const hiddenLessonsByGroup = new Map<string, Set<string>>();
+    for (const row of hiddenLessonRows) {
+      let set = hiddenLessonsByGroup.get(row.groupId);
+      if (!set) {
+        set = new Set();
+        hiddenLessonsByGroup.set(row.groupId, set);
+      }
+      set.add(row.lessonId);
+    }
+
+    const hiddenQuizzesByGroup = new Map<string, Set<string>>();
+    for (const row of hiddenQuizRows) {
+      let set = hiddenQuizzesByGroup.get(row.groupId);
+      if (!set) {
+        set = new Set();
+        hiddenQuizzesByGroup.set(row.groupId, set);
+      }
+      set.add(row.quizId);
+    }
+
+    const hiddenHomeworkByGroup = new Map<string, Set<string>>();
+    for (const row of hiddenHomeworkRows) {
+      let set = hiddenHomeworkByGroup.get(row.groupId);
+      if (!set) {
+        set = new Set();
+        hiddenHomeworkByGroup.set(row.groupId, set);
+      }
+      set.add(row.homeworkId);
+    }
+
+    const attendanceItems: ParentChildPeriodReport['attendance']['items'] = [];
+    let present = 0;
+    let absent = 0;
+    for (const row of attendanceRows) {
+      const courseGroups = groupsByCourse.get(row.courseId) ?? [];
+      const visibleGroup = courseGroups.find(
+        (g) => !hiddenLessonsByGroup.get(g.groupId)?.has(row.lessonId),
+      );
+      if (!visibleGroup) continue;
+      if (row.isPresent) present++;
+      else absent++;
+      attendanceItems.push({
+        lessonId: row.lessonId,
+        lessonTitle: row.lessonTitle,
+        courseTitle: visibleGroup.courseTitle,
+        groupName: visibleGroup.groupName,
+        isPresent: row.isPresent,
+        markedAt: row.markedAt.toISOString(),
+      });
+    }
+    const attendanceTotal = present + absent;
+
+    const gradeItems: ParentChildPeriodReport['grades']['items'] = [];
+    let percentSum = 0;
+    let gradedCount = 0;
+    for (const row of quizRows) {
+      if (hiddenQuizzesByGroup.get(row.groupId)?.has(row.quizId)) continue;
+      if (!row.pending && row.maxScore > 0) {
+        percentSum += (row.score / row.maxScore) * 100;
+        gradedCount++;
+      }
+      gradeItems.push({
+        quizId: row.quizId,
+        title: row.title,
+        courseTitle: row.courseTitle,
+        groupName: row.groupName,
+        score: row.score,
+        maxScore: row.maxScore,
+        pending: row.pending,
+        submittedAt: row.submittedAt.toISOString(),
+      });
+    }
+
+    const homeworkItems: ParentChildPeriodReport['homework']['items'] = [];
+    let hwGraded = 0;
+    let hwLate = 0;
+    let hwPending = 0;
+    for (const row of hwSubmissionRows) {
+      if (hiddenLessonsByGroup.get(row.groupId)?.has(row.lessonId)) continue;
+      if (hiddenHomeworkByGroup.get(row.groupId)?.has(row.homeworkId)) continue;
+      if (row.status === 'GRADED') hwGraded++;
+      else hwPending++;
+      if (row.isLate) hwLate++;
+      homeworkItems.push({
+        homeworkId: row.homeworkId,
+        title: row.title,
+        courseTitle: row.courseTitle,
+        groupName: row.groupName,
+        status: row.status,
+        score: row.score ?? null,
+        maxScore: row.maxScore,
+        isLate: row.isLate,
+        teacherFeedback: row.teacherFeedback ?? null,
+        submittedAt: row.submittedAt.toISOString(),
+      });
+    }
+
+    return {
+      studentId,
+      period,
+      startDate,
+      endDate,
+      attendance: {
+        present,
+        absent,
+        total: attendanceTotal,
+        percent: attendanceTotal ? Math.round((present / attendanceTotal) * 100) : 0,
+        items: attendanceItems,
+      },
+      grades: {
+        averagePercent: gradedCount ? Math.round(percentSum / gradedCount) : null,
+        quizCount: gradeItems.length,
+        items: gradeItems,
+      },
+      homework: {
+        submitted: homeworkItems.length,
+        graded: hwGraded,
+        late: hwLate,
+        pending: hwPending,
+        items: homeworkItems,
+      },
+    };
+  }
+
   async assertParentChildLink(parentId: string, studentId: string) {
     return this.assertLinked(parentId, studentId);
   }
 
   private async assertLinked(parentId: string, studentId: string) {
     const [link] = await db
-      .select()
+      .select({ studentId: parentStudents.studentId })
       .from(parentStudents)
+      .innerJoin(users, eq(parentStudents.studentId, users.id))
       .where(
         and(
           eq(parentStudents.parentId, parentId),
           eq(parentStudents.studentId, studentId),
           isNull(parentStudents.deletedAt),
+          isNull(users.deletedAt),
         ),
       )
       .limit(1);

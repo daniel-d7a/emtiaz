@@ -16,6 +16,12 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
+import {
+  COUNTRY_CODES,
+  type Country,
+} from '../../shared/countries';
+export { COUNTRY_CODES, type Country };
+
 // ==========================================
 // 1. ENUMS
 // ==========================================
@@ -33,8 +39,6 @@ export const attachmentTypeEnum = pgEnum('attachment_type', [
   'OTHER',
 ]);
 export const questionTypeEnum = pgEnum('question_type', ['MCQ', 'TRUE_FALSE', 'WRITTEN']);
-export const countryEnum = pgEnum('country', ['OM', 'EG']);
-export type Country = (typeof countryEnum.enumValues)[number];
 
 export type TeacherTheme = {
   layout: 'banner' | 'split';
@@ -50,7 +54,7 @@ export type TeacherTheme = {
 // ==========================================
 export const grades = pgTable('grades', {
   id: uuid('id').defaultRandom().primaryKey(),
-  country: countryEnum('country').notNull().default('OM'),
+  country: text('country').$type<Country>().notNull().default('OM'),
   name: text('name').notNull(), // e.g., "Grade 10"
   nameAr: text('name_ar').notNull().default(''),
   nameEn: text('name_en').notNull().default(''),
@@ -93,13 +97,23 @@ export const users = pgTable('user', {
   adminRoleId: uuid('admin_role_id').references(() => adminRoles.id, { onDelete: 'set null' }),
   landingSlug: text('landing_slug'),
   landingBio: text('landing_bio'),
-  country: countryEnum('country').notNull().default('OM'),
+  landingVideoUrl: text('landing_video_url'),
+  country: text('country').$type<Country>().notNull().default('OM'),
   courseFocus: courseTypeEnum('course_focus').default('ACADEMIC'),
   onboardingCompletedAt: timestamp('onboarding_completed_at', { withTimezone: true }),
   referralCode: text('referral_code'),
   landingBanner: text('landing_banner'),
   landingTheme: jsonb('landing_theme').$type<TeacherTheme>(),
   landingPublished: boolean('landing_published').notNull().default(false),
+  lastSeenChangelogId: text('last_seen_changelog_id'),
+  telegramChatId: text('telegram_chat_id'),
+  telegramUsername: text('telegram_username'),
+  telegramLinkedAt: timestamp('telegram_linked_at', { withTimezone: true }),
+  signupSource: text('signup_source'),
+  signupMedium: text('signup_medium'),
+  signupCampaign: text('signup_campaign'),
+  signupLandingPage: text('signup_landing_page'),
+  signupReferrer: text('signup_referrer'),
   isTopTeacher: boolean('is_top_teacher').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
   mustChangePassword: boolean('must_change_password').notNull().default(false),
@@ -150,9 +164,12 @@ export const sessions = pgTable('session', {
   userId: text('user_id')
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
+  impersonatedBy: text('impersonated_by').references(() => users.id, { onDelete: 'set null' }),
+  impersonatorSessionId: text('impersonator_session_id'),
 }, (t) => [
   index('session_user_idx').on(t.userId),
   index('session_expires_idx').on(t.expiresAt),
+  index('session_impersonated_by_idx').on(t.impersonatedBy),
 ]);
 
 export const accounts = pgTable('account', {
@@ -531,6 +548,7 @@ export const questionBankItems = pgTable(
     tags: jsonb('tags').$type<string[]>().notNull().default([]),
     questionType: questionTypeEnum('question_type').notNull().default('MCQ'),
     prompt: text('prompt').notNull().default(''),
+    imageKey: text('image_key'),
     options: jsonb('options').$type<string[]>(),
     correctAnswer: text('correct_answer').notNull(),
     explanation: text('explanation'),
@@ -558,6 +576,9 @@ export const quizQuestions = pgTable('quiz_questions', {
   quizId: uuid('quiz_id')
     .notNull()
     .references(() => quizzes.id, { onDelete: 'cascade' }),
+  bankItemId: uuid('bank_item_id').references(() => questionBankItems.id, {
+    onDelete: 'set null',
+  }),
   questionType: questionTypeEnum('question_type').notNull().default('MCQ'),
   prompt: text('prompt').notNull().default(''),
   imageKey: text('image_key'),
@@ -568,6 +589,7 @@ export const quizQuestions = pgTable('quiz_questions', {
   displayOrder: integer('display_order').notNull().default(0),
 }, (table) => ({
   quizIdx: index('question_quiz_idx').on(table.quizId),
+  bankItemIdx: index('question_bank_item_idx').on(table.bankItemId),
   quizPointsPositive: check(
     'quiz_points_positive_chk',
     sql`${table.points} > 0`,
@@ -742,6 +764,7 @@ export const parentReports = pgTable(
 export const notificationSettings = pgTable('notification_settings', {
   id: text('id').primaryKey().default('global'),
   whatsappEnabled: boolean('whatsapp_enabled').notNull().default(true),
+  telegramEnabled: boolean('telegram_enabled').notNull().default(true),
   emailEnabled: boolean('email_enabled').notNull().default(true),
   inAppEnabled: boolean('in_app_enabled').notNull().default(true),
   adminEnabled: boolean('admin_enabled').notNull().default(true),
@@ -773,6 +796,8 @@ export const plans = pgTable(
     yearlyMonthlyPriceOmr: integer('yearly_monthly_price_omr').notNull().default(0),
     monthlyPriceEgp: integer('monthly_price_egp').notNull().default(0),
     yearlyMonthlyPriceEgp: integer('yearly_monthly_price_egp').notNull().default(0),
+    monthlyPriceUsd: integer('monthly_price_usd').notNull().default(0),
+    yearlyMonthlyPriceUsd: integer('yearly_monthly_price_usd').notNull().default(0),
     maxStudents: integer('max_students'),
     maxStorageBytes: bigint('max_storage_bytes', { mode: 'number' }),
     maxGroups: integer('max_groups'),
@@ -1109,3 +1134,111 @@ export const certificates = pgTable(
 
 export type Certificate = typeof certificates.$inferSelect;
 export type NewCertificate = typeof certificates.$inferInsert;
+
+// ==========================================
+// 12. TEACHER REVIEWS (PUBLIC PAGE SOCIAL PROOF)
+// ==========================================
+export const teacherReviews = pgTable(
+  'teacher_reviews',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    teacherId: text('teacher_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    studentId: text('student_id').references(() => users.id, { onDelete: 'set null' }),
+    authorName: text('author_name').notNull(),
+    authorRole: text('author_role')
+      .$type<'STUDENT' | 'PARENT' | 'TEACHER_ADDED'>()
+      .notNull()
+      .default('STUDENT'),
+    rating: integer('rating').notNull(),
+    comment: text('comment').notNull(),
+    status: text('status')
+      .$type<'PENDING' | 'APPROVED' | 'HIDDEN'>()
+      .notNull()
+      .default('PENDING'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('teacher_reviews_teacher_status_idx').on(t.teacherId, t.status),
+    index('teacher_reviews_student_idx').on(t.studentId),
+    check('teacher_reviews_rating_chk', sql`${t.rating} >= 1 AND ${t.rating} <= 5`),
+  ],
+);
+
+export type TeacherReview = typeof teacherReviews.$inferSelect;
+export type NewTeacherReview = typeof teacherReviews.$inferInsert;
+
+// ==========================================
+// 13. NOTIFICATION DISPATCHER RULES & TELEGRAM
+// ==========================================
+export const teacherNotificationRules = pgTable(
+  'teacher_notification_rules',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    teacherId: text('teacher_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    eventType: text('event_type').notNull(),
+    channel: text('channel').notNull(), // IN_APP | TELEGRAM_DM | TELEGRAM_CHANNEL | WHATSAPP
+    enabled: boolean('enabled').notNull().default(true),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('teacher_notif_rule_unique_idx').on(t.teacherId, t.eventType, t.channel),
+    index('teacher_notif_rule_teacher_idx').on(t.teacherId),
+  ],
+);
+
+export type TeacherNotificationRule = typeof teacherNotificationRules.$inferSelect;
+
+export const telegramTargets = pgTable(
+  'telegram_targets',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    teacherId: text('teacher_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    groupId: uuid('group_id').references(() => groups.id, { onDelete: 'cascade' }),
+    chatId: text('chat_id').notNull(),
+    chatType: text('chat_type')
+      .$type<'group' | 'supergroup' | 'channel'>()
+      .notNull()
+      .default('group'),
+    title: text('title').notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    linkedAt: timestamp('linked_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('telegram_targets_teacher_chat_idx').on(t.teacherId, t.chatId),
+    index('telegram_targets_group_idx').on(t.groupId),
+  ],
+);
+
+export type TelegramTarget = typeof telegramTargets.$inferSelect;
+
+export const telegramLinkTokens = pgTable(
+  'telegram_link_tokens',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    purpose: text('purpose')
+      .$type<'USER_DM' | 'TEACHER_CHANNEL'>()
+      .notNull()
+      .default('USER_DM'),
+    groupId: uuid('group_id').references(() => groups.id, { onDelete: 'cascade' }),
+    code: text('code').notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('telegram_link_tokens_user_idx').on(t.userId),
+    index('telegram_link_tokens_expires_idx').on(t.expiresAt),
+  ],
+);
+
+export type TelegramLinkToken = typeof telegramLinkTokens.$inferSelect;

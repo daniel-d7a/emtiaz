@@ -25,6 +25,12 @@ import { AdminService } from '../admin/admin.service';
 import { UsageService } from '../analytics/usage.service';
 import { serializeCourse, serializeGroup } from '../../lib/serializers';
 import type { StudentGroup, StudentHome } from '../../../shared/api';
+import {
+  findCourseLessonIds,
+  findEnrolledGroupsWithTeachers,
+  findGroupLessonAccessRows,
+  findStudentLessonCompletions,
+} from './student-dashboard.queries';
 
 /** Handles student home dashboard, enrolled groups, batch grade totals, and join-by-code. */
 @Injectable()
@@ -72,34 +78,7 @@ export class StudentDashboardService {
     >();
     if (!studentIds.length) return byStudent;
 
-    const enrolled = await db
-      .select({
-        studentId: groupStudents.studentId,
-        group: groups,
-        course: courses,
-        joinedAt: groupStudents.joinedAt,
-        teacher: {
-          name: users.name,
-          subject: categories.name,
-          theme: users.landingTheme,
-          banner: users.landingBanner,
-          isTopTeacher: users.isTopTeacher,
-        },
-      })
-      .from(groupStudents)
-      .innerJoin(groups, eq(groupStudents.groupId, groups.id))
-      .innerJoin(courses, eq(groups.courseId, courses.id))
-      .innerJoin(users, eq(courses.teacherId, users.id))
-      .leftJoin(categories, eq(users.subjectCategoryId, categories.id))
-      .where(
-        and(
-          inArray(groupStudents.studentId, studentIds),
-          isNull(groups.deletedAt),
-          isNull(courses.deletedAt),
-          isNull(users.deletedAt),
-          eq(users.isActive, true),
-        ),
-      );
+    const enrolled = await findEnrolledGroupsWithTeachers(studentIds);
 
     if (!enrolled.length) return byStudent;
 
@@ -113,30 +92,13 @@ export class StudentDashboardService {
       Promise.all(
         bannerKeys.map(async (key) => [key, await this.signedBanner(key)] as const),
       ),
-      db
-        .select({ lessonId: lessons.id, courseId: modules.courseId })
-        .from(lessons)
-        .innerJoin(modules, eq(lessons.moduleId, modules.id))
-        .where(inArray(modules.courseId, coursesIds)),
-      db.select().from(groupLessonAccess).where(inArray(groupLessonAccess.groupId, groupIds)),
+      findCourseLessonIds(coursesIds),
+      findGroupLessonAccessRows(groupIds),
     ]);
 
     const bannerUrls = new Map(bannerEntries);
     const lessonIds = [...new Set(lessonRows.map((r) => r.lessonId))];
-    const completions = lessonIds.length
-      ? await db
-          .select({
-            studentId: lessonCompletions.studentId,
-            lessonId: lessonCompletions.lessonId,
-          })
-          .from(lessonCompletions)
-          .where(
-            and(
-              inArray(lessonCompletions.studentId, studentIds),
-              inArray(lessonCompletions.lessonId, lessonIds),
-            ),
-          )
-      : [];
+    const completions = await findStudentLessonCompletions(studentIds, lessonIds);
 
     const completedByStudent = new Map<string, Set<string>>();
     for (const c of completions) {

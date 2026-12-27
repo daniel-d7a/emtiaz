@@ -1,5 +1,7 @@
 import { localizeName, useLang } from '../../lib/i18n';
 import { Button, Card, ErrorBox, Input, Select } from '../../components/ui';
+import { CountrySelect } from '../../components/CountrySelect';
+import { getCountryMeta } from '../../lib/phone';
 import type { SessionUser } from '../../lib/api';
 import type { CategoryItem, Country, CourseType, GradeItem } from '../../../../shared/api';
 
@@ -111,15 +113,16 @@ export function AccountDataCard({
       <p className="mb-4 text-sm text-ink-soft" dir="ltr">{user.email || user.phoneNumber}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Input label={t('name')} value={name} onChange={(e) => onNameChange(e.target.value)} />
-        <Select label={t('country')} value={country} onChange={(e) => onCountryChange(e.target.value as Country)}>
-          <option value="OM">{t('oman')} (+968)</option>
-          <option value="EG">{t('egypt')} (+20)</option>
-        </Select>
+        <CountrySelect
+          label={t('country')}
+          value={country}
+          onChange={(e) => onCountryChange(e.target.value as Country)}
+        />
         <Input
           label={t('phone')}
           value={phone}
           onChange={(e) => onPhoneChange(e.target.value)}
-          placeholder={country === 'EG' ? '010XXXXXXXX' : '94XXXXXX'}
+          placeholder={getCountryMeta(country).phonePlaceholder}
           dir="ltr"
         />
         {user.role === 'STUDENT' && (

@@ -3,13 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRightLeft, Copy, Download, MessageCircle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../../lib/api';
-import { useLang } from '../../../lib/i18n';
-import { Button, Card, ConfirmDialog, Dialog, ErrorBox, IconButton, Loading, Select } from '../../../components/ui';
+import { formatDateTime, useLang } from '../../../lib/i18n';
+import { Button, Card, ConfirmDialog, Dialog, ErrorBox, IconButton, Loading, Progress, Select } from '../../../components/ui';
 import { copyToClipboard, downloadCsv } from './shared';
 import type { TeacherRoster as Roster } from '../../../../../shared/api';
 
 export function RosterTab({ groupId }: { groupId: string }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const qc = useQueryClient();
   const { data, isLoading, error } = useQuery({
     queryKey: ['roster', groupId],
@@ -132,41 +132,89 @@ export function RosterTab({ groupId }: { groupId: string }) {
           {announce.error && <ErrorBox error={announce.error} />}
         </div>
       </Card>
-      <Card>
-        <h3 className="font-bold">{t('students')}</h3>
-        <ul className="mt-3 flex flex-col divide-y divide-line">
-          {data.students.map((s) => (
-            <li key={s.studentId} className="flex items-center justify-between py-2">
-              <span className="font-semibold">
-                {s.name}
-                {s.phoneNumber && <span dir="ltr" className="ms-2 text-sm text-ink-soft">{s.phoneNumber}</span>}
-                <span className="ms-2 text-xs text-ink-soft tabular-nums">{s.progress}% ({s.completedLessons}/{s.totalLessons})</span>
-              </span>
-              <span className="flex items-center gap-2 text-xs">
-                {siblingGroups.length > 0 && (
-                  <IconButton
-                    label={`${t('moveStudent')} ${s.name}`}
-                    onClick={() => {
-                      setMoveTarget({ id: s.studentId, name: s.name });
-                      setMoveTo('');
-                    }}
-                  >
-                    <ArrowRightLeft size={14} />
-                  </IconButton>
-                )}
-                <IconButton
-                  label={`${t('revokeAccess')} ${s.name}`}
-                  onClick={() => setRemoveTarget({ id: s.studentId, name: s.name })}
-                  tone="danger"
-                >
-                  <Trash2 size={14} />
-                </IconButton>
-              </span>
-            </li>
-          ))}
-          {data.students.length === 0 && <li className="py-2 text-ink-soft">—</li>}
-        </ul>
-        {(remove.error || move.error) && <ErrorBox error={remove.error ?? move.error} />}
+      <Card className="!p-0">
+        <div className="flex items-center justify-between gap-2 p-4">
+          <h3 className="font-bold">{t('students')}</h3>
+          <span className="text-xs font-semibold tabular-nums text-ink-soft">
+            {data.students.length}
+          </span>
+        </div>
+        <div className="overflow-x-auto border-t border-line">
+          <table className="w-full min-w-[44rem] border-separate border-spacing-0 text-sm">
+            <thead className="bg-surface">
+              <tr className="text-xs font-bold text-ink-soft">
+                <th className="sticky top-0 z-10 border-b border-line bg-surface px-4 py-2.5 text-start">{t('name')}</th>
+                <th className="sticky top-0 z-10 border-b border-line bg-surface px-4 py-2.5 text-start">{t('phone')}</th>
+                <th className="sticky top-0 z-10 border-b border-line bg-surface px-4 py-2.5 text-start">{t('progress')}</th>
+                <th className="sticky top-0 z-10 border-b border-line bg-surface px-4 py-2.5 text-start">{t('joined')}</th>
+                <th className="sticky top-0 z-10 border-b border-line bg-surface px-4 py-2.5 text-end">{t('actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.students.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-6 text-center text-sm text-ink-soft">
+                    {t('noStudentsRoster')}
+                  </td>
+                </tr>
+              ) : (
+                data.students.map((s) => (
+                  <tr key={s.studentId} className="hover:bg-primary-light/15">
+                    <td className="border-b border-line px-4 py-3 font-semibold text-ink">
+                      {s.name}
+                    </td>
+                    <td className="border-b border-line px-4 py-3 text-ink-soft tabular-nums">
+                      {s.phoneNumber ? <span dir="ltr">{s.phoneNumber}</span> : '—'}
+                    </td>
+                    <td className="border-b border-line px-4 py-3">
+                      <div className="flex min-w-36 items-center gap-2">
+                        <div className="w-24 shrink-0">
+                          <Progress value={s.progress} />
+                        </div>
+                        <span className="whitespace-nowrap text-xs font-bold tabular-nums text-ink">
+                          {s.progress}%
+                        </span>
+                        <span className="whitespace-nowrap text-xs tabular-nums text-ink-soft">
+                          ({s.completedLessons}/{s.totalLessons})
+                        </span>
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap border-b border-line px-4 py-3 text-xs text-ink-soft">
+                      {formatDateTime(s.joinedAt, lang)}
+                    </td>
+                    <td className="border-b border-line px-4 py-3 text-end">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        {siblingGroups.length > 0 && (
+                          <IconButton
+                            label={`${t('moveStudent')} ${s.name}`}
+                            onClick={() => {
+                              setMoveTarget({ id: s.studentId, name: s.name });
+                              setMoveTo('');
+                            }}
+                          >
+                            <ArrowRightLeft size={15} />
+                          </IconButton>
+                        )}
+                        <IconButton
+                          label={`${t('revokeAccess')} ${s.name}`}
+                          onClick={() => setRemoveTarget({ id: s.studentId, name: s.name })}
+                          tone="danger"
+                        >
+                          <Trash2 size={15} />
+                        </IconButton>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        {(remove.error || move.error) && (
+          <div className="p-4">
+            <ErrorBox error={remove.error ?? move.error} />
+          </div>
+        )}
       </Card>
       <Dialog
         open={Boolean(moveTarget)}

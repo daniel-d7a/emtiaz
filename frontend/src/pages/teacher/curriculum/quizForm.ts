@@ -12,6 +12,7 @@ export type QuestionForm = {
   modelAnswer: string;
   explanation?: string | null;
   points?: number;
+  bankItemId?: string | null;
 };
 
 export const blankQuestion = (): QuestionForm => ({
@@ -25,6 +26,7 @@ export const blankQuestion = (): QuestionForm => ({
   modelAnswer: '',
   explanation: null,
   points: 1,
+  bankItemId: null,
 });
 
 export const isBlankQuestion = (q: QuestionForm): boolean =>
@@ -38,8 +40,8 @@ export const isBlankQuestion = (q: QuestionForm): boolean =>
 export const bankItemToQuestionForm = (item: QuestionBankItemDto): QuestionForm => ({
   questionType: item.questionType,
   prompt: item.prompt,
-  imageKey: null,
-  imageUrl: null,
+  imageKey: item.imageKey ?? null,
+  imageUrl: item.imageUrl ?? null,
   options: item.options?.length ? item.options : ['', ''],
   correctIndex:
     item.questionType === 'MCQ' && item.options
@@ -54,6 +56,7 @@ export const bankItemToQuestionForm = (item: QuestionBankItemDto): QuestionForm 
   modelAnswer: item.questionType === 'WRITTEN' ? item.correctAnswer : '',
   explanation: item.explanation,
   points: item.points,
+  bankItemId: item.id,
 });
 
 export const formQuestion = (q: QuizQuestionData): QuestionForm => ({
@@ -73,5 +76,7 @@ export const formQuestion = (q: QuizQuestionData): QuestionForm => ({
         : 'true'
       : '',
   modelAnswer: q.questionType === 'WRITTEN' ? q.correctAnswer : '',
+  explanation: q.explanation ?? null,
   points: q.points,
+  bankItemId: q.bankItemId ?? null,
 });

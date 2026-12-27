@@ -1,6 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
-import { api, authApi, liveSessionsApi, teacherApi } from '../lib/api';
+import {
+  api,
+  authApi,
+  certificatesApi,
+  changelogApi,
+  liveSessionsApi,
+  notificationsDispatcherApi,
+  parentApi,
+  questionBankApi,
+  reviewsApi,
+  teacherApi,
+} from '../lib/api';
 import type {
   ParentChild,
   PublicTeacherPage,
@@ -197,5 +208,210 @@ describe('Interactive Demo Sandbox', () => {
 
     const demoPage = await api<PublicTeacherPage>('/api/public/teachers/demo-teacher');
     expect(demoPage.teacher.bio).toBe('نبذة محدثة في الوضع التجريبي');
+  });
+
+  it('handles reviews, notification rules, telegram status, and changelog in demo mode', async () => {
+    enterDemo('TEACHER');
+
+    const status = await notificationsDispatcherApi.getTelegramStatus();
+    expect(status.linked).toBe(false);
+
+    const rules = await notificationsDispatcherApi.getTeacherRules();
+    expect(rules.rules.length).toBeGreaterThan(0);
+
+    const updated = await notificationsDispatcherApi.updateTeacherRules({
+      rules: [{ eventType: 'NEW_LECTURE', channel: 'TELEGRAM_DM', enabled: false }],
+    });
+    expect(
+      updated.rules.find((r) => r.eventType === 'NEW_LECTURE' && r.channel === 'TELEGRAM_DM')
+        ?.enabled,
+    ).toBe(false);
+
+    const curated = await reviewsApi.createTeacherReview({
+      authorName: 'طالب مجتهد',
+      rating: 5,
+      comment: 'شرح رائع ومبسط',
+    });
+    expect(curated.status).toBe('APPROVED');
+
+    // Paginated teacher reviews (8 seeded + 1 curated = 9 total)
+    const page1 = await reviewsApi.listTeacherReviews({ page: 1, limit: 4 });
+    expect(page1.items).toHaveLength(4);
+    expect(page1.pagination.total).toBe(9);
+    expect(page1.pagination.totalPages).toBe(3);
+
+    const page3 = await reviewsApi.listTeacherReviews({ page: 3, limit: 4 });
+    expect(page3.items).toHaveLength(1);
+
+    // Moderation changes approved count on public page
+    const demoPageBefore = await api<PublicTeacherPage>('/api/public/teachers/demo-teacher');
+    expect(demoPageBefore.reviews).toHaveLength(6); // 5 seeded APPROVED + 1 curated
+    expect(demoPageBefore.teacher.ratingCount).toBe(6);
+
+    await reviewsApi.moderateReview(curated.id, { status: 'HIDDEN' });
+    const demoPageAfter = await api<PublicTeacherPage>('/api/public/teachers/demo-teacher');
+    expect(demoPageAfter.reviews).toHaveLength(5);
+    expect(demoPageAfter.teacher.ratingCount).toBe(5);
+    expect(demoPageAfter.teacher.ratingAverage).toBe(4.8);
+
+    await reviewsApi.deleteReview(curated.id);
+
+    const seen = await changelogApi.markSeen('2026-12-23-test');
+    expect(seen.ok).toBe(true);
+
+    switchDemoRole('STUDENT');
+    // Student curriculum includes teacher.id for rating the teacher
+    const curr = await api<StudentCurriculum>('/api/student/groups/demo-group-1/curriculum');
+    expect(curr.teacher.id).toBe('demo-teacher-1');
+
+    // Telegram endpoints stay safely disabled in Student & Parent demo
+    const studentTg = await notificationsDispatcherApi.getTelegramStatus();
+    expect(studentTg.botConfigured).toBe(false);
+    expect(studentTg.linked).toBe(false);
+
+    const reviewable = await reviewsApi.listReviewableTeachers();
+    expect(reviewable).toHaveLength(1);
+    const studentReview = await reviewsApi.submitStudentReview('demo-teacher-1', {
+      rating: 5,
+      comment: 'ممتاز جداً في الشرح والمتابعة',
+    });
+    expect(studentReview.authorRole).toBe('STUDENT');
+    expect(studentReview.status).toBe('PENDING');
+
+    switchDemoRole('PARENT');
+    const parentTg = await notificationsDispatcherApi.getTelegramStatus();
+    expect(parentTg.botConfigured).toBe(false);
+    expect(parentTg.linked).toBe(false);
+
+    const parentReview = await reviewsApi.submitParentReview('demo-teacher-1', {
+      rating: 5,
+      comment: 'متابعة ممتازة مع ولي الأمر',
+    });
+    expect(parentReview.authorRole).toBe('PARENT');
+  });
+
+  it('supports student certificates, public verification, and teacher issue/revoke in demo mode', async () => {
+    enterDemo('STUDENT');
+    const myCerts = await certificatesApi.listMyCertificates();
+    expect(myCerts).toHaveLength(2);
+    expect(myCerts.some((c) => c.scoreSummary === '96%')).toBe(true);
+    expect(myCerts.some((c) => c.scoreSummary === null)).toBe(true);
+
+    const verified = await certificatesApi.verifyPublic('EMT-DEMO-2026-01');
+    expect(verified.status).toBe('valid');
+    expect(verified.scoreSummary).toBe('96%');
+
+    switchDemoRole('TEACHER');
+    const groupCerts = await certificatesApi.listGroupCertificates('demo-group-1');
+    expect(groupCerts).toHaveLength(2);
+
+    const issued = await certificatesApi.issueCertificates('demo-group-1', {
+      studentId: 'demo-student-2',
+      scoreSummary: '98%',
+    });
+    expect(issued).toHaveLength(1);
+    expect(issued[0].status).toBe('valid');
+
+    const revoked = await certificatesApi.revokeCertificate(issued[0].id, {
+      revokedReason: 'إصدار تجريبي',
+    });
+    expect(revoked.status).toBe('revoked');
+    expect(revoked.revokedReason).toBe('إصدار تجريبي');
+
+    const verifiedRevoked = await certificatesApi.verifyPublic(issued[0].verificationCode);
+    expect(verifiedRevoked.status).toBe('revoked');
+  });
+
+  it('supports teacher question bank CRUD, filtering, image presign, and quiz import in demo mode', async () => {
+    enterDemo('TEACHER');
+
+    const all = await questionBankApi.list();
+    expect(all.length).toBeGreaterThanOrEqual(8);
+
+    const hardOnly = await questionBankApi.list({ difficulty: 'hard' });
+    expect(hardOnly.length).toBeGreaterThan(0);
+    expect(hardOnly.every((q) => q.difficulty === 'hard')).toBe(true);
+
+    const bySubject = await questionBankApi.list({ subject: 'الرياضيات' });
+    expect(bySubject).toHaveLength(1);
+
+    const byGrade = await questionBankApi.list({ gradeId: 'grade-12' });
+    expect(byGrade.length).toBe(2);
+
+    const byTag = await questionBankApi.list({ tag: 'التسارع' });
+    expect(byTag).toHaveLength(1);
+
+    const bySearch = await questionBankApi.list({ search: 'Momentum' });
+    expect(bySearch).toHaveLength(1);
+
+    const created = await questionBankApi.create({
+      subject: 'الفيزياء',
+      gradeId: 'grade-11',
+      difficulty: 'medium',
+      tags: ['تجريبي'],
+      questionType: 'TRUE_FALSE',
+      prompt: 'سؤال تجريبي جديد في بنك الأسئلة',
+      correctAnswer: 'true',
+      points: 2,
+    });
+    expect(created.id).toBeTruthy();
+
+    const updated = await questionBankApi.update(created.id, {
+      prompt: 'سؤال محدث في بنك الأسئلة',
+      points: 4,
+    });
+    expect(updated.prompt).toBe('سؤال محدث في بنك الأسئلة');
+    expect(updated.points).toBe(4);
+
+    const imported = await questionBankApi.importIntoQuiz('demo-quiz-1', {
+      itemIds: [created.id],
+    });
+    expect(imported.importedCount).toBe(1);
+    expect(imported.quiz.questions.some((q) => q.prompt === 'سؤال محدث في بنك الأسئلة')).toBe(true);
+
+    const upload = await questionBankApi.presignImage({
+      fileName: 'diagram.png',
+      mimeType: 'image/png',
+      fileSizeBytes: 1234,
+    });
+    expect(upload.objectKey).toContain('diagram.png');
+    expect(upload.uploadUrl).toBeTruthy();
+
+    await questionBankApi.remove(created.id);
+    const afterDelete = await questionBankApi.list({ tag: 'تجريبي' });
+    expect(afterDelete).toHaveLength(0);
+  });
+
+  it('supports parent demo period reports, child metadata, and teacher entry-code usages pagination', async () => {
+    enterDemo('PARENT');
+
+    const children = await api<ParentChild[]>('/api/parent/students');
+    expect(children[0]).toHaveProperty('image');
+    expect(children[0]).toHaveProperty('avatarUrl');
+
+    const weekly = await parentApi.getChildReport('demo-student-1', { period: 'week' });
+    expect(weekly.period).toBe('week');
+    expect(weekly.attendance.total).toBeGreaterThanOrEqual(1);
+    expect(weekly.grades.quizCount).toBeGreaterThanOrEqual(1);
+    expect(weekly.homework.submitted).toBeGreaterThanOrEqual(1);
+
+    const monthly = await parentApi.getChildReport('demo-student-1', { period: 'month' });
+    expect(monthly.period).toBe('month');
+    expect(monthly.startDate.endsWith('-01')).toBe(true);
+
+    switchDemoRole('TEACHER');
+    const usagesPage1 = await teacherApi.getEntryCodeUsages('demo-group-1', 'demo-code-1', {
+      page: 1,
+      limit: 2,
+    });
+    expect(usagesPage1.items).toHaveLength(2);
+    expect(usagesPage1.pagination.total).toBe(5);
+    expect(usagesPage1.pagination.totalPages).toBe(3);
+
+    const usagesSearch = await teacherApi.getEntryCodeUsages('demo-group-1', 'demo-code-1', {
+      q: 'سارة',
+    });
+    expect(usagesSearch.items).toHaveLength(1);
+    expect(usagesSearch.items[0].name).toContain('سارة');
   });
 });

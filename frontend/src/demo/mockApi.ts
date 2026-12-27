@@ -1,10 +1,14 @@
 import { toast } from 'sonner';
+import { countryCurrency, isCountryCode } from '../../../shared/countries';
 import type {
+  AdminLandingAnalyticsDto,
   Attachment,
+  CertificateDto,
   Course,
   CourseCatalogue,
   CreateHomeworkDto,
   CreateLiveSessionDto,
+  CreateQuestionBankItemDto,
   GradeHomeworkSubmissionDto,
   Group,
   GroupEntryCode,
@@ -13,24 +17,38 @@ import type {
   HomeworkDto,
   HomeworkRosterSummaryDto,
   HomeworkSubmissionDto,
+  ImportFromQuestionBankDto,
+  ImportFromQuestionBankResponse,
+  IssueCertificatesDto,
   LiveSessionDto,
   LiveSessionJoinDto,
   ManualGrade,
   MeResponse,
+  NotificationChannel,
+  NotificationEventType,
+  PaginatedEntryCodeUsages,
+  PaginatedTeacherReviews,
   ParentChild,
   ParentChildGroup,
   ParentChildHomeworkDto,
+  ParentChildPeriodReport,
+  ParentReportPeriod,
+  PresignedUpload,
+  PublicCertificateDto,
   PublicCoursePage,
   PublicPlansResponse,
   PublicSupport,
   PublicTeacher,
   PublicTeacherPage,
+  PublicTeacherReview,
+  QuestionBankItemDto,
   QuizAttempt,
   QuizAttemptResult,
   QuizPayload,
   QuizResult,
   QuizSubmission,
   QuizWithAttempt,
+  RevokeCertificateDto,
   SetGroupHomeworkAccessDto,
   StudentCurriculum,
   StudentGradebook,
@@ -49,13 +67,22 @@ import type {
   TeacherEntryCodes,
   TeacherGradebook,
   TeacherGroupStats,
+  TeacherNotificationRuleDto,
+  TeacherNotificationRulesResponse,
   TeacherPacing,
   TeacherQuiz,
   TeacherQuizSubmissions,
+  TeacherReviewItem,
+  TeacherReviewStatus,
   TeacherRoster,
   TeacherStats,
+  TelegramChannelLinkResponse,
+  TelegramConnectionStatus,
+  TelegramConnectLinkResponse,
+  TelegramTargetDto,
   UpdateHomeworkDto,
   UpdateLiveSessionDto,
+  UpdateQuestionBankItemDto,
   User,
 } from '../../../shared/api';
 import { ApiError } from '../lib/apiError';
@@ -575,6 +602,8 @@ function buildPublicPlans(): PublicPlansResponse {
         yearlyMonthlyPriceOmr: 0,
         monthlyPriceEgp: 0,
         yearlyMonthlyPriceEgp: 0,
+        monthlyPriceUsd: 0,
+        yearlyMonthlyPriceUsd: 0,
         maxStudents: 10,
         maxStorageBytes: 1073741824,
         maxGroups: 2,
@@ -593,6 +622,8 @@ function buildPublicPlans(): PublicPlansResponse {
         yearlyMonthlyPriceOmr: 5,
         monthlyPriceEgp: 300,
         yearlyMonthlyPriceEgp: 300,
+        monthlyPriceUsd: 12,
+        yearlyMonthlyPriceUsd: 10,
         maxStudents: 500,
         maxStorageBytes: 107374182400,
         maxGroups: null,
@@ -606,20 +637,177 @@ function buildPublicPlans(): PublicPlansResponse {
   };
 }
 
+const DEMO_NOTIFICATION_EVENTS: readonly NotificationEventType[] = [
+  'NEW_LECTURE',
+  'NEW_HOMEWORK',
+  'LIVE_SESSION_SCHEDULED',
+  'ABSENT_ALERT',
+  'HOMEWORK_GRADED',
+  'CERTIFICATE_ISSUED',
+  'PARENT_WEEKLY_REPORT',
+];
+
+const DEMO_NOTIFICATION_CHANNELS: readonly NotificationChannel[] = [
+  'IN_APP',
+  'TELEGRAM_DM',
+  'TELEGRAM_CHANNEL',
+  'WHATSAPP',
+];
+
+const DEMO_BROADCAST_EVENTS = new Set<NotificationEventType>([
+  'NEW_LECTURE',
+  'NEW_HOMEWORK',
+  'LIVE_SESSION_SCHEDULED',
+]);
+
+function buildDemoNotificationRules(state: DemoState): TeacherNotificationRulesResponse {
+  const saved = new Map<string, boolean>(
+    (state.notificationRules ?? []).map((r) => [`${r.eventType}::${r.channel}`, r.enabled]),
+  );
+  const rules: TeacherNotificationRuleDto[] = [];
+  for (const eventType of DEMO_NOTIFICATION_EVENTS) {
+    for (const channel of DEMO_NOTIFICATION_CHANNELS) {
+      const key = `${eventType}::${channel}`;
+      const fallback =
+        channel === 'IN_APP' || channel === 'TELEGRAM_DM'
+          ? true
+          : channel === 'TELEGRAM_CHANNEL'
+            ? DEMO_BROADCAST_EVENTS.has(eventType)
+            : false;
+      rules.push({
+        eventType,
+        channel,
+        enabled: saved.has(key) ? saved.get(key)! : fallback,
+      });
+    }
+  }
+  return {
+    rules,
+    telegramBotConfigured: false,
+    telegramBotUsername: null,
+    whatsappConfigured: false,
+  };
+}
+
+function getDemoApprovedReviews(state: DemoState): {
+  reviews: PublicTeacherReview[];
+  ratingAverage: number | null;
+  ratingCount: number;
+} {
+  const approved = (state.reviews ?? []).filter((r) => r.status === 'APPROVED');
+  const ratingCount = approved.length;
+  const ratingAverage =
+    ratingCount > 0
+      ? Math.round((approved.reduce((sum, r) => sum + r.rating, 0) / ratingCount) * 10) / 10
+      : null;
+  return {
+    reviews: approved.map(({ id, authorName, authorRole, rating, comment, verified, createdAt }) => ({
+      id,
+      authorName,
+      authorRole,
+      rating,
+      comment,
+      verified,
+      createdAt,
+    })),
+    ratingAverage,
+    ratingCount,
+  };
+}
+
 function buildPublicTeacherDto(state: DemoState): PublicTeacher {
   const cat = state.teacher.subjectCategoryId
     ? DEMO_CATEGORIES.find((c) => c.id === state.teacher.subjectCategoryId)
     : null;
+  const { ratingAverage, ratingCount } = getDemoApprovedReviews(state);
   return {
+    id: state.teacher.id,
     name: state.teacher.name,
     email: state.teacher.email,
     phoneNumber: state.teacher.phoneNumber,
     bio: state.teacher.landingBio,
+    introVideoUrl: state.teacher.landingVideoUrl ?? null,
     subject: cat?.name ?? 'Physics',
     avatarUrl: null,
     theme: state.teacher.landingTheme,
     bannerUrl: null,
     isTopTeacher: state.teacher.isTopTeacher,
+    ratingAverage,
+    ratingCount,
+  };
+}
+
+function toTeacherQuiz(q: DemoQuiz): TeacherQuiz {
+  return {
+    id: q.id,
+    lessonId: q.lessonId,
+    moduleId: q.moduleId,
+    courseId: q.courseId,
+    title: q.title,
+    displayOrder: q.displayOrder,
+    questions: q.questions.map((qn) => ({
+      id: qn.id,
+      questionType: qn.questionType,
+      prompt: qn.prompt,
+      imageUrl: qn.imageUrl,
+      imageKey: qn.imageKey,
+      options: qn.options,
+      points: qn.points,
+      correctAnswer: qn.correctAnswer,
+      explanation: qn.explanation ?? null,
+    })),
+  };
+}
+
+function toPublicCertificateDto(cert: CertificateDto): PublicCertificateDto {
+  return {
+    verificationCode: cert.verificationCode,
+    status: cert.status,
+    studentName: cert.studentName,
+    teacherName: cert.teacherName,
+    courseTitle: cert.courseTitle,
+    groupName: cert.groupName,
+    scoreSummary: cert.scoreSummary,
+    issuedAt: cert.issuedAt,
+    revokedAt: cert.revokedAt,
+    revokedReason: cert.revokedReason,
+  };
+}
+
+function resolveDemoReportWindow(period: ParentReportPeriod, date?: string) {
+  let year: number;
+  let month: number;
+  let day: number;
+
+  if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const [y, m, d] = date.split('-').map(Number);
+    year = y;
+    month = m - 1;
+    day = d;
+  } else {
+    const now = new Date();
+    year = now.getUTCFullYear();
+    month = now.getUTCMonth();
+    day = now.getUTCDate();
+  }
+
+  let start: Date;
+  let end: Date;
+  if (period === 'week') {
+    const anchor = new Date(Date.UTC(year, month, day));
+    const dow = anchor.getUTCDay();
+    start = new Date(Date.UTC(year, month, day - dow, 0, 0, 0, 0));
+    end = new Date(Date.UTC(year, month, day - dow + 6, 23, 59, 59, 999));
+  } else {
+    start = new Date(Date.UTC(year, month, 1, 0, 0, 0, 0));
+    end = new Date(Date.UTC(year, month + 1, 0, 23, 59, 59, 999));
+  }
+
+  return {
+    start,
+    end,
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
   };
 }
 
@@ -627,11 +815,21 @@ export function demoPublicRead(path: string): unknown | null {
   const state = loadDemoState() ?? createDemoSeed('TEACHER');
   const { pathname } = parseRequest(path);
 
+  const certMatch = pathname.match(/^\/api\/public\/certificates\/([^/]+)$/);
+  if (certMatch) {
+    const code = decodeURIComponent(certMatch[1]).trim().toUpperCase();
+    const cert = (state.certificates ?? []).find(
+      (c) => c.verificationCode.toUpperCase() === code,
+    );
+    return cert ? toPublicCertificateDto(cert) : null;
+  }
+
   const teacherMatch = pathname.match(/^\/api\/public\/teachers\/([^/]+)$/);
   if (teacherMatch) {
     const slug = decodeURIComponent(teacherMatch[1]);
     if (slug !== DEMO_TEACHER_SLUG && slug !== state.teacher.landingSlug) return null;
     if (!state.teacher.landingPublished) notFound('Landing page is unpublished');
+    const { reviews } = getDemoApprovedReviews(state);
     const page: PublicTeacherPage = {
       teacher: buildPublicTeacherDto(state),
       courses: state.courses
@@ -643,6 +841,7 @@ export function demoPublicRead(path: string): unknown | null {
           courseType: c.courseType,
           imageUrl: null,
         })),
+      reviews,
       support: buildPublicSupport(),
     };
     return page;
@@ -759,7 +958,7 @@ function buildTeacherEntitlements(state: DemoState): TeacherEntitlementsResponse
       activeGroupCount: state.groups.length,
     },
     country: state.teacher.country,
-    currency: state.teacher.country === 'EG' ? 'EGP' : 'OMR',
+    currency: countryCurrency(state.teacher.country),
     isLockedOut: false,
     supportWhatsapp: '+201551937083',
     upgradeOptions: [],
@@ -811,6 +1010,16 @@ export async function demoApi<T = any>(
     throwDemoBlocked();
   }
 
+  // Mock presigned upload for Question Bank images in demo mode
+  if (pathname === '/api/storage/question-bank-image' && method === 'POST') {
+    const safeName = String(body?.fileName ?? 'image.png').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const upload: PresignedUpload = {
+      objectKey: `demo/question-bank/${demoId('img')}-${safeName}`,
+      uploadUrl: `https://demo.emtyaz.local/upload/${demoId('up')}`,
+    };
+    return upload as T;
+  }
+
   // Silent cleanup helper if a failed upload calls deleteUploadedObject
   if (method === 'DELETE' && pathname === '/api/storage/uploaded') {
     return { ok: true } as T;
@@ -844,7 +1053,7 @@ export async function demoApi<T = any>(
   if (pathname === '/api/me' && method === 'PATCH') {
     if (state.activeRole === 'TEACHER') {
       if (typeof body?.name === 'string' && body.name.trim()) state.teacher.name = body.name.trim();
-      if (body?.country === 'OM' || body?.country === 'EG') state.teacher.country = body.country;
+      if (isCountryCode(body?.country)) state.teacher.country = body.country;
       if (typeof body?.phoneNumber === 'string') state.teacher.phoneNumber = body.phoneNumber;
       if (body?.courseFocus === 'ACADEMIC' || body?.courseFocus === 'GENERAL') {
         state.teacher.courseFocus = body.courseFocus;
@@ -853,6 +1062,12 @@ export async function demoApi<T = any>(
         state.teacher.landingSlug = body.landingSlug.trim().toLowerCase();
       }
       if (typeof body?.landingBio === 'string') state.teacher.landingBio = body.landingBio;
+      if (body?.landingVideoUrl !== undefined) {
+        state.teacher.landingVideoUrl =
+          typeof body.landingVideoUrl === 'string' && body.landingVideoUrl.trim()
+            ? body.landingVideoUrl.trim()
+            : null;
+      }
       if (typeof body?.landingPublished === 'boolean') {
         state.teacher.landingPublished = body.landingPublished;
       }
@@ -876,6 +1091,18 @@ export async function demoApi<T = any>(
       if (typeof body?.phoneNumber === 'string') state.parent.phoneNumber = body.phoneNumber;
     }
     saveDemoState(state);
+    return { ok: true } as T;
+  }
+
+  if (pathname === '/api/me/changelog-seen' && method === 'PATCH') {
+    const id = String(body?.lastSeenChangelogId ?? '').trim();
+    const activeUser = getActiveUser(state);
+    activeUser.lastSeenChangelogId = id || null;
+    saveDemoState(state);
+    return { ok: true, lastSeenChangelogId: id } as T;
+  }
+
+  if (pathname === '/api/public/analytics/visit' && method === 'POST') {
     return { ok: true } as T;
   }
 
@@ -1011,6 +1238,203 @@ export async function demoApi<T = any>(
     return { ok: true } as T;
   }
 
+  // Telegram & notification dispatcher routes (disabled safely in demo mode)
+  if (pathname === '/api/notifications/telegram/status' && method === 'GET') {
+    const res: TelegramConnectionStatus = {
+      botConfigured: false,
+      botUsername: null,
+      linked: false,
+      username: null,
+      linkedAt: null,
+    };
+    return res as T;
+  }
+  if (pathname === '/api/notifications/telegram/connect-link' && method === 'POST') {
+    const code = `DM-${Math.random().toString(16).slice(2, 12).toUpperCase()}`;
+    const res: TelegramConnectLinkResponse = {
+      botConfigured: false,
+      botUsername: null,
+      deepLink: null,
+      code,
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    };
+    return res as T;
+  }
+  if (pathname === '/api/notifications/telegram/test' && method === 'POST') {
+    return { ok: true, status: 'SENT_MOCK' } as T;
+  }
+  if (pathname === '/api/notifications/telegram/disconnect' && method === 'DELETE') {
+    const activeUser = getActiveUser(state);
+    activeUser.telegramLinked = false;
+    activeUser.telegramUsername = null;
+    saveDemoState(state);
+    return { ok: true } as T;
+  }
+  if (pathname === '/api/teacher/notifications/rules' && method === 'GET') {
+    return buildDemoNotificationRules(state) as T;
+  }
+  if (pathname === '/api/teacher/notifications/rules' && method === 'PUT') {
+    const incoming: TeacherNotificationRuleDto[] = Array.isArray(body?.rules) ? body.rules : [];
+    const current = buildDemoNotificationRules(state).rules;
+    const map = new Map(current.map((r) => [`${r.eventType}::${r.channel}`, r]));
+    for (const r of incoming) {
+      map.set(`${r.eventType}::${r.channel}`, {
+        eventType: r.eventType,
+        channel: r.channel,
+        enabled: Boolean(r.enabled),
+      });
+    }
+    state.notificationRules = [...map.values()];
+    saveDemoState(state);
+    return buildDemoNotificationRules(state) as T;
+  }
+  if (pathname === '/api/teacher/notifications/telegram/targets' && method === 'GET') {
+    return (state.telegramTargets ?? []) as T;
+  }
+  if (pathname === '/api/teacher/notifications/telegram/channel-link' && method === 'POST') {
+    const code = `CH-${Math.random().toString(16).slice(2, 12).toUpperCase()}`;
+    const res: TelegramChannelLinkResponse = {
+      botConfigured: false,
+      botUsername: null,
+      groupDeepLink: null,
+      linkCommand: `/link ${code}`,
+      code,
+      groupId: body?.groupId ?? null,
+      expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+    };
+    return res as T;
+  }
+  const testTgTargetMatch = pathname.match(
+    /^\/api\/teacher\/notifications\/telegram\/targets\/([^/]+)\/test$/,
+  );
+  if (testTgTargetMatch && method === 'POST') {
+    return { ok: true, status: 'SENT_MOCK' } as T;
+  }
+  const delTgTargetMatch = pathname.match(
+    /^\/api\/teacher\/notifications\/telegram\/targets\/([^/]+)$/,
+  );
+  if (delTgTargetMatch && method === 'DELETE') {
+    state.telegramTargets = (state.telegramTargets ?? []).filter(
+      (t) => t.id !== delTgTargetMatch[1],
+    );
+    saveDemoState(state);
+    return { ok: true } as T;
+  }
+
+  // Reviews routes
+  if (pathname === '/api/teacher/reviews' && method === 'GET') {
+    const all = state.reviews ?? [];
+    const page = Math.max(1, Number(search.get('page') ?? 1) || 1);
+    const limit = Math.max(1, Math.min(100, Number(search.get('limit') ?? 10) || 10));
+    const total = all.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const safePage = Math.min(page, totalPages);
+    const start = (safePage - 1) * limit;
+    const res: PaginatedTeacherReviews = {
+      items: all.slice(start, start + limit),
+      pagination: { page: safePage, limit, total, totalPages },
+    };
+    return res as T;
+  }
+  if (pathname === '/api/teacher/reviews' && method === 'POST') {
+    const now = new Date().toISOString();
+    const item: TeacherReviewItem = {
+      id: demoId('review'),
+      teacherId: state.teacher.id,
+      studentId: null,
+      authorName: String(body?.authorName ?? '').trim() || 'طالب',
+      authorRole: 'TEACHER_ADDED',
+      rating: Math.max(1, Math.min(5, Number(body?.rating ?? 5))),
+      comment: String(body?.comment ?? '').trim(),
+      verified: false,
+      status: 'APPROVED',
+      createdAt: now,
+      updatedAt: now,
+    };
+    state.reviews = [item, ...(state.reviews ?? [])];
+    saveDemoState(state);
+    return item as T;
+  }
+  const teacherReviewMatch = pathname.match(/^\/api\/teacher\/reviews\/([^/]+)$/);
+  if (teacherReviewMatch && method === 'PATCH') {
+    const review = (state.reviews ?? []).find((r) => r.id === teacherReviewMatch[1]);
+    if (!review) notFound('Review not found');
+    const nextStatus = body?.status as TeacherReviewStatus;
+    if (nextStatus === 'PENDING' || nextStatus === 'APPROVED' || nextStatus === 'HIDDEN') {
+      review.status = nextStatus;
+      review.updatedAt = new Date().toISOString();
+      saveDemoState(state);
+    }
+    return review as T;
+  }
+  if (teacherReviewMatch && method === 'DELETE') {
+    state.reviews = (state.reviews ?? []).filter((r) => r.id !== teacherReviewMatch[1]);
+    saveDemoState(state);
+    return { ok: true } as T;
+  }
+  if (pathname === '/api/student/reviewable-teachers' && method === 'GET') {
+    const activeUser = getActiveUser(state);
+    const myReview =
+      (state.reviews ?? []).find(
+        (r) => r.teacherId === state.teacher.id && r.studentId === activeUser.id,
+      ) ?? null;
+    return [
+      {
+        teacherId: state.teacher.id,
+        teacherName: state.teacher.name,
+        landingSlug: state.teacher.landingSlug,
+        myReview,
+      },
+    ] as T;
+  }
+  const submitReviewMatch = pathname.match(/^\/api\/(student|parent)\/teachers\/([^/]+)\/reviews$/);
+  if (submitReviewMatch && method === 'POST') {
+    const role = submitReviewMatch[1] === 'parent' ? 'PARENT' : 'STUDENT';
+    const teacherId = submitReviewMatch[2];
+    const activeUser = getActiveUser(state);
+    const now = new Date().toISOString();
+    const list = state.reviews ?? [];
+    const existing = list.find((r) => r.teacherId === teacherId && r.studentId === activeUser.id);
+    if (existing) {
+      existing.rating = Math.max(1, Math.min(5, Number(body?.rating ?? 5)));
+      existing.comment = String(body?.comment ?? '').trim();
+      existing.status = 'PENDING';
+      existing.updatedAt = now;
+      state.reviews = list;
+      saveDemoState(state);
+      return existing as T;
+    }
+    const item: TeacherReviewItem = {
+      id: demoId('review'),
+      teacherId,
+      studentId: activeUser.id,
+      authorName: activeUser.name,
+      authorRole: role,
+      rating: Math.max(1, Math.min(5, Number(body?.rating ?? 5))),
+      comment: String(body?.comment ?? '').trim(),
+      verified: true,
+      status: 'PENDING',
+      createdAt: now,
+      updatedAt: now,
+    };
+    state.reviews = [item, ...list];
+    saveDemoState(state);
+    return item as T;
+  }
+  if (pathname === '/api/admin/analytics/landing' && method === 'GET') {
+    const days = Number(search.get('days') ?? 30) || 30;
+    const res: AdminLandingAnalyticsDto = {
+      days,
+      totalVisits: 0,
+      attributedSignups: 0,
+      attributedTeacherSignups: 0,
+      conversionRate: 0,
+      bySource: [],
+      byPage: [],
+    };
+    return res as T;
+  }
+
   // ==========================================
   // 5. TEACHER APIs
   // ==========================================
@@ -1071,24 +1495,6 @@ export async function demoApi<T = any>(
     const mods = state.modules
       .filter((m) => m.courseId === courseId)
       .sort((a, b) => a.displayOrder - b.displayOrder);
-    const toTeacherQuiz = (q: DemoQuiz): TeacherQuiz => ({
-      id: q.id,
-      lessonId: q.lessonId,
-      moduleId: q.moduleId,
-      courseId: q.courseId,
-      title: q.title,
-      displayOrder: q.displayOrder,
-      questions: q.questions.map((qn) => ({
-        id: qn.id,
-        questionType: qn.questionType,
-        prompt: qn.prompt,
-        imageUrl: qn.imageUrl,
-        imageKey: qn.imageKey,
-        options: qn.options,
-        points: qn.points,
-        correctAnswer: qn.correctAnswer,
-      })),
-    });
     const curriculum: TeacherCurriculum = {
       quizzes: state.quizzes
         .filter((q) => q.courseId === courseId && !q.moduleId && !q.lessonId)
@@ -1846,6 +2252,250 @@ export async function demoApi<T = any>(
     return code as T;
   }
 
+  const entryCodeUsagesMatch = pathname.match(
+    /^\/api\/teacher\/groups\/([^/]+)\/entry-codes\/([^/]+)\/usages$/,
+  );
+  if (entryCodeUsagesMatch && method === 'GET') {
+    const [, groupId, codeId] = entryCodeUsagesMatch;
+    const group = state.groups.find((g) => g.id === groupId);
+    if (!group) notFound('Group not found');
+    const code = state.entryCodes.find((c) => c.id === codeId && c.groupId === groupId);
+    if (!code) notFound('Entry code not found');
+    const q = (search.get('q') ?? '').trim().toLowerCase();
+    const filtered = code.uses.filter((u) => {
+      if (!q) return true;
+      return (
+        u.name.toLowerCase().includes(q) ||
+        (u.phoneNumber ?? '').toLowerCase().includes(q)
+      );
+    });
+    const page = Math.max(1, Number(search.get('page') ?? 1) || 1);
+    const limit = Math.max(1, Math.min(100, Number(search.get('limit') ?? 20) || 20));
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const safePage = Math.min(page, totalPages);
+    const start = (safePage - 1) * limit;
+    const res: PaginatedEntryCodeUsages = {
+      group: { id: group.id, name: group.name },
+      code: {
+        id: code.id,
+        code: code.code,
+        maxUses: code.maxUses,
+        usedCount: code.usedCount,
+        usedUp: code.usedUp,
+        createdAt: code.createdAt,
+      },
+      items: filtered.slice(start, start + limit),
+      pagination: { page: safePage, limit, total, totalPages },
+    };
+    return res as T;
+  }
+
+  // Teacher Question Bank
+  if (pathname === '/api/teacher/question-bank' && method === 'GET') {
+    const searchQ = (search.get('search') ?? '').trim().toLowerCase();
+    const subjectQ = (search.get('subject') ?? '').trim().toLowerCase();
+    const gradeIdQ = (search.get('gradeId') ?? '').trim();
+    const difficultyQ = (search.get('difficulty') ?? '').trim();
+    const tagQ = (search.get('tag') ?? '').trim().toLowerCase();
+    const items = (state.questionBank ?? []).filter((item) => {
+      if (gradeIdQ && item.gradeId !== gradeIdQ) return false;
+      if (difficultyQ && item.difficulty !== difficultyQ) return false;
+      if (subjectQ && (item.subject ?? '').trim().toLowerCase() !== subjectQ) return false;
+      if (tagQ && !item.tags.some((tg) => tg.trim().toLowerCase() === tagQ)) return false;
+      if (searchQ) {
+        const hay = [
+          item.prompt,
+          item.subject ?? '',
+          item.explanation ?? '',
+          ...item.tags,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(searchQ)) return false;
+      }
+      return true;
+    });
+    return items as T;
+  }
+  if (pathname === '/api/teacher/question-bank' && method === 'POST') {
+    const dto = (body ?? {}) as CreateQuestionBankItemDto;
+    const nowIso = new Date().toISOString();
+    const grade = dto.gradeId ? DEMO_GRADES.find((g) => g.id === dto.gradeId) : null;
+    const item: QuestionBankItemDto = {
+      id: demoId('qb'),
+      teacherId: state.teacher.id,
+      subject: dto.subject?.trim() || null,
+      gradeId: dto.gradeId ?? null,
+      gradeName: grade?.name ?? null,
+      difficulty: dto.difficulty ?? 'medium',
+      tags: Array.isArray(dto.tags) ? dto.tags.map((t) => String(t).trim()).filter(Boolean) : [],
+      questionType: dto.questionType ?? 'MCQ',
+      prompt: String(dto.prompt ?? '').trim(),
+      imageKey: dto.imageKey ?? null,
+      imageUrl: null,
+      options: Array.isArray(dto.options) ? dto.options : null,
+      correctAnswer: String(dto.correctAnswer ?? ''),
+      explanation: dto.explanation?.trim() || null,
+      points: Number(dto.points ?? 1) || 1,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    state.questionBank = [item, ...(state.questionBank ?? [])];
+    saveDemoState(state);
+    return item as T;
+  }
+  const qbItemMatch = pathname.match(/^\/api\/teacher\/question-bank\/([^/]+)$/);
+  if (qbItemMatch && method === 'PATCH') {
+    const list = state.questionBank ?? [];
+    const item = list.find((q) => q.id === qbItemMatch[1]);
+    if (!item) notFound('Question bank item not found');
+    const dto = (body ?? {}) as UpdateQuestionBankItemDto;
+    if (dto.subject !== undefined) item.subject = dto.subject?.trim() || null;
+    if (dto.gradeId !== undefined) {
+      item.gradeId = dto.gradeId || null;
+      item.gradeName = dto.gradeId
+        ? DEMO_GRADES.find((g) => g.id === dto.gradeId)?.name ?? null
+        : null;
+    }
+    if (dto.difficulty !== undefined) item.difficulty = dto.difficulty;
+    if (Array.isArray(dto.tags)) {
+      item.tags = dto.tags.map((t) => String(t).trim()).filter(Boolean);
+    }
+    if (dto.questionType !== undefined) item.questionType = dto.questionType;
+    if (dto.prompt !== undefined) item.prompt = dto.prompt.trim();
+    if (dto.imageKey !== undefined) item.imageKey = dto.imageKey || null;
+    if (dto.options !== undefined) item.options = Array.isArray(dto.options) ? dto.options : null;
+    if (dto.correctAnswer !== undefined) item.correctAnswer = String(dto.correctAnswer);
+    if (dto.explanation !== undefined) item.explanation = dto.explanation?.trim() || null;
+    if (dto.points !== undefined) item.points = Number(dto.points) || 1;
+    item.updatedAt = new Date().toISOString();
+    state.questionBank = list;
+    saveDemoState(state);
+    return item as T;
+  }
+  if (qbItemMatch && method === 'DELETE') {
+    state.questionBank = (state.questionBank ?? []).filter((q) => q.id !== qbItemMatch[1]);
+    saveDemoState(state);
+    return { ok: true } as T;
+  }
+
+  const importBankMatch = pathname.match(/^\/api\/teacher\/quizzes\/([^/]+)\/import-from-bank$/);
+  if (importBankMatch && method === 'POST') {
+    const quiz = state.quizzes.find((q) => q.id === importBankMatch[1]);
+    if (!quiz) notFound('Quiz not found');
+    const dto = (body ?? {}) as ImportFromQuestionBankDto;
+    const bank = state.questionBank ?? [];
+    let pool: QuestionBankItemDto[];
+    if (Array.isArray(dto.itemIds) && dto.itemIds.length > 0) {
+      const idSet = new Set(dto.itemIds);
+      pool = bank.filter((item) => idSet.has(item.id));
+    } else {
+      const subjectQ = dto.subject?.trim().toLowerCase();
+      const tagQ = dto.tag?.trim().toLowerCase();
+      pool = bank.filter((item) => {
+        if (dto.gradeId && item.gradeId !== dto.gradeId) return false;
+        if (dto.difficulty && item.difficulty !== dto.difficulty) return false;
+        if (subjectQ && (item.subject ?? '').trim().toLowerCase() !== subjectQ) return false;
+        if (tagQ && !item.tags.some((tg) => tg.trim().toLowerCase() === tagQ)) return false;
+        return true;
+      });
+      if (dto.randomCount && dto.randomCount > 0 && dto.randomCount < pool.length) {
+        const shuffled = [...pool].sort(() => Math.random() - 0.5);
+        pool = shuffled.slice(0, dto.randomCount);
+      }
+    }
+    for (const item of pool) {
+      quiz.questions.push({
+        id: demoId('qq'),
+        questionType: item.questionType,
+        prompt: item.prompt,
+        imageKey: item.imageKey ?? null,
+        imageUrl: item.imageUrl ?? null,
+        options: item.options ? [...item.options] : null,
+        correctAnswer: item.correctAnswer,
+        points: item.points,
+        explanation: item.explanation,
+      });
+    }
+    saveDemoState(state);
+    const res: ImportFromQuestionBankResponse = {
+      importedCount: pool.length,
+      quiz: toTeacherQuiz(quiz),
+    };
+    return res as T;
+  }
+
+  // Teacher Certificates
+  const teacherGroupCertsMatch = pathname.match(/^\/api\/teacher\/groups\/([^/]+)\/certificates$/);
+  if (teacherGroupCertsMatch && method === 'GET') {
+    const groupId = teacherGroupCertsMatch[1];
+    const list = (state.certificates ?? [])
+      .filter((c) => c.groupId === groupId)
+      .sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime());
+    return list as T;
+  }
+  if (teacherGroupCertsMatch && method === 'POST') {
+    const groupId = teacherGroupCertsMatch[1];
+    const group = state.groups.find((g) => g.id === groupId);
+    if (!group) notFound('Group not found');
+    const course = state.courses.find((c) => c.id === group.courseId);
+    const dto = (body ?? {}) as IssueCertificatesDto;
+    const ids = Array.isArray(dto.studentIds) && dto.studentIds.length > 0
+      ? dto.studentIds
+      : dto.studentId
+        ? [dto.studentId]
+        : [];
+    const nowIso = new Date().toISOString();
+    const created: CertificateDto[] = [];
+    for (const sid of ids) {
+      const student = state.students.find((s) => s.id === sid);
+      if (!student) continue;
+      const code = `EMT-DEMO-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      const cert: CertificateDto = {
+        id: demoId('cert'),
+        verificationCode: code,
+        teacherId: state.teacher.id,
+        studentId: student.id,
+        groupId: group.id,
+        courseId: group.courseId,
+        studentName: student.name,
+        teacherName: state.teacher.name,
+        courseTitle: course?.title ?? '',
+        groupName: group.name,
+        scoreSummary: dto.scoreSummary?.trim() || null,
+        status: 'valid',
+        issuedAt: nowIso,
+        revokedAt: null,
+        revokedReason: null,
+        createdAt: nowIso,
+      };
+      created.push(cert);
+      addNotification(
+        state,
+        student.id,
+        'CERTIFICATE_ISSUED',
+        `تم إصدار شهادة جديدة لك في «${cert.courseTitle}».`,
+      );
+    }
+    state.certificates = [...created, ...(state.certificates ?? [])];
+    saveDemoState(state);
+    return created as T;
+  }
+  const revokeCertMatch = pathname.match(/^\/api\/teacher\/certificates\/([^/]+)\/revoke$/);
+  if (revokeCertMatch && method === 'PATCH') {
+    const list = state.certificates ?? [];
+    const cert = list.find((c) => c.id === revokeCertMatch[1]);
+    if (!cert) notFound('Certificate not found');
+    const dto = (body ?? {}) as RevokeCertificateDto;
+    cert.status = 'revoked';
+    cert.revokedAt = new Date().toISOString();
+    cert.revokedReason = dto.revokedReason?.trim() || null;
+    state.certificates = list;
+    saveDemoState(state);
+    return cert as T;
+  }
+
   // Teacher Homework
   const teacherLessonHwMatch = pathname.match(/^\/api\/teacher\/lessons\/([^/]+)\/homework$/);
   if (teacherLessonHwMatch && method === 'GET') {
@@ -2176,6 +2826,7 @@ export async function demoApi<T = any>(
     const curriculum: StudentCurriculum = {
       course,
       teacher: {
+        id: state.teacher.id,
         name: state.teacher.name,
         theme: state.teacher.landingTheme,
         bannerUrl: null,
@@ -2549,6 +3200,13 @@ export async function demoApi<T = any>(
     } as T;
   }
 
+  if (pathname === '/api/student/certificates' && method === 'GET') {
+    const list = (state.certificates ?? [])
+      .filter((c) => c.studentId === studentId)
+      .sort((a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime());
+    return list as T;
+  }
+
   // ==========================================
   // 7. PARENT APIs
   // ==========================================
@@ -2564,31 +3222,172 @@ export async function demoApi<T = any>(
           .filter((e) => e.studentId === cid)
           .map((e) => state.groups.find((g) => g.id === e.groupId))
           .filter((g): g is Group => Boolean(g));
-        const groups: ParentChildGroup[] = enrolledGroups.map((g) => {
-          const base = buildStudentGroupDto(state, g, cid);
-          const recs = state.attendance.filter((a) => a.groupId === g.id && a.studentId === cid);
-          const present = recs.filter((r) => r.isPresent).length;
-          const total = recs.length;
-          const percent = total > 0 ? Math.round((present / total) * 100) : 0;
-          const gradePercent = buildStudentGrades(state, cid, g.id).gradePercent ?? 0;
-          return {
-            ...base,
-            attendance: { present, total, percent },
-            averageGrade: gradePercent,
-          };
-        });
+        const groups: ParentChildGroup[] = enrolledGroups
+          .map((g) => {
+            const base = buildStudentGroupDto(state, g, cid);
+            const recs = state.attendance.filter((a) => a.groupId === g.id && a.studentId === cid);
+            const present = recs.filter((r) => r.isPresent).length;
+            const total = recs.length;
+            const percent = total > 0 ? Math.round((present / total) * 100) : 0;
+            const gradePercent = buildStudentGrades(state, cid, g.id).gradePercent ?? 0;
+            return {
+              ...base,
+              attendance: { present, total, percent },
+              averageGrade: gradePercent,
+            };
+          })
+          .sort(
+            (a, b) =>
+              new Date(b.joinedAt).getTime() - new Date(a.joinedAt).getTime() ||
+              a.group.id.localeCompare(b.group.id),
+          );
         return {
           id: student.id,
           name: student.name,
           email: student.email,
           phoneNumber: student.phoneNumber,
           gradeId: student.gradeId,
+          image: null,
+          avatarUrl: null,
           groups,
           reports: state.parentReports.filter((r) => r.studentId === cid),
         };
       })
       .filter((c): c is ParentChild => Boolean(c));
     return children as T;
+  }
+
+  const parentReportMatch = pathname.match(/^\/api\/parent\/students\/([^/]+)\/report$/);
+  if (parentReportMatch && method === 'GET') {
+    const cid = parentReportMatch[1];
+    const periodParam = search.get('period');
+    const period: ParentReportPeriod = periodParam === 'month' ? 'month' : 'week';
+    const dateParam = search.get('date') ?? undefined;
+    const { start, end, startDate, endDate } = resolveDemoReportWindow(period, dateParam);
+    const startMs = start.getTime();
+    const endMs = end.getTime();
+    const enrolledGroupIds = new Set(
+      state.enrollments.filter((e) => e.studentId === cid).map((e) => e.groupId),
+    );
+
+    const attendanceItems: ParentChildPeriodReport['attendance']['items'] = [];
+    let present = 0;
+    let absent = 0;
+    for (const rec of state.attendance) {
+      if (rec.studentId !== cid || !enrolledGroupIds.has(rec.groupId)) continue;
+      if (isLessonHidden(state, rec.groupId, rec.lessonId)) continue;
+      const ts = new Date(rec.markedAt).getTime();
+      if (ts < startMs || ts > endMs) continue;
+      const group = state.groups.find((g) => g.id === rec.groupId);
+      const course = group ? state.courses.find((c) => c.id === group.courseId) : null;
+      const lesson = state.lessons.find((l) => l.id === rec.lessonId);
+      if (rec.isPresent) present++;
+      else absent++;
+      attendanceItems.push({
+        lessonId: rec.lessonId,
+        lessonTitle: lesson?.title ?? '',
+        courseTitle: course?.title ?? '',
+        groupName: group?.name ?? '',
+        isPresent: rec.isPresent,
+        markedAt: rec.markedAt,
+      });
+    }
+    attendanceItems.sort(
+      (a, b) => new Date(b.markedAt).getTime() - new Date(a.markedAt).getTime(),
+    );
+    const attTotal = present + absent;
+
+    const gradeItems: ParentChildPeriodReport['grades']['items'] = [];
+    let percentSum = 0;
+    let gradedQuizCount = 0;
+    for (const att of state.quizAttempts) {
+      if (att.studentId !== cid || !enrolledGroupIds.has(att.groupId)) continue;
+      if (isQuizHidden(state, att.groupId, att.quizId)) continue;
+      const ts = new Date(att.submittedAt).getTime();
+      if (ts < startMs || ts > endMs) continue;
+      const quiz = state.quizzes.find((q) => q.id === att.quizId);
+      const group = state.groups.find((g) => g.id === att.groupId);
+      const course = group ? state.courses.find((c) => c.id === group.courseId) : null;
+      if (!att.pending && att.maxScore > 0) {
+        percentSum += (att.score / att.maxScore) * 100;
+        gradedQuizCount++;
+      }
+      gradeItems.push({
+        quizId: att.quizId,
+        title: quiz?.title ?? '',
+        courseTitle: course?.title ?? '',
+        groupName: group?.name ?? '',
+        score: att.score,
+        maxScore: att.maxScore,
+        pending: att.pending,
+        submittedAt: att.submittedAt,
+      });
+    }
+    gradeItems.sort(
+      (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime(),
+    );
+
+    const hwItems: ParentChildPeriodReport['homework']['items'] = [];
+    let hwGraded = 0;
+    let hwLate = 0;
+    let hwPending = 0;
+    for (const sub of state.homeworkSubmissions) {
+      if (sub.studentId !== cid || !enrolledGroupIds.has(sub.groupId)) continue;
+      const acc = state.homeworkGroupAccess.find(
+        (a) => a.groupId === sub.groupId && a.homeworkId === sub.homeworkId,
+      );
+      if (acc?.isHidden) continue;
+      const ts = new Date(sub.submittedAt).getTime();
+      if (ts < startMs || ts > endMs) continue;
+      const hw = state.homeworks.find((h) => h.id === sub.homeworkId);
+      const group = state.groups.find((g) => g.id === sub.groupId);
+      const course = group ? state.courses.find((c) => c.id === group.courseId) : null;
+      if (sub.status === 'GRADED') hwGraded++;
+      else hwPending++;
+      if (sub.isLate) hwLate++;
+      hwItems.push({
+        homeworkId: sub.homeworkId,
+        title: hw?.title ?? '',
+        courseTitle: course?.title ?? '',
+        groupName: group?.name ?? '',
+        status: sub.status,
+        score: sub.score ?? null,
+        maxScore: hw?.maxScore ?? sub.maxScore ?? 10,
+        isLate: sub.isLate,
+        teacherFeedback: sub.teacherFeedback ?? null,
+        submittedAt: sub.submittedAt,
+      });
+    }
+    hwItems.sort(
+      (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime(),
+    );
+
+    const report: ParentChildPeriodReport = {
+      studentId: cid,
+      period,
+      startDate,
+      endDate,
+      attendance: {
+        present,
+        absent,
+        total: attTotal,
+        percent: attTotal ? Math.round((present / attTotal) * 100) : 0,
+        items: attendanceItems,
+      },
+      grades: {
+        averagePercent: gradedQuizCount ? Math.round(percentSum / gradedQuizCount) : null,
+        quizCount: gradeItems.length,
+        items: gradeItems,
+      },
+      homework: {
+        submitted: hwItems.length,
+        graded: hwGraded,
+        late: hwLate,
+        pending: hwPending,
+        items: hwItems,
+      },
+    };
+    return report as T;
   }
 
   if (pathname === '/api/parent/link' && method === 'POST') {

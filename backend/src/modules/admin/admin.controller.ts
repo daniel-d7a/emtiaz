@@ -86,6 +86,21 @@ export class AdminController {
     });
   }
 
+  @Get('api/admin/analytics/landing')
+  @Roles('ADMIN')
+  @RequirePermission('overview')
+  analyticsLanding(
+    @Query('days') days?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.analytics.landingAttribution({
+      days: days ? Number(days) : undefined,
+      from,
+      to,
+    });
+  }
+
   @Get('api/admin/analytics/teachers')
   @Roles('ADMIN')
   @RequirePermission('overview', 'teachers')

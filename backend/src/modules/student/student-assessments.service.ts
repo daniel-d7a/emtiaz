@@ -41,6 +41,7 @@ import {
   serializeQuizQuestion,
 } from '../../lib/serializers';
 import type {
+  GradeQuiz,
   HomeworkSubmissionDto,
   QuizPayload,
   QuizSubmission,
@@ -811,6 +812,9 @@ export class StudentAssessmentsService {
         .select({
           quizId: quizAttempts.quizId,
           quizTitle: quizzes.title,
+          quizLessonId: quizzes.lessonId,
+          quizModuleId: quizzes.moduleId,
+          quizCourseId: quizzes.courseId,
           lessonTitle: lessons.title,
           moduleTitle: modules.title,
           courseTitle: courses.title,
@@ -866,15 +870,7 @@ export class StudentAssessmentsService {
       list.push(a);
       studentQuizAttempts.set(a.quizId, list);
     }
-    const quizGrades: {
-      quizId: string;
-      title: string;
-      unitTitle: string;
-      lessonTitle: string;
-      score: number;
-      maxScore: number;
-      pending: boolean;
-    }[] = [];
+    const quizGrades: GradeQuiz[] = [];
     for (const atts of studentQuizAttempts.values()) {
       const graded = atts.filter((a) => !a.pending).sort((a, b) => b.score - a.score);
       const best = graded.length
@@ -887,6 +883,11 @@ export class StudentAssessmentsService {
             )[0];
       if (best) {
         const quizMax = questionTotals[best.quizId] ?? best.maxScore;
+        const scope: GradeQuiz['scope'] = best.quizLessonId
+          ? 'lesson'
+          : best.quizModuleId
+            ? 'module'
+            : 'course';
         quizGrades.push({
           quizId: best.quizId,
           title: best.quizTitle,
@@ -895,6 +896,9 @@ export class StudentAssessmentsService {
           score: Math.min(best.score, quizMax),
           maxScore: quizMax,
           pending: best.pending,
+          submittedAt: best.submittedAt ? new Date(best.submittedAt).toISOString() : null,
+          attemptsCount: atts.length,
+          scope,
         });
       }
     }
@@ -907,6 +911,7 @@ export class StudentAssessmentsService {
         maxScore: c.maxScore,
         score: v?.score ?? null,
         note: v?.teacherNote ?? null,
+        createdAt: c.createdAt ? new Date(c.createdAt).toISOString() : null,
       };
     });
 
@@ -985,6 +990,8 @@ export class StudentAssessmentsService {
       : [];
     const hwSubMap = new Map(hwSubmissions.map((s) => [s.homeworkId, s]));
 
+    const lessonTitleMap = new Map(lessonsInCourse.map((l) => [l.id, l.title]));
+
     const homeworkGrades = visibleHomeworkRows.map((h) => {
       const sub = hwSubMap.get(h.id);
       const access = homeworkAccessMap.get(h.id);
@@ -997,6 +1004,9 @@ export class StudentAssessmentsService {
         status: sub?.status ?? 'NOT_SUBMITTED',
         isLate: sub?.isLate ?? false,
         teacherFeedback: sub?.teacherFeedback ?? null,
+        submittedAt: sub?.submittedAt ? new Date(sub.submittedAt).toISOString() : null,
+        gradedAt: sub?.gradedAt ? new Date(sub.gradedAt).toISOString() : null,
+        lessonTitle: lessonTitleMap.get(h.lessonId) ?? null,
       };
     });
 

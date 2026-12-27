@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 import * as Sentry from '@sentry/react';
 import { useRouter, type ErrorComponentProps } from '@tanstack/react-router';
-import { AlertTriangle, Home, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Home, RefreshCw, RotateCcw } from 'lucide-react';
 import { localizeError } from '../lib/errors';
 import { useLang, type Lang } from '../lib/i18n';
+import { isChunkLoadError, markUpdateAvailable } from '../lib/versionCheck';
 import { Button, Card } from './ui';
 
 function isInternalRuntimeError(error: unknown): boolean {
@@ -31,17 +32,35 @@ function getSafeErrorMessage(error: unknown, lang: Lang, fallback: string): stri
   return localized !== raw ? localized : fallback;
 }
 
-export function RouteErrorFallback({ error, reset }: ErrorComponentProps) {
+export type RouteErrorFallbackProps = ErrorComponentProps & {
+  onReload?: () => void;
+};
+
+export function RouteErrorFallback({ error, reset, onReload }: RouteErrorFallbackProps) {
   const { t, lang } = useLang();
   const router = useRouter({ warn: false });
+  const isChunkError = isChunkLoadError(error);
 
   useEffect(() => {
+    if (isChunkError) {
+      markUpdateAvailable();
+    }
     if (error) {
       Sentry.captureException(error);
     }
-  }, [error]);
+  }, [error, isChunkError]);
 
-  const description = getSafeErrorMessage(error, lang, t('routeErrorDescription'));
+  const description = isChunkError
+    ? t('updateAvailableChunkDescription')
+    : getSafeErrorMessage(error, lang, t('routeErrorDescription'));
+
+  const handleReload = () => {
+    if (onReload) {
+      onReload();
+      return;
+    }
+    window.location.reload();
+  };
 
   const handleRetry = () => {
     reset();
@@ -51,7 +70,7 @@ export function RouteErrorFallback({ error, reset }: ErrorComponentProps) {
   };
 
   const handleHomeClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!router) return;
+    if (!router || isChunkError) return;
     e.preventDefault();
     reset();
     void router.navigate({ to: '/' });
@@ -65,16 +84,33 @@ export function RouteErrorFallback({ error, reset }: ErrorComponentProps) {
       className="mx-auto my-8 w-full max-w-lg px-4"
     >
       <Card className="p-6 text-center">
-        <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-secondary-light text-secondary">
-          <AlertTriangle size={24} aria-hidden="true" />
+        <div
+          className={`mx-auto mb-4 flex size-12 items-center justify-center rounded-full ${
+            isChunkError ? 'bg-primary-light text-primary-dark' : 'bg-secondary-light text-secondary'
+          }`}
+        >
+          {isChunkError ? (
+            <RefreshCw size={24} aria-hidden="true" />
+          ) : (
+            <AlertTriangle size={24} aria-hidden="true" />
+          )}
         </div>
-        <h1 className="text-lg font-bold text-ink">{t('routeErrorTitle')}</h1>
+        <h1 className="text-lg font-bold text-ink">
+          {isChunkError ? t('updateAvailableChunkTitle') : t('routeErrorTitle')}
+        </h1>
         <p className="mt-2 text-sm leading-relaxed text-ink-soft">{description}</p>
         <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
-          <Button type="button" onClick={handleRetry} className="inline-flex items-center justify-center gap-2">
-            <RotateCcw size={16} aria-hidden="true" />
-            <span>{t('tryAgain')}</span>
-          </Button>
+          {isChunkError ? (
+            <Button type="button" onClick={handleReload} className="inline-flex items-center justify-center gap-2">
+              <RefreshCw size={16} aria-hidden="true" />
+              <span>{t('refreshPage')}</span>
+            </Button>
+          ) : (
+            <Button type="button" onClick={handleRetry} className="inline-flex items-center justify-center gap-2">
+              <RotateCcw size={16} aria-hidden="true" />
+              <span>{t('tryAgain')}</span>
+            </Button>
+          )}
           <a
             href="/"
             onClick={handleHomeClick}

@@ -106,6 +106,10 @@ export function AdminAnalyticsPage() {
         ...rangeParams,
       }),
   });
+  const landingQ = useQuery({
+    queryKey: ['admin', 'analytics', 'landing', rangeParams],
+    queryFn: () => adminApi.getAnalyticsLanding(rangeParams),
+  });
 
   const followupMut = useMutation({
     mutationFn: ({ id, status, note }: { id: string; status: TeacherFollowupStatus; note: string }) =>
@@ -589,6 +593,91 @@ export function AdminAnalyticsPage() {
             </div>
           </>
         )}
+      </Card>
+
+      <Card className="mt-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold">{t('landingAnalytics')}</h2>
+          {landingQ.data && (
+            <div className="flex flex-wrap gap-4 text-sm">
+              <span>
+                {t('landingVisits')}: <strong className="tabular-nums">{landingQ.data.totalVisits}</strong>
+              </span>
+              <span>
+                {t('attributedSignups')}: <strong className="tabular-nums">{landingQ.data.attributedSignups}</strong>
+              </span>
+              <span>
+                {t('conversionRate')}: <strong className="tabular-nums">{landingQ.data.conversionRate}%</strong>
+              </span>
+            </div>
+          )}
+        </div>
+        {landingQ.isLoading ? (
+          <Loading />
+        ) : landingQ.error ? (
+          <ErrorBox error={landingQ.error} />
+        ) : landingQ.data ? (
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div>
+              <h3 className="mb-2 text-sm font-bold text-ink-soft">{t('topSources')}</h3>
+              {landingQ.data.bySource.length === 0 ? (
+                <p className="text-sm text-ink-soft">{t('noResults')}</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-start text-sm">
+                    <thead className="border-b border-line text-ink-soft">
+                      <tr>
+                        <th className="p-2 text-start">{t('utmSource')}</th>
+                        <th className="p-2 text-start">{t('utmCampaign')}</th>
+                        <th className="p-2 text-end">{t('landingVisits')}</th>
+                        <th className="p-2 text-end">{t('signupsCount')}</th>
+                        <th className="p-2 text-end">{t('conversionRate')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {landingQ.data.bySource.map((row, idx) => (
+                        <tr key={idx}>
+                          <td className="p-2 font-medium" dir="ltr">{row.source}{row.medium ? ` / ${row.medium}` : ''}</td>
+                          <td className="p-2 text-ink-soft" dir="ltr">{row.campaign ?? '—'}</td>
+                          <td className="p-2 text-end tabular-nums">{row.visits}</td>
+                          <td className="p-2 text-end tabular-nums">{row.signups}</td>
+                          <td className="p-2 text-end tabular-nums">{row.conversionRate}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+            <div>
+              <h3 className="mb-2 text-sm font-bold text-ink-soft">{t('topLandingPages')}</h3>
+              {landingQ.data.byPage.length === 0 ? (
+                <p className="text-sm text-ink-soft">{t('noResults')}</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-start text-sm">
+                    <thead className="border-b border-line text-ink-soft">
+                      <tr>
+                        <th className="p-2 text-start">URL</th>
+                        <th className="p-2 text-end">{t('landingVisits')}</th>
+                        <th className="p-2 text-end">{t('signupsCount')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {landingQ.data.byPage.map((row, idx) => (
+                        <tr key={idx}>
+                          <td className="p-2 font-mono text-xs" dir="ltr">{row.path}</td>
+                          <td className="p-2 text-end tabular-nums">{row.visits}</td>
+                          <td className="p-2 text-end tabular-nums">{row.signups}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : null}
       </Card>
 
       <Dialog

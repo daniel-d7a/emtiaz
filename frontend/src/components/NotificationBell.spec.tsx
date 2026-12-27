@@ -63,4 +63,26 @@ describe('NotificationBell', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: /الإشعارات|Notifications/i }));
   });
+
+  it('closes the notification panel when clicking outside', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <LanguageProvider>
+          <div>
+            <button type="button">Outside area</button>
+            <NotificationBell />
+          </div>
+        </LanguageProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /الإشعارات|Notifications/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toBeTruthy();
+    });
+
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Outside area' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

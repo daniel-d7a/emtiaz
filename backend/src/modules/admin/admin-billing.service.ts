@@ -30,6 +30,7 @@ import type {
   Plan,
 } from '../../../shared/api';
 import { serializePlan } from '../../lib/serializers';
+import { countryCurrency } from '../../lib/phone';
 import { AdminAuditService } from './admin-audit.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -79,6 +80,8 @@ export class AdminBillingService {
     yearlyMonthlyPriceOmr?: number;
     monthlyPriceEgp?: number;
     yearlyMonthlyPriceEgp?: number;
+    monthlyPriceUsd?: number;
+    yearlyMonthlyPriceUsd?: number;
     maxStudents?: number | null;
     maxStorageBytes?: number | null;
     maxGroups?: number | null;
@@ -110,6 +113,8 @@ export class AdminBillingService {
         yearlyMonthlyPriceOmr: dto.yearlyMonthlyPriceOmr ?? 0,
         monthlyPriceEgp: dto.monthlyPriceEgp ?? 0,
         yearlyMonthlyPriceEgp: dto.yearlyMonthlyPriceEgp ?? 0,
+        monthlyPriceUsd: dto.monthlyPriceUsd ?? 0,
+        yearlyMonthlyPriceUsd: dto.yearlyMonthlyPriceUsd ?? 0,
         maxStudents: dto.maxStudents ?? null,
         maxStorageBytes: dto.maxStorageBytes ?? null,
         maxGroups: dto.maxGroups ?? null,
@@ -137,6 +142,8 @@ export class AdminBillingService {
       yearlyMonthlyPriceOmr?: number;
       monthlyPriceEgp?: number;
       yearlyMonthlyPriceEgp?: number;
+      monthlyPriceUsd?: number;
+      yearlyMonthlyPriceUsd?: number;
       maxStudents?: number | null;
       maxStorageBytes?: number | null;
       maxGroups?: number | null;
@@ -349,7 +356,7 @@ export class AdminBillingService {
     teacherId: string,
     dto: {
       planId: string;
-      currency: 'OMR' | 'EGP';
+      currency: Currency;
       billingCycle: 'MONTHLY' | 'YEARLY';
       durationDays?: number | null;
       pricePaid?: number | null;
@@ -374,9 +381,13 @@ export class AdminBillingService {
         ? dto.billingCycle === 'YEARLY'
           ? plan.yearlyMonthlyPriceOmr * 12
           : plan.monthlyPriceOmr
-        : dto.billingCycle === 'YEARLY'
-          ? plan.yearlyMonthlyPriceEgp * 12
-          : plan.monthlyPriceEgp);
+        : dto.currency === 'EGP'
+          ? dto.billingCycle === 'YEARLY'
+            ? plan.yearlyMonthlyPriceEgp * 12
+            : plan.monthlyPriceEgp
+          : dto.billingCycle === 'YEARLY'
+            ? plan.yearlyMonthlyPriceUsd * 12
+            : plan.monthlyPriceUsd);
 
     const sub = await db.transaction(async (tx) => {
       const [activeSub] = await tx
@@ -478,7 +489,7 @@ export class AdminBillingService {
     const [plan] = await db.select().from(plans).where(eq(plans.id, dto.planId)).limit(1);
     if (!plan) throw new NotFoundException('Plan not found');
 
-    const currency = teacher.country === 'EG' ? 'EGP' : 'OMR';
+    const currency = countryCurrency(teacher.country);
 
     const result = await db.transaction(async (tx) => {
       const [activeSub] = await tx

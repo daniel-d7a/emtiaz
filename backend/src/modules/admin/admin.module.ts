@@ -7,8 +7,10 @@ import { AdminUsersController } from './admin-users.controller';
 import { AdminContentController } from './admin-content.controller';
 import { AdminBillingController } from './admin-billing.controller';
 import { AdminAuditController } from './admin-audit.controller';
+import { AdminImpersonationController } from './admin-impersonation.controller';
 import { AdminService } from './admin.service';
 import { AdminAuditService } from './admin-audit.service';
+import { AdminImpersonationService } from './admin-impersonation.service';
 import { AdminUsersService } from './admin-users.service';
 import { AdminContentService } from './admin-content.service';
 import { AdminBillingService } from './admin-billing.service';
@@ -23,10 +25,12 @@ import { AuditInterceptor } from './audit.interceptor';
     AdminContentController,
     AdminBillingController,
     AdminAuditController,
+    AdminImpersonationController,
   ],
   providers: [
     AdminService,
     AdminAuditService,
+    AdminImpersonationService,
     AdminUsersService,
     AdminContentService,
     AdminBillingService,
