@@ -86,6 +86,30 @@ describe('Phase 2: auth & onboarding', () => {
     expect(res.body.user.role).toBe('STUDENT');
   });
 
+  it('rejects duplicate student email with 422 instead of 500', async () => {
+    const first = await request(server)
+      .post('/api/onboarding/student')
+      .send({
+        name: 'Dup Student One',
+        email: 'dup-student@student.om',
+        password: 'Passw0rd!123',
+        phoneNumber: '+96892229001',
+      });
+    expect(first.status).toBe(201);
+
+    const dup = await request(server)
+      .post('/api/onboarding/student')
+      .send({
+        name: 'Dup Student Two',
+        email: 'dup-student@student.om',
+        password: 'Passw0rd!123',
+        phoneNumber: '+96892229002',
+      });
+    expect(dup.status).toBe(422);
+    expect(dup.body.message).toBe('User already exists. Use another email.');
+    expect(dup.body.code).toBe('USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL');
+  });
+
   it('PATCH /api/me updates teacher name and phone, disallows empty phone', async () => {
     const s = request.agent(server);
     await s.post('/api/auth/sign-in/email').send({ email: 'salim@teacher.om', password: 'Passw0rd!123' });

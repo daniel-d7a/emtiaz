@@ -1256,6 +1256,17 @@ describe('Phase 5: admin endpoints', () => {
       const meRes = await loginAuto.session.get('/api/me');
       expect(meRes.status).toBe(200);
 
+      // Wrong current password after admin reset returns 400 INVALID_PASSWORD (not 500)
+      const wrongChangeRes = await loginAuto.session
+        .post('/api/me/change-password')
+        .send({
+          currentPassword: 'WrongCurrentPassword!',
+          newPassword: 'BrandNewSecretPass#2026',
+        });
+      expect(wrongChangeRes.status).toBe(400);
+      expect(wrongChangeRes.body.message).toBe('Invalid password');
+      expect(wrongChangeRes.body.code).toBe('INVALID_PASSWORD');
+
       // Student changes password via POST /api/me/change-password
       const changeRes = await loginAuto.session
         .post('/api/me/change-password')
