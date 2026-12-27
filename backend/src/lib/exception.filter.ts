@@ -28,6 +28,34 @@ function postgresCode(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+/**
+ * Better Auth / better-call `APIError` extends `Error`, not Nest's `HttpException`.
+ * Map valid HTTP status codes through so expected 4xx errors (e.g. invalid password,
+ * duplicate email) return their real status/message instead of 500 + Sentry noise.
+ */
+function betterAuthApiError(
+  error: unknown,
+): { status: number; message: string; code?: string } | undefined {
+  const e = error as {
+    name?: unknown;
+    statusCode?: unknown;
+    message?: unknown;
+    body?: { message?: unknown; code?: unknown };
+  };
+  if (typeof e !== 'object' || e === null || e.name !== 'APIError') return undefined;
+  const statusCode = e.statusCode;
+  if (typeof statusCode !== 'number' || !Number.isInteger(statusCode) || statusCode < 400 || statusCode > 599) {
+    return undefined;
+  }
+  const message =
+    (typeof e.body?.message === 'string' && e.body.message) ||
+    (typeof e.message === 'string' && e.message) ||
+    STATUS_TEXT[statusCode] ||
+    'Error';
+  const code = typeof e.body?.code === 'string' && e.body.code ? e.body.code : undefined;
+  return { status: statusCode, message, code };
+}
+
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
@@ -51,10 +79,21 @@ export class GlobalExceptionFilter implements ExceptionFilter {
           : { ...(res as Record<string, unknown>), statusCode: status };
       body.error ??= STATUS_TEXT[status] ?? 'Error';
     } else {
-      const pg = PG_ERRORS[postgresCode(exception) ?? ''];
-      if (pg) {
-        status = pg.status;
-        body = { statusCode: status, message: pg.message, error: STATUS_TEXT[status] ?? 'Error' };
+      const apiErr = betterAuthApiError(exception);
+      if (apiErr) {
+        status = apiErr.status;
+        body = {
+          statusCode: status,
+          message: apiErr.message,
+          error: STATUS_TEXT[status] ?? 'Error',
+          ...(apiErr.code ? { code: apiErr.code } : {}),
+        };
+      } else {
+        const pg = PG_ERRORS[postgresCode(exception) ?? ''];
+        if (pg) {
+          status = pg.status;
+          body = { statusCode: status, message: pg.message, error: STATUS_TEXT[status] ?? 'Error' };
+        }
       }
     }
 

@@ -58,6 +58,55 @@ describe('GlobalExceptionFilter', () => {
     expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [400, 'BAD_REQUEST', 'Invalid password', 'INVALID_PASSWORD', 'Bad Request'],
+    [
+      422,
+      'UNPROCESSABLE_ENTITY',
+      'User already exists. Use another email.',
+      'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL',
+      'Unprocessable Entity',
+    ],
+  ])(
+    'maps Better Auth 4xx APIError (%i) without reporting to Sentry',
+    (expectedStatus, statusName, message, code, errorText) => {
+      const { host, status, json } = mockHost();
+      const err = Object.assign(new Error(message), {
+        name: 'APIError',
+        status: statusName,
+        statusCode: expectedStatus,
+        body: { message, code },
+      });
+      filter.catch(err, host);
+      expect(status).toHaveBeenCalledWith(expectedStatus);
+      expect(json).toHaveBeenCalledWith({
+        statusCode: expectedStatus,
+        message,
+        error: errorText,
+        code,
+      });
+      expect(Sentry.captureException).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reports Better Auth 5xx APIError to Sentry', () => {
+    const { host, status, json } = mockHost();
+    const err = Object.assign(new Error('Auth store failed'), {
+      name: 'APIError',
+      status: 'INTERNAL_SERVER_ERROR',
+      statusCode: 500,
+      body: { message: 'Auth store failed' },
+    });
+    filter.catch(err, host);
+    expect(status).toHaveBeenCalledWith(500);
+    expect(json).toHaveBeenCalledWith({
+      statusCode: 500,
+      message: 'Auth store failed',
+      error: 'Internal Server Error',
+    });
+    expect(Sentry.captureException).toHaveBeenCalledWith(err);
+  });
+
   it('maps unknown errors to 500 and reports to Sentry', () => {
     const { host, status, json } = mockHost();
     const err = new Error('boom');
