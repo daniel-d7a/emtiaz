@@ -19,6 +19,7 @@ import {
   AdminMcpCreateTeacherDto,
   AdminMcpEnrollStudentDto,
   AdminMcpPublishTeacherDto,
+  QuizImageUploadDto,
   ZodBodyPipe,
 } from '../../lib/schemas';
 import { AuditAction } from '../admin/audit.interceptor';
@@ -108,6 +109,20 @@ export class AdminMcpController {
     dto: z.infer<typeof AdminMcpCreateGroupDto>,
   ) {
     return this.mcp.createGroup(id, dto);
+  }
+
+  @Post('teachers/:id/quiz-image')
+  @AuditAction({
+    action: 'mcp.quiz_image.presign',
+    targetType: 'user',
+    targetIdParam: 'id',
+  })
+  createQuizImageUpload(
+    @Param('id') id: string,
+    @Body(new ZodBodyPipe(QuizImageUploadDto))
+    dto: z.infer<typeof QuizImageUploadDto>,
+  ) {
+    return this.mcp.createQuizImageUpload(id, dto);
   }
 
   @Post('teachers/:id/exams')

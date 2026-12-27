@@ -176,6 +176,14 @@ export class AdminMcpClient {
     );
   }
 
+  createQuizImageUpload(teacherId: string, body: Record<string, unknown>) {
+    return this.request<unknown>(
+      'POST',
+      `/api/admin/mcp/teachers/${encodeURIComponent(teacherId)}/quiz-image`,
+      body,
+    );
+  }
+
   createExamWithQuestions(teacherId: string, body: Record<string, unknown>) {
     return this.request<unknown>(
       'POST',

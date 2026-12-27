@@ -98,6 +98,11 @@ or parent ownership rights. Anonymous attempts to access `/admin/*` route guards
   active `ADMIN`) to `req.user` so `AuditInterceptor` logs every mutating
   `/api/admin/mcp/*` request with full secret redaction.
 - v1 exposes strictly read, create, and update operations — no `DELETE` routes.
+- `POST /api/admin/mcp/teachers/:id/quiz-image` verifies the target course
+  exists, is not deleted, and belongs to `:id`, and issues a presigned PUT URL
+  strictly under `courses/<courseId>/quiz/`. Passing `saveToBank: true` on
+  `POST /api/admin/mcp/teachers/:id/exams` deduplicates and saves those
+  questions strictly into `:id`'s own question bank.
 
 ## Authorization matrix
 

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import request from 'supertest';
 import { config } from '../../config/env';
 import { closeApp, getApp, getUserByEmail, seedWorld, testPool } from '../../db/test-helpers';
+import { StorageService } from '../storage/storage.service';
 
 jest.setTimeout(90000);
 
@@ -201,7 +202,52 @@ describe('Admin MCP & Teacher Claim Account', () => {
     expect(groupRes.body.joinCode).toMatch(/^OM/);
     expect(groupRes.body.whatsappInviteUrl).toContain('https://wa.me/?text=');
 
-    // 6. Create exam with MCQ + TRUE_FALSE questions
+    // 6. Quiz image presign: rejects foreign course & non-image, issues scoped key for owner
+    const foreignCourseImgRes = await request(server)
+      .post(`/api/admin/mcp/teachers/${teacherId}/quiz-image`)
+      .set('X-Admin-Mcp-Key', VALID_MCP_KEY)
+      .send({
+        courseId: world.courseId,
+        fileName: 'doc.png',
+        mimeType: 'image/png',
+        fileSizeBytes: 1024,
+      });
+    expect(foreignCourseImgRes.status).toBe(403);
+
+    const badMimeRes = await request(server)
+      .post(`/api/admin/mcp/teachers/${teacherId}/quiz-image`)
+      .set('X-Admin-Mcp-Key', VALID_MCP_KEY)
+      .send({
+        courseId,
+        fileName: 'bad.pdf',
+        mimeType: 'application/pdf',
+        fileSizeBytes: 1024,
+      });
+    expect(badMimeRes.status).toBe(400);
+
+    const presignSpy = jest
+      .spyOn(StorageService.prototype, 'presignedPut')
+      .mockResolvedValue('https://r2.example/presigned-put');
+    let quizImageKey: string;
+    try {
+      const imgRes = await request(server)
+        .post(`/api/admin/mcp/teachers/${teacherId}/quiz-image`)
+        .set('X-Admin-Mcp-Key', VALID_MCP_KEY)
+        .send({
+          courseId,
+          fileName: 'section-a.png',
+          mimeType: 'image/png',
+          fileSizeBytes: 2048,
+        });
+      expect(imgRes.status).toBe(201);
+      expect(imgRes.body.uploadUrl).toBe('https://r2.example/presigned-put');
+      expect(imgRes.body.objectKey).toMatch(new RegExp(`^courses/${courseId}/quiz/`));
+      quizImageKey = imgRes.body.objectKey;
+    } finally {
+      presignSpy.mockRestore();
+    }
+
+    // 7. Create exam with MCQ + TRUE_FALSE questions and saveToBank: true
     const examRes = await request(server)
       .post(`/api/admin/mcp/teachers/${teacherId}/exams`)
       .set('X-Admin-Mcp-Key', VALID_MCP_KEY)
@@ -209,10 +255,12 @@ describe('Admin MCP & Teacher Claim Account', () => {
         title: 'اختبار الحركة',
         targetType: 'lesson',
         targetId: lessonId,
+        saveToBank: true,
         questions: [
           {
             questionType: 'MCQ',
             prompt: 'ما وحدة قياس السرعة في النظام الدولي؟',
+            imageKey: quizImageKey,
             options: ['م/ث', 'كم/س', 'نيوتن', 'جول'],
             correctAnswer: 'م/ث',
             points: 2,
@@ -227,6 +275,43 @@ describe('Admin MCP & Teacher Claim Account', () => {
       });
     expect(examRes.status).toBe(201);
     expect(examRes.body.questions).toHaveLength(2);
+    expect(examRes.body.questions[0].imageKey).toBe(quizImageKey);
+    expect(examRes.body.questions[0].bankItemId).toBeTruthy();
+    expect(examRes.body.questions[1].bankItemId).toBeTruthy();
+
+    const { rows: bankRows } = await testPool.query(
+      `SELECT id, prompt, image_key, grade_id FROM question_bank_items WHERE teacher_id = $1`,
+      [teacherId],
+    );
+    expect(bankRows).toHaveLength(2);
+    expect(bankRows.some((r: any) => r.image_key === quizImageKey)).toBe(true);
+    expect(bankRows.every((r: any) => r.grade_id === world.gradeId)).toBe(true);
+
+    // Repeating with the same question deduplicates instead of duplicating bank rows
+    const dupExamRes = await request(server)
+      .post(`/api/admin/mcp/teachers/${teacherId}/exams`)
+      .set('X-Admin-Mcp-Key', VALID_MCP_KEY)
+      .send({
+        title: 'اختبار مراجعة',
+        targetType: 'lesson',
+        targetId: lessonId,
+        saveToBank: true,
+        questions: [
+          {
+            questionType: 'TRUE_FALSE',
+            prompt: 'التسارع هو معدل تغير السرعة بالنسبة للزمن',
+            correctAnswer: 'true',
+            points: 1,
+          },
+        ],
+      });
+    expect(dupExamRes.status).toBe(201);
+    expect(dupExamRes.body.questions[0].bankItemId).toBe(examRes.body.questions[1].bankItemId);
+    const { rows: bankRowsAfter } = await testPool.query(
+      `SELECT id FROM question_bank_items WHERE teacher_id = $1`,
+      [teacherId],
+    );
+    expect(bankRowsAfter).toHaveLength(2);
 
     // 7. Enroll a newly created student AND an existing student
     const enrollNewRes = await request(server)

@@ -181,6 +181,22 @@ function createServer(client: AdminMcpClient): McpServer {
   );
 
   server.registerTool(
+    'create_quiz_image_upload',
+    {
+      description: 'Request a presigned PUT upload URL for a quiz question image scoped to a teacher course.',
+      inputSchema: {
+        teacherId: teacherIdSchema,
+        courseId: uuidSchema.describe('Course UUID'),
+        fileName: z.string().trim().min(1).max(200),
+        mimeType: z.string().regex(/^image\//, 'must be an image'),
+        fileSizeBytes: z.number().int().min(1).max(5 * 1024 * 1024),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    ({ teacherId, ...body }) => runTool(() => client.createQuizImageUpload(teacherId, body)),
+  );
+
+  server.registerTool(
     'create_exam_with_questions',
     {
       description: 'Create an exam/quiz with MCQ, TRUE_FALSE, or WRITTEN questions attached to a course, module, or lesson.',
@@ -189,6 +205,7 @@ function createServer(client: AdminMcpClient): McpServer {
         title: z.string().trim().min(1).max(160),
         targetType: z.enum(['course', 'module', 'lesson']),
         targetId: uuidSchema.describe('Target course, module, or lesson UUID'),
+        saveToBank: z.boolean().optional().describe('Also save questions into the teacher question bank'),
         questions: z
           .array(
             z.object({

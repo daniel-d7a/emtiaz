@@ -1818,10 +1818,23 @@ export interface AdminMcpCreateGroupResponse {
   whatsappInviteUrl: string;
 }
 
+export interface AdminMcpQuizImageUploadDto {
+  courseId: string;
+  fileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+}
+
+export interface AdminMcpQuizImageUploadResponse {
+  objectKey: string;
+  uploadUrl: string;
+}
+
 export interface AdminMcpCreateExamDto {
   title: string;
   targetType: 'course' | 'module' | 'lesson';
   targetId: string;
+  saveToBank?: boolean;
   questions: Array<{
     questionType: QuestionType;
     prompt: string;

@@ -28,6 +28,7 @@ import {
   groups,
   lessons,
   modules,
+  questionBankItems,
   quizQuestions,
   quizzes,
   teacherClaimTokens,
@@ -48,6 +49,11 @@ import {
 import { AdminService } from '../admin/admin.service';
 import { UsageService } from '../analytics/usage.service';
 import { OnboardingService } from '../onboarding/onboarding.service';
+import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  MAX_QUIZ_IMAGE_BYTES,
+  StorageService,
+} from '../storage/storage.service';
 import { TeacherEntitlementsService } from '../teacher/teacher-entitlements.service';
 import { RedisService } from '../redis/redis.service';
 import { CACHE_KEYS, invalidatePublicTeacherCaches } from '../redis/cache-keys';
@@ -65,6 +71,8 @@ import type {
   AdminMcpLoginLinkResponse,
   AdminMcpPublishTeacherDto,
   AdminMcpPublishTeacherResponse,
+  AdminMcpQuizImageUploadDto,
+  AdminMcpQuizImageUploadResponse,
   AdminMcpTeacherSummaryResponse,
   AdminMcpTeachersResponse,
   Country,
@@ -80,6 +88,7 @@ export class AdminMcpService {
     private readonly onboardingService: OnboardingService,
     private readonly entitlementsService: TeacherEntitlementsService,
     private readonly usage: UsageService,
+    private readonly storage: StorageService,
     private readonly config: AppConfig = defaultConfig,
     @Optional() private readonly redis?: RedisService,
   ) {}
@@ -624,6 +633,31 @@ export class AdminMcpService {
     };
   }
 
+  async createQuizImageUpload(
+    teacherId: string,
+    dto: AdminMcpQuizImageUploadDto,
+  ): Promise<AdminMcpQuizImageUploadResponse> {
+    await this.assertTeacher(teacherId);
+    const [course] = await db
+      .select({ id: courses.id, teacherId: courses.teacherId })
+      .from(courses)
+      .where(and(eq(courses.id, dto.courseId), isNull(courses.deletedAt)))
+      .limit(1);
+    if (!course) throw new NotFoundException('Course not found');
+    if (course.teacherId !== teacherId) {
+      throw new ForbiddenException('Course does not belong to this teacher');
+    }
+
+    const objectKey = StorageService.buildQuizImageKey(dto.courseId, dto.fileName);
+    const uploadUrl = await this.storage.presignedPut(objectKey, {
+      contentType: dto.mimeType,
+      contentLength: dto.fileSizeBytes,
+      maxSizeBytes: MAX_QUIZ_IMAGE_BYTES,
+      allowedMimeTypes: ALLOWED_IMAGE_MIME_TYPES,
+    });
+    return { objectKey, uploadUrl };
+  }
+
   async createExamWithQuestions(
     teacherId: string,
     dto: AdminMcpCreateExamDto,
@@ -631,6 +665,7 @@ export class AdminMcpService {
     await this.assertTeacher(teacherId);
 
     let courseId: string;
+    let courseMeta: { gradeId: string | null; categoryId: string | null };
     let target: { courseId?: string; moduleId?: string; lessonId?: string };
 
     if (dto.targetType === 'course') {
@@ -644,6 +679,7 @@ export class AdminMcpService {
         throw new ForbiddenException('Course does not belong to this teacher');
       }
       courseId = course.id;
+      courseMeta = { gradeId: course.gradeId, categoryId: course.categoryId };
       target = { courseId };
     } else if (dto.targetType === 'module') {
       const [row] = await db
@@ -657,6 +693,7 @@ export class AdminMcpService {
         throw new ForbiddenException('Module does not belong to this teacher');
       }
       courseId = row.course.id;
+      courseMeta = { gradeId: row.course.gradeId, categoryId: row.course.categoryId };
       target = { moduleId: row.mod.id };
     } else {
       const [row] = await db
@@ -671,6 +708,7 @@ export class AdminMcpService {
         throw new ForbiddenException('Lesson does not belong to this teacher');
       }
       courseId = row.course.id;
+      courseMeta = { gradeId: row.course.gradeId, categoryId: row.course.categoryId };
       target = { lessonId: row.lesson.id };
     }
 
@@ -722,6 +760,72 @@ export class AdminMcpService {
         displayOrder = Math.max(-1, ...rows.map((r) => r.displayOrder)) + 1;
       }
 
+      const bankIdsByIndex = new Map<number, string>();
+      if (dto.saveToBank === true) {
+        let subjectName: string | null = null;
+        if (courseMeta.categoryId) {
+          const [category] = await tx
+            .select({
+              name: categories.name,
+              nameAr: categories.nameAr,
+              nameEn: categories.nameEn,
+            })
+            .from(categories)
+            .where(eq(categories.id, courseMeta.categoryId))
+            .limit(1);
+          subjectName = category?.name || category?.nameAr || category?.nameEn || null;
+        }
+
+        const existingItems = await tx
+          .select({
+            id: questionBankItems.id,
+            questionType: questionBankItems.questionType,
+            prompt: questionBankItems.prompt,
+            correctAnswer: questionBankItems.correctAnswer,
+          })
+          .from(questionBankItems)
+          .where(eq(questionBankItems.teacherId, teacherId));
+
+        const existingByKey = new Map<string, string>();
+        for (const item of existingItems) {
+          const key = `${item.questionType}\0${item.prompt.trim().toLowerCase()}\0${item.correctAnswer.trim().toLowerCase()}`;
+          if (!existingByKey.has(key)) {
+            existingByKey.set(key, item.id);
+          }
+        }
+
+        for (let i = 0; i < dto.questions.length; i++) {
+          const q = dto.questions[i];
+          const normalizedAnswer =
+            q.questionType === 'TRUE_FALSE' ? q.correctAnswer.toLowerCase() : q.correctAnswer;
+          const key = `${q.questionType}\0${q.prompt.trim().toLowerCase()}\0${normalizedAnswer.trim().toLowerCase()}`;
+          const matchedId = existingByKey.get(key);
+          if (matchedId) {
+            bankIdsByIndex.set(i, matchedId);
+            continue;
+          }
+          const [createdBank] = await tx
+            .insert(questionBankItems)
+            .values({
+              teacherId,
+              subject: subjectName,
+              gradeId: courseMeta.gradeId,
+              difficulty: 'medium',
+              tags: [],
+              questionType: q.questionType as QuestionType,
+              prompt: q.prompt,
+              imageKey: q.imageKey ?? null,
+              options: q.questionType === 'MCQ' ? (q.options ?? null) : null,
+              correctAnswer: normalizedAnswer,
+              explanation: q.explanation ?? null,
+              points: q.points ?? (q.questionType === 'WRITTEN' ? 10 : 1),
+            })
+            .returning({ id: questionBankItems.id });
+          existingByKey.set(key, createdBank.id);
+          bankIdsByIndex.set(i, createdBank.id);
+        }
+      }
+
       const [createdQuiz] = await tx
         .insert(quizzes)
         .values({ ...target, title: dto.title, displayOrder })
@@ -733,6 +837,7 @@ export class AdminMcpService {
             .values(
               dto.questions.map((q, i) => ({
                 quizId: createdQuiz.id,
+                bankItemId: bankIdsByIndex.get(i) ?? null,
                 questionType: q.questionType as QuestionType,
                 prompt: q.prompt,
                 imageKey: q.imageKey ?? null,
@@ -752,17 +857,30 @@ export class AdminMcpService {
       return { quiz: createdQuiz, insertedQuestions: inserted };
     });
 
+    const imageUrls = new Map<string, string | null>();
+    for (const key of new Set(
+      insertedQuestions.map((q) => q.imageKey).filter((k): k is string => !!k),
+    )) {
+      try {
+        imageUrls.set(key, await this.storage.presignedGet(key));
+      } catch {
+        imageUrls.set(key, null);
+      }
+    }
+
     await this.usage.track({
       userId: teacherId,
       role: 'TEACHER',
       event: 'teacher.quiz_created',
       entityId: quiz.id,
-      metadata: { courseId, source: 'admin_mcp' },
+      metadata: { courseId, source: 'admin_mcp', saveToBank: dto.saveToBank === true },
     });
 
     return {
       ...serializeQuiz(quiz),
-      questions: insertedQuestions.map((q) => serializeTeacherQuizQuestion(q, null)),
+      questions: insertedQuestions.map((q) =>
+        serializeTeacherQuizQuestion(q, q.imageKey ? (imageUrls.get(q.imageKey) ?? null) : null),
+      ),
     };
   }
 
