@@ -498,6 +498,7 @@ export class TeacherAssessmentsService {
     user: TeacherActor,
     groupId: string,
     quizId: string,
+    studentId?: string,
   ): Promise<TeacherQuizSubmissions> {
     const { group } = await assertOwnsGroup(user, groupId);
     const [quiz] = await db.select().from(quizzes).where(eq(quizzes.id, quizId));
@@ -521,7 +522,14 @@ export class TeacherAssessmentsService {
       })
       .from(quizAttempts)
       .innerJoin(users, eq(quizAttempts.studentId, users.id))
-      .where(and(eq(quizAttempts.groupId, groupId), eq(quizAttempts.quizId, quizId)))
+      .where(
+        and(
+          eq(quizAttempts.groupId, groupId),
+          eq(quizAttempts.quizId, quizId),
+          isNull(users.deletedAt),
+          ...(studentId ? [eq(quizAttempts.studentId, studentId)] : []),
+        ),
+      )
       .orderBy(asc(quizAttempts.submittedAt));
     const imageUrls = await this.resolveQuestionImageUrls(questions);
     return {

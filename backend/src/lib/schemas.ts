@@ -396,8 +396,11 @@ export const CreateQuizDto = UpsertQuizDto.extend({
   targetType: z.enum(['course', 'module', 'lesson']),
   targetId: uuid,
 });
+export const QuizSubmissionsQueryDto = z.object({
+  studentId: z.string().trim().min(1).max(128).optional(),
+});
 export const GradeQuizAttemptDto = z.object({
-  grades: z.record(z.string(), z.number().min(0).max(1000)),
+  grades: z.record(z.string(), z.number().int().min(0).max(1000)),
 });
 export const MoveQuizDto = z.object({
   direction: z.enum(['up', 'down']),

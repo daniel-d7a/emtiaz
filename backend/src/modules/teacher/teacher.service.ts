@@ -142,8 +142,13 @@ export class TeacherService {
     return this.assessments.moveQuiz(user, quizId, direction);
   }
 
-  quizSubmissions(user: TeacherActor, groupId: string, quizId: string) {
-    return this.assessments.quizSubmissions(user, groupId, quizId);
+  quizSubmissions(
+    user: TeacherActor,
+    groupId: string,
+    quizId: string,
+    studentId?: string,
+  ) {
+    return this.assessments.quizSubmissions(user, groupId, quizId, studentId);
   }
 
   gradeQuizAttempt(

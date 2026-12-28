@@ -13,6 +13,7 @@ import { AdminService } from '../admin/admin.service';
 import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import { serializeGroup, serializeManualGradeColumn } from '../../lib/serializers';
 import type {
+  QuizCellStatus,
   TeacherAttendance,
   TeacherGradebook,
   TeacherGroupStats,
@@ -602,6 +603,7 @@ export class TeacherGradebookService {
       studentQuizAttempts.set(key, list);
     }
     const cells: Record<string, number> = {};
+    const quizCellStatuses: Record<string, QuizCellStatus> = {};
     for (const [key, atts] of studentQuizAttempts.entries()) {
       const graded = atts.filter((a) => !a.pending).sort((a, b) => b.score - a.score);
       const best = graded.length
@@ -615,6 +617,12 @@ export class TeacherGradebookService {
       if (best) {
         cells[key] = best.score;
       }
+      const pendingCount = atts.filter((a) => a.pending).length;
+      quizCellStatuses[key] = {
+        status: pendingCount > 0 ? 'pending' : 'graded',
+        pendingCount,
+        attemptCount: atts.length,
+      };
     }
 
     const attendanceRows =
@@ -804,6 +812,7 @@ export class TeacherGradebookService {
       attendance,
       quizColumns,
       quizCells: cells,
+      quizCellStatuses,
       manualColumns: manualCols.map(serializeManualGradeColumn),
       manualCells: manualVals.map((v) => ({
         columnId: v.columnId,

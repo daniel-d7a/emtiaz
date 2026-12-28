@@ -44,6 +44,7 @@ import type {
   QuestionBankItemDto,
   QuizAttempt,
   QuizAttemptResult,
+  QuizCellStatus,
   QuizPayload,
   QuizResult,
   QuizSubmission,
@@ -514,12 +515,29 @@ function buildTeacherGradebook(state: DemoState, groupId: string): TeacherGradeb
   });
 
   const quizCells: Record<string, number> = {};
+  const quizCellStatuses: Record<string, QuizCellStatus> = {};
   for (const s of enrolledStudents) {
     for (const q of courseQuizzes) {
-      const best = getBestAttempt(state, s.id, groupId, q.id);
+      const matching = state.quizAttempts.filter(
+        (a) => a.studentId === s.id && a.groupId === groupId && a.quizId === q.id,
+      );
+      if (matching.length === 0) continue;
+      const graded = matching.filter((a) => !a.pending).sort((a, b) => b.score - a.score);
+      const best = graded.length
+        ? graded[0]
+        : matching
+            .filter((a) => a.pending)
+            .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime())[0];
+      const key = `${s.id}:${q.id}`;
       if (best) {
-        quizCells[`${s.id}:${q.id}`] = best.score;
+        quizCells[key] = best.score;
       }
+      const pendingCount = matching.filter((a) => a.pending).length;
+      quizCellStatuses[key] = {
+        status: pendingCount > 0 ? 'pending' : 'graded',
+        pendingCount,
+        attemptCount: matching.length,
+      };
     }
   }
 
@@ -571,6 +589,7 @@ function buildTeacherGradebook(state: DemoState, groupId: string): TeacherGradeb
     attendance,
     quizColumns,
     quizCells,
+    quizCellStatuses,
     manualColumns,
     manualCells,
     homeworkColumns,
@@ -2014,8 +2033,9 @@ export async function demoApi<T = any>(
     const [, groupId, quizId] = quizSubsMatch;
     const quiz = state.quizzes.find((q) => q.id === quizId);
     if (!quiz) notFound('Quiz not found');
+    const studentId = search.get('studentId')?.trim() || undefined;
     const attempts = state.quizAttempts.filter(
-      (a) => a.groupId === groupId && a.quizId === quizId,
+      (a) => a.groupId === groupId && a.quizId === quizId && (!studentId || a.studentId === studentId),
     );
     const res: TeacherQuizSubmissions = {
       quiz: { id: quiz.id, title: quiz.title },

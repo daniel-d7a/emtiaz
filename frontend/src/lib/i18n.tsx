@@ -1655,6 +1655,35 @@ const dict = {
     ar: 'تعذر تحميل بعض ملفات الصفحة بسبب توفر إصدار أحدث. حدّث الصفحة للمتابعة بشكل طبيعي.',
     en: 'Some page files could not be loaded because a newer version is live. Refresh the page to continue.',
   },
+  // Gradebook quiz grading status & single-student review
+  quizGradedTooltip: {
+    ar: 'مصحّح بالكامل — اضغط لعرض الإجابات',
+    en: 'Fully graded — click to review answers',
+  },
+  quizPendingTooltip: {
+    ar: 'بانتظار التصحيح اليدوي للأسئلة المقالية',
+    en: 'Pending manual grading for written questions',
+  },
+  quizPendingMultipleTooltip: {
+    ar: 'بانتظار التصحيح اليدوي ({count} محاولات غير مصحّحة)',
+    en: 'Pending manual grading ({count} ungraded attempts)',
+  },
+  quizColumnPendingTooltip: {
+    ar: '{count} طالب/طلاب لديهم محاولات بانتظار التصحيح',
+    en: '{count} student(s) with attempts pending grading',
+  },
+  attemptNumber: { ar: 'المحاولة {n}', en: 'Attempt {n}' },
+  correctLabel: { ar: 'إجابة صحيحة', en: 'Correct' },
+  incorrectLabel: { ar: 'إجابة خاطئة', en: 'Incorrect' },
+  explanationLabel: { ar: 'التوضيح', en: 'Explanation' },
+  invalidWrittenGrade: {
+    ar: 'أدخل درجة صحيحة بين 0 و{max}',
+    en: 'Enter a whole number between 0 and {max}',
+  },
+  noQuizAttempt: {
+    ar: 'لم يؤدِّ الطالب هذا الاختبار بعد',
+    en: 'This student has not attempted this quiz yet',
+  },
 } as const;
 
 export type Key = keyof typeof dict;

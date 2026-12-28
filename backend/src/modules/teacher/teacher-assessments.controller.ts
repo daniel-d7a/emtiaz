@@ -19,6 +19,7 @@ import {
   GradeHomeworkSubmissionDto,
   GradeQuizAttemptDto,
   MoveQuizDto,
+  QuizSubmissionsQueryDto,
   SetGroupHomeworkAccessDto,
   UpdateHomeworkDto,
   UpsertQuizDto,
@@ -190,8 +191,10 @@ export class TeacherAssessmentsController {
     @Req() req: Request,
     @Param('groupId') groupId: string,
     @Param('quizId') quizId: string,
+    @Query(new ZodBodyPipe(QuizSubmissionsQueryDto))
+    query: z.infer<typeof QuizSubmissionsQueryDto>,
   ) {
-    return this.assessments.quizSubmissions(req.user!, groupId, quizId);
+    return this.assessments.quizSubmissions(req.user!, groupId, quizId, query.studentId);
   }
 
   @Put('api/teacher/quiz-attempts/:attemptId/grade')

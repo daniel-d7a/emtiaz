@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, ArrowUpDown, BookOpen, Download, Users } from 'lucide-react';
+import { AlertCircle, ArrowDown, ArrowUp, ArrowUpDown, BookOpen, CheckCircle2, Download, Users } from 'lucide-react';
 import {
   flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, getSortedRowModel,
   useReactTable, type ColumnDef, type PaginationState, type SortingState,
@@ -12,6 +12,13 @@ import { HomeworkSubmissionsDialog } from '../HomeworkGrading';
 import { QuizSubmissionsDialog } from './QuizSubmissionsDialog';
 import { downloadCsv } from './shared';
 import type { TeacherGradebook as Gradebook } from '../../../../../shared/api';
+
+type SubmissionsTarget = {
+  quizId: string;
+  title: string;
+  studentId?: string;
+  studentName?: string;
+};
 
 export function GradebookTab({ groupId }: { groupId: string }) {
   const { t } = useLang();
@@ -60,10 +67,24 @@ export function GradebookTab({ groupId }: { groupId: string }) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState('');
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 12 });
-  const [submissionsFor, setSubmissionsFor] = useState<{ quizId: string; title: string } | null>(null);
+  const [submissionsFor, setSubmissionsFor] = useState<SubmissionsTarget | null>(null);
   const [selectedHomework, setSelectedHomework] = useState<{ id: string; title: string; maxScore: number } | null>(null);
   const manualScore = (studentId: string, columnId: string) =>
     data?.manualCells.find((c) => c.studentId === studentId && c.columnId === columnId)?.score ?? null;
+  const pendingCountByQuiz = useMemo(() => {
+    const counts: Record<string, number> = {};
+    if (!data) return counts;
+    for (const c of data.quizColumns) {
+      let pendingStudents = 0;
+      for (const s of data.students) {
+        if (data.quizCellStatuses?.[`${s.id}:${c.quizId}`]?.status === 'pending') {
+          pendingStudents += 1;
+        }
+      }
+      if (pendingStudents > 0) counts[c.quizId] = pendingStudents;
+    }
+    return counts;
+  }, [data]);
   const columns = useMemo<ColumnDef<Gradebook['students'][number]>[]>(() => {
     if (!data) return [];
     const cols: ColumnDef<Gradebook['students'][number]>[] = [
@@ -81,20 +102,66 @@ export function GradebookTab({ groupId }: { groupId: string }) {
       },
     ];
     for (const c of data.quizColumns) {
+      const pendingStudents = pendingCountByQuiz[c.quizId] ?? 0;
+      const columnPendingTip = t('quizColumnPendingTooltip').replace('{count}', String(pendingStudents));
       cols.push({
         id: `quiz-${c.quizId}`,
-        header: `${c.lessonTitle} (${c.maxScore})`,
-        accessorFn: (s) => data.quizCells[`${s.id}:${c.quizId}`] ?? null,
-        cell: ({ getValue }) => (
-          <button
-            type="button"
-            title={t('viewSubmissions')}
-            onClick={() => setSubmissionsFor({ quizId: c.quizId, title: c.lessonTitle })}
-            className="font-bold tabular-nums text-primary hover:underline"
-          >
-            {(getValue() as number | null) ?? '—'}
-          </button>
+        header: () => (
+          <span className="inline-flex items-center gap-1.5">
+            <span>{c.lessonTitle} (/{c.maxScore})</span>
+            {pendingStudents > 0 && (
+              <span
+                title={columnPendingTip}
+                aria-label={columnPendingTip}
+                className="inline-flex items-center gap-0.5 text-xs font-semibold tabular-nums text-amber-600"
+              >
+                <AlertCircle size={13} aria-hidden="true" className="shrink-0" />
+                <span>{pendingStudents}</span>
+              </span>
+            )}
+          </span>
         ),
+        accessorFn: (s) => data.quizCells[`${s.id}:${c.quizId}`] ?? null,
+        cell: ({ row, getValue }) => {
+          const key = `${row.original.id}:${c.quizId}`;
+          const value = getValue() as number | null;
+          const cellStatus = data.quizCellStatuses?.[key];
+          if (value === null && !cellStatus) {
+            return <span className="text-ink-soft">—</span>;
+          }
+          const isPending = cellStatus?.status === 'pending';
+          const pendingCount = cellStatus?.pendingCount ?? 0;
+          const statusTooltip = isPending
+            ? pendingCount > 1
+              ? t('quizPendingMultipleTooltip').replace('{count}', String(pendingCount))
+              : t('quizPendingTooltip')
+            : t('quizGradedTooltip');
+          return (
+            <button
+              type="button"
+              title={statusTooltip}
+              aria-label={`${value ?? '—'}/${c.maxScore} — ${statusTooltip}`}
+              onClick={() =>
+                setSubmissionsFor({
+                  quizId: c.quizId,
+                  title: c.lessonTitle,
+                  studentId: row.original.id,
+                  studentName: row.original.name,
+                })
+              }
+              className="inline-flex items-center justify-end gap-1.5 rounded-lg px-2 py-1 font-bold tabular-nums text-ink transition-colors hover:bg-background hover:text-primary"
+            >
+              <span>
+                {value ?? '—'} <span className="text-xs font-normal text-ink-soft">/{c.maxScore}</span>
+              </span>
+              {isPending ? (
+                <AlertCircle size={15} aria-hidden="true" className="shrink-0 text-amber-600" />
+              ) : (
+                <CheckCircle2 size={15} aria-hidden="true" className="shrink-0 text-emerald-600" />
+              )}
+            </button>
+          );
+        },
       });
     }
     for (const hw of data.homeworkColumns ?? []) {
@@ -164,7 +231,7 @@ export function GradebookTab({ groupId }: { groupId: string }) {
       });
     }
     return cols;
-  }, [data, t]);
+  }, [data, pendingCountByQuiz, t]);
   const table = useReactTable({
     data: data?.students ?? [],
     columns,
@@ -303,6 +370,8 @@ export function GradebookTab({ groupId }: { groupId: string }) {
           groupId={groupId}
           quizId={submissionsFor.quizId}
           title={submissionsFor.title}
+          studentId={submissionsFor.studentId}
+          studentName={submissionsFor.studentName}
           onClose={() => setSubmissionsFor(null)}
         />
       )}

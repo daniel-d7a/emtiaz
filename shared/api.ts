@@ -1245,12 +1245,19 @@ export type ManualGradeCell = {
   note: string | null;
 };
 
+export type QuizCellStatus = {
+  status: 'graded' | 'pending';
+  pendingCount: number;
+  attemptCount: number;
+};
+
 export type TeacherGradebook = {
   group: Group;
   students: GradebookStudent[];
   attendance: Record<string, number>;
   quizColumns: QuizColumn[];
   quizCells: Record<string, number>;
+  quizCellStatuses?: Record<string, QuizCellStatus>;
   manualColumns: ManualGradeColumn[];
   manualCells: ManualGradeCell[];
   homeworkColumns?: HomeworkColumn[];

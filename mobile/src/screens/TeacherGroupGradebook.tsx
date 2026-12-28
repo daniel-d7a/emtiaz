@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../api';
+import { api, teacherApi } from '../api';
 import { Btn, Card, Empty, ErrorBox, Loading, Text, c, s } from '../ui';
 import { InfoHint } from '../components/InfoHint';
-import type { TeacherGradebook, TeacherQuizSubmissions } from '../../../shared/api';
+import type { TeacherGradebook } from '../../../shared/api';
+
+const STATUS_GRADED_COLOR = '#047857';
+const STATUS_PENDING_COLOR = '#B45309';
 
 function ManualScore({
   groupId,
@@ -77,20 +80,21 @@ function ManualScore({
 function QuizSubmissions({
   groupId,
   quiz,
+  studentId,
+  studentName,
   onClose,
 }: {
   groupId: string;
   quiz: { id: string; title: string };
+  studentId?: string;
+  studentName?: string;
   onClose: () => void;
 }) {
   const qc = useQueryClient();
   const [grades, setGrades] = useState<Record<string, Record<string, string>>>({});
   const submissions = useQuery({
-    queryKey: ['teacher-quiz-submissions', groupId, quiz.id],
-    queryFn: () =>
-      api<TeacherQuizSubmissions>(
-        `/api/teacher/groups/${groupId}/quizzes/${quiz.id}/submissions`,
-      ),
+    queryKey: ['teacher-quiz-submissions', groupId, quiz.id, studentId ?? 'all'],
+    queryFn: () => teacherApi.getQuizSubmissions(groupId, quiz.id, studentId),
   });
   useEffect(() => {
     if (!submissions.data) return;
@@ -124,8 +128,14 @@ function QuizSubmissions({
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <ScrollView style={s.page}>
         <Btn label="رجوع" variant="ghost" onPress={onClose} />
-        <Text style={s.h1}>{quiz.title}</Text>
+        <Text style={[s.h1, studentName ? { marginBottom: 4 } : null]}>{quiz.title}</Text>
+        {studentName ? (
+          <Text style={{ color: c.inkSoft, fontSize: 15, fontWeight: '600', marginBottom: 12 }}>
+            {studentName}
+          </Text>
+        ) : null}
         {submissions.error ? <ErrorBox error={submissions.error} /> : null}
+        {grade.error ? <ErrorBox error={grade.error} /> : null}
         {!submissions.data ? <Loading /> : null}
         {submissions.data?.submissions.length === 0 ? <Empty text="لا توجد إجابات بعد" /> : null}
         {submissions.data?.submissions.map((submission) => {
@@ -185,7 +195,12 @@ function QuizSubmissions({
 
 export default function TeacherGroupGradebook({ groupId }: { groupId: string }) {
   const [filter, setFilter] = useState('');
-  const [openQuiz, setOpenQuiz] = useState<{ id: string; title: string } | null>(null);
+  const [openQuiz, setOpenQuiz] = useState<{
+    id: string;
+    title: string;
+    studentId?: string;
+    studentName?: string;
+  } | null>(null);
   const gradebook = useQuery({
     queryKey: ['teacher-gradebook', groupId],
     queryFn: () => api<TeacherGradebook>(`/api/teacher/groups/${groupId}/gradebook`),
@@ -243,12 +258,32 @@ export default function TeacherGroupGradebook({ groupId }: { groupId: string }) 
               <Text style={s.label}>درجات الاختبارات</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {data.quizColumns.map((column) => {
-                  const value = data.quizCells[`${student.id}:${column.quizId}`];
+                  const key = `${student.id}:${column.quizId}`;
+                  const value = data.quizCells[key];
+                  const cellStatus = data.quizCellStatuses?.[key];
+                  const isPending = cellStatus?.status === 'pending';
+                  const isGraded = cellStatus?.status === 'graded';
+                  const pendingCount = cellStatus?.pendingCount ?? 0;
+                  const statusLabel = isPending
+                    ? pendingCount > 1
+                      ? `بانتظار التصحيح (${pendingCount} محاولات)`
+                      : 'بانتظار التصحيح'
+                    : isGraded
+                      ? 'تم التصحيح'
+                      : 'لم يحل الاختبار';
                   return (
                     <Pressable
                       key={column.quizId}
                       accessibilityRole="button"
-                      onPress={() => setOpenQuiz({ id: column.quizId, title: column.lessonTitle })}
+                      accessibilityLabel={`${column.lessonTitle}: ${value ?? '—'} من ${column.maxScore} — ${statusLabel}`}
+                      onPress={() =>
+                        setOpenQuiz({
+                          id: column.quizId,
+                          title: column.lessonTitle,
+                          studentId: student.id,
+                          studentName: student.name,
+                        })
+                      }
                       style={{
                         borderWidth: 1,
                         borderColor: c.line,
@@ -259,9 +294,30 @@ export default function TeacherGroupGradebook({ groupId }: { groupId: string }) 
                       }}
                     >
                       <Text style={{ color: c.inkSoft, fontSize: 11 }}>{column.lessonTitle}</Text>
-                      <Text style={{ fontWeight: '700', color: c.primaryDark }}>
-                        {value ?? '—'} / {column.maxScore}
-                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Text
+                          style={{
+                            fontWeight: '700',
+                            color: c.primaryDark,
+                            fontVariant: ['tabular-nums'],
+                          }}
+                        >
+                          {value ?? '—'} / {column.maxScore}
+                        </Text>
+                        {isPending ? (
+                          <Text
+                            style={{ fontSize: 12, fontWeight: '700', color: STATUS_PENDING_COLOR }}
+                          >
+                            ⏳
+                          </Text>
+                        ) : isGraded ? (
+                          <Text
+                            style={{ fontSize: 12, fontWeight: '700', color: STATUS_GRADED_COLOR }}
+                          >
+                            ✓
+                          </Text>
+                        ) : null}
+                      </View>
                     </Pressable>
                   );
                 })}
@@ -305,7 +361,13 @@ export default function TeacherGroupGradebook({ groupId }: { groupId: string }) 
         </Card>
       ))}
       {openQuiz ? (
-        <QuizSubmissions groupId={groupId} quiz={openQuiz} onClose={() => setOpenQuiz(null)} />
+        <QuizSubmissions
+          groupId={groupId}
+          quiz={openQuiz}
+          studentId={openQuiz.studentId}
+          studentName={openQuiz.studentName}
+          onClose={() => setOpenQuiz(null)}
+        />
       ) : null}
     </View>
   );

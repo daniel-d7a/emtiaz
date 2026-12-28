@@ -1312,6 +1312,270 @@ describe('Phase 4: teacher endpoints', () => {
         await testPool.query(`DELETE FROM homework WHERE id = $1`, [hw.id]);
       }
     });
+
+    it('reports quizCellStatuses for auto-graded, pending written, manually graded, mixed, and unattempted cells', async () => {
+      const s1 = await getUserByEmail(STUDENT1.email);
+      const s2 = await getUserByEmail(STUDENT2.email);
+      const createdQuizIds: string[] = [];
+
+      try {
+        const autoQuiz = (
+          await t.post(`/api/teacher/courses/${world.courseId}/quizzes`).send({
+            targetType: 'lesson',
+            targetId: world.lesson1,
+            title: 'Status Auto Quiz',
+            questions: [
+              { questionType: 'TRUE_FALSE', prompt: 'Sun rises in the east', correctAnswer: 'true', points: 5 },
+            ],
+          })
+        ).body;
+        createdQuizIds.push(autoQuiz.id);
+
+        const writtenQuiz = (
+          await t.post(`/api/teacher/courses/${world.courseId}/quizzes`).send({
+            targetType: 'lesson',
+            targetId: world.lesson1,
+            title: 'Status Written Quiz',
+            questions: [
+              { questionType: 'TRUE_FALSE', prompt: 'Water is H2O', correctAnswer: 'true', points: 2 },
+              { questionType: 'WRITTEN', prompt: 'Explain condensation', correctAnswer: 'Gas to liquid', points: 8 },
+            ],
+          })
+        ).body;
+        createdQuizIds.push(writtenQuiz.id);
+
+        const mixedQuiz = (
+          await t.post(`/api/teacher/courses/${world.courseId}/quizzes`).send({
+            targetType: 'lesson',
+            targetId: world.lesson1,
+            title: 'Status Mixed Quiz',
+            questions: [
+              { questionType: 'WRITTEN', prompt: 'Explain evaporation', correctAnswer: 'Liquid to gas', points: 10 },
+            ],
+          })
+        ).body;
+        createdQuizIds.push(mixedQuiz.id);
+
+        // 1) Auto-graded attempt for s1 (s2 has no attempt)
+        await testPool.query(
+          `INSERT INTO quiz_attempts (quiz_id, student_id, group_id, score, max_score, pending, answers_json)
+           VALUES ($1, $2, $3, 5, 5, false, '{}')`,
+          [autoQuiz.id, s1.id, world.group1],
+        );
+
+        // 2) Pending written attempt for s1 (s2 has no attempt)
+        const pendingWrittenAttempt = (
+          await testPool.query(
+            `INSERT INTO quiz_attempts (quiz_id, student_id, group_id, score, max_score, pending, answers_json)
+             VALUES ($1, $2, $3, 2, 10, true, $4)
+             RETURNING id`,
+            [writtenQuiz.id, s1.id, world.group1, JSON.stringify({ [writtenQuiz.questions[0].id]: 'true', [writtenQuiz.questions[1].id]: 'Cooling gas' })],
+          )
+        ).rows[0];
+
+        // 3) Mixed attempts for s1: one graded (score 9) + one pending (score 0)
+        await testPool.query(
+          `INSERT INTO quiz_attempts (quiz_id, student_id, group_id, score, max_score, pending, answers_json, written_grades, submitted_at)
+           VALUES
+             ($1, $2, $3, 9, 10, false, '{}', $4, now() - interval '1 hour'),
+             ($1, $2, $3, 0, 10, true, '{}', NULL, now())`,
+          [mixedQuiz.id, s1.id, world.group1, JSON.stringify({ [mixedQuiz.questions[0].id]: 9 })],
+        );
+
+        const gbPending = (await t.get(`/api/teacher/groups/${world.group1}/gradebook`)).body;
+        expect(gbPending.quizCells[`${s1.id}:${autoQuiz.id}`]).toBe(5);
+        expect(gbPending.quizCellStatuses[`${s1.id}:${autoQuiz.id}`]).toEqual({
+          status: 'graded',
+          pendingCount: 0,
+          attemptCount: 1,
+        });
+        expect(gbPending.quizCells[`${s1.id}:${writtenQuiz.id}`]).toBe(2);
+        expect(gbPending.quizCellStatuses[`${s1.id}:${writtenQuiz.id}`]).toEqual({
+          status: 'pending',
+          pendingCount: 1,
+          attemptCount: 1,
+        });
+        // Mixed: quizCells keeps best graded score (9), status stays pending with pendingCount=1, attemptCount=2
+        expect(gbPending.quizCells[`${s1.id}:${mixedQuiz.id}`]).toBe(9);
+        expect(gbPending.quizCellStatuses[`${s1.id}:${mixedQuiz.id}`]).toEqual({
+          status: 'pending',
+          pendingCount: 1,
+          attemptCount: 2,
+        });
+        // No-attempt student omitted from both quizCells and quizCellStatuses
+        for (const qid of [autoQuiz.id, writtenQuiz.id, mixedQuiz.id]) {
+          expect(gbPending.quizCells[`${s2.id}:${qid}`]).toBeUndefined();
+          expect(gbPending.quizCellStatuses[`${s2.id}:${qid}`]).toBeUndefined();
+        }
+
+        // 4) Manually grade the pending written attempt -> status becomes graded
+        const gradeRes = await t
+          .put(`/api/teacher/quiz-attempts/${pendingWrittenAttempt.id}/grade`)
+          .send({ grades: { [writtenQuiz.questions[1].id]: 7 } });
+        expect(gradeRes.status).toBe(200);
+
+        const gbGraded = (await t.get(`/api/teacher/groups/${world.group1}/gradebook`)).body;
+        expect(gbGraded.quizCells[`${s1.id}:${writtenQuiz.id}`]).toBe(9);
+        expect(gbGraded.quizCellStatuses[`${s1.id}:${writtenQuiz.id}`]).toEqual({
+          status: 'graded',
+          pendingCount: 0,
+          attemptCount: 1,
+        });
+      } finally {
+        if (createdQuizIds.length) {
+          await testPool.query(`DELETE FROM quizzes WHERE id = ANY($1)`, [createdQuizIds]);
+        }
+      }
+    });
+
+    it('filters quiz submissions by studentId, rejects blank studentId with 400, and enforces 403 for wrong teacher/role', async () => {
+      const s1 = await getUserByEmail(STUDENT1.email);
+      const s2 = await getUserByEmail(STUDENT2.email);
+      const wrongTeacherEmail = 'quiz-sub-stranger@teacher.om';
+      const studentSession = (await login(server, STUDENT1.email, STUDENT1.password)).session;
+      let quizId: string | undefined;
+      let wrongTeacherId: string | undefined;
+
+      try {
+        await request(server)
+          .post('/api/onboarding/teacher')
+          .send({
+            ...TEACHER,
+            email: wrongTeacherEmail,
+            phoneNumber: '+96890000044',
+          });
+        wrongTeacherId = (await getUserByEmail(wrongTeacherEmail)).id;
+        const wrongTeacher = (await login(server, wrongTeacherEmail, TEACHER.password)).session;
+
+        const created = (
+          await t.post(`/api/teacher/courses/${world.courseId}/quizzes`).send({
+            targetType: 'lesson',
+            targetId: world.lesson1,
+            title: 'Filter Test Quiz',
+            questions: [
+              { questionType: 'WRITTEN', prompt: 'Describe velocity', correctAnswer: 'Speed with direction', points: 10 },
+            ],
+          })
+        ).body;
+        quizId = created.id;
+        const qId = created.questions[0].id;
+
+        await testPool.query(
+          `INSERT INTO quiz_attempts (quiz_id, student_id, group_id, score, max_score, pending, answers_json)
+           VALUES
+             ($1, $2, $4, 0, 10, true, $5),
+             ($1, $3, $4, 0, 10, true, $6)`,
+          [
+            quizId,
+            s1.id,
+            s2.id,
+            world.group1,
+            JSON.stringify({ [qId]: 's1 secret answer' }),
+            JSON.stringify({ [qId]: 's2 secret answer' }),
+          ],
+        );
+
+        const baseUrl = `/api/teacher/groups/${world.group1}/quizzes/${quizId}/submissions`;
+
+        // Filtered to s1 -> only s1 returned
+        const onlyS1 = await t.get(baseUrl).query({ studentId: s1.id });
+        expect(onlyS1.status).toBe(200);
+        expect(onlyS1.body.submissions).toHaveLength(1);
+        expect(onlyS1.body.submissions[0].student.id).toBe(s1.id);
+        expect(onlyS1.body.submissions[0].answers[qId]).toBe('s1 secret answer');
+
+        // Unrelated / non-attempted student text ID -> empty submissions
+        const noAttempt = await t.get(baseUrl).query({ studentId: 'better-auth-nonexistent-id' });
+        expect(noAttempt.status).toBe(200);
+        expect(noAttempt.body.submissions).toEqual([]);
+
+        // Empty or whitespace-only studentId -> 400 (never falls back to all students)
+        expect((await t.get(`${baseUrl}?studentId=`)).status).toBe(400);
+        expect((await t.get(`${baseUrl}?studentId=%20%20%20`)).status).toBe(400);
+
+        // Wrong teacher & student role -> 403
+        expect((await wrongTeacher.get(baseUrl).query({ studentId: s1.id })).status).toBe(403);
+        expect((await studentSession.get(baseUrl).query({ studentId: s1.id })).status).toBe(403);
+      } finally {
+        if (quizId) {
+          await testPool.query(`DELETE FROM quizzes WHERE id = $1`, [quizId]);
+        }
+        if (wrongTeacherId) {
+          await testPool.query(`DELETE FROM "user" WHERE id = $1`, [wrongTeacherId]);
+        }
+      }
+    });
+
+    it('excludes soft-deleted students from quiz submissions in both group-wide and studentId-filtered modes', async () => {
+      const s1 = await getUserByEmail(STUDENT1.email);
+      const deletedId = 'soft-deleted-quiz-sub-student';
+      let quizId: string | undefined;
+
+      try {
+        await testPool.query(
+          `INSERT INTO "user" (id, name, email, phone_number, role, is_active, deleted_at)
+           VALUES ($1, 'Deleted Student PII', 'deleted-quiz-sub@test.om', '+96891119988', 'STUDENT', false, now())
+           ON CONFLICT (id) DO UPDATE SET deleted_at = now(), is_active = false`,
+          [deletedId],
+        );
+        await testPool.query(
+          `INSERT INTO group_students (group_id, student_id)
+           VALUES ($1, $2)
+           ON CONFLICT DO NOTHING`,
+          [world.group1, deletedId],
+        );
+
+        const created = (
+          await t.post(`/api/teacher/courses/${world.courseId}/quizzes`).send({
+            targetType: 'lesson',
+            targetId: world.lesson1,
+            title: 'Soft Delete Guard Quiz',
+            questions: [
+              { questionType: 'WRITTEN', prompt: 'Explain inertia', correctAnswer: 'Resistance to change', points: 10 },
+            ],
+          })
+        ).body;
+        quizId = created.id;
+        const qId = created.questions[0].id;
+
+        await testPool.query(
+          `INSERT INTO quiz_attempts (quiz_id, student_id, group_id, score, max_score, pending, answers_json)
+           VALUES
+             ($1, $2, $4, 0, 10, true, $5),
+             ($1, $3, $4, 0, 10, true, $6)`,
+          [
+            quizId,
+            s1.id,
+            deletedId,
+            world.group1,
+            JSON.stringify({ [qId]: 'active student answer' }),
+            JSON.stringify({ [qId]: 'deleted student private answer' }),
+          ],
+        );
+
+        const baseUrl = `/api/teacher/groups/${world.group1}/quizzes/${quizId}/submissions`;
+
+        // Group-wide mode excludes soft-deleted student
+        const groupWide = await t.get(baseUrl);
+        expect(groupWide.status).toBe(200);
+        expect(groupWide.body.submissions).toHaveLength(1);
+        expect(groupWide.body.submissions[0].student.id).toBe(s1.id);
+        expect(JSON.stringify(groupWide.body.submissions)).not.toContain('Deleted Student PII');
+        expect(JSON.stringify(groupWide.body.submissions)).not.toContain('+96891119988');
+        expect(JSON.stringify(groupWide.body.submissions)).not.toContain('deleted student private answer');
+
+        // Explicit ?studentId=<deletedStudentId> returns empty array with no PII/answers leaked
+        const filteredDeleted = await t.get(baseUrl).query({ studentId: deletedId });
+        expect(filteredDeleted.status).toBe(200);
+        expect(filteredDeleted.body.submissions).toEqual([]);
+      } finally {
+        if (quizId) {
+          await testPool.query(`DELETE FROM quizzes WHERE id = $1`, [quizId]);
+        }
+        await testPool.query(`DELETE FROM group_students WHERE student_id = $1`, [deletedId]);
+        await testPool.query(`DELETE FROM "user" WHERE id = $1`, [deletedId]);
+      }
+    });
   });
 
   describe('storage', () => {

@@ -99,6 +99,7 @@ import type {
   StartQuizResponse,
   TeacherQuiz,
   TeacherQuizQuestion,
+  TeacherQuizSubmissions,
   CertificateStatus,
   CertificateDto,
   IssueCertificatesDto,
@@ -255,6 +256,7 @@ export type {
   StartQuizResponse,
   TeacherQuiz,
   TeacherQuizQuestion,
+  TeacherQuizSubmissions,
   CertificateStatus,
   CertificateDto,
   IssueCertificatesDto,
@@ -493,6 +495,14 @@ export const teacherApi = {
     api<GroupHomeworkAccessDto>(`/api/teacher/groups/${groupId}/homework/${homeworkId}/access`, { method: 'PUT', body: dto }),
   getHomeworkSubmissions: (groupId: string, homeworkId: string) =>
     api<HomeworkRosterSummaryDto>(`/api/teacher/groups/${groupId}/homework/${homeworkId}/submissions`),
+  getQuizSubmissions: (groupId: string, quizId: string, studentId?: string) => {
+    const qs = new URLSearchParams();
+    if (studentId) qs.set('studentId', studentId);
+    const q = qs.toString();
+    return api<TeacherQuizSubmissions>(
+      `/api/teacher/groups/${groupId}/quizzes/${quizId}/submissions${q ? `?${q}` : ''}`,
+    );
+  },
   gradeHomeworkSubmission: (groupId: string, homeworkId: string, studentId: string, dto: GradeHomeworkSubmissionDto) =>
     api<HomeworkSubmissionDto>(`/api/teacher/groups/${groupId}/homework/${homeworkId}/submissions/${studentId}/grade`, { method: 'POST', body: dto }),
   getEntryCodeUsages: (
