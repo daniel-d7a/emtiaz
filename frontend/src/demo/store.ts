@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react';
 import type { Session, SessionUser } from '../../../shared/api';
 import { createDemoSeed, type DemoRole, type DemoState } from './seed';
 
-export const DEMO_STORAGE_KEY = 'emtyaz:demo:state:v1';
+const LEGACY_DEMO_STORAGE_KEY = 'emtyaz:demo:state:v1';
+export const DEMO_STORAGE_KEY = 'emtyaz:demo:state:v2';
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -34,17 +35,41 @@ function getStorage(): Storage | null {
   return null;
 }
 
+function migrateLegacyDemoState(storage: Storage): DemoState | null {
+  const legacyRaw = storage.getItem(LEGACY_DEMO_STORAGE_KEY);
+  if (!legacyRaw) return null;
+  let role: DemoRole = 'TEACHER';
+  try {
+    const parsed = JSON.parse(legacyRaw) as { activeRole?: DemoRole };
+    if (
+      parsed.activeRole === 'TEACHER' ||
+      parsed.activeRole === 'STUDENT' ||
+      parsed.activeRole === 'PARENT'
+    ) {
+      role = parsed.activeRole;
+    }
+  } catch {
+    // Ignore malformed legacy state and reseed with default role.
+  }
+  const fresh = createDemoSeed(role);
+  storage.removeItem(LEGACY_DEMO_STORAGE_KEY);
+  storage.setItem(DEMO_STORAGE_KEY, JSON.stringify(fresh));
+  emitChange();
+  return fresh;
+}
+
 export function isDemoMode(): boolean {
   const storage = getStorage();
   if (!storage) return false;
-  return storage.getItem(DEMO_STORAGE_KEY) !== null;
+  if (storage.getItem(DEMO_STORAGE_KEY) !== null) return true;
+  return migrateLegacyDemoState(storage) !== null;
 }
 
 export function loadDemoState(): DemoState | null {
   const storage = getStorage();
   if (!storage) return null;
   const raw = storage.getItem(DEMO_STORAGE_KEY);
-  if (!raw) return null;
+  if (!raw) return migrateLegacyDemoState(storage);
   try {
     const parsed = JSON.parse(raw) as DemoState;
     if (parsed && parsed.version === 1) {
@@ -105,6 +130,7 @@ export function resetDemo(): DemoState {
 export function exitDemo(): void {
   const storage = getStorage();
   if (!storage) return;
+  storage.removeItem(LEGACY_DEMO_STORAGE_KEY);
   storage.removeItem(DEMO_STORAGE_KEY);
   emitChange();
 }
@@ -154,7 +180,7 @@ export function getDemoUser(state: DemoState): SessionUser {
     phoneNumber: student.phoneNumber,
     gradeId: student.gradeId,
     mustChangePassword: false,
-    country: 'OM',
+    country: 'OTHER',
     onboardingCompletedAt: state.teacher.onboardingCompletedAt,
     monitoringCode: student.monitoringCode,
     image: null,

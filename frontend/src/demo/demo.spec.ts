@@ -77,6 +77,22 @@ describe('Interactive Demo Sandbox', () => {
     expect(sessionStorage.getItem(DEMO_STORAGE_KEY)).toBeNull();
   });
 
+  it('migrates legacy v1 sessionStorage demo state to fresh country-neutral seed while keeping role', () => {
+    sessionStorage.setItem(
+      'emtyaz:demo:state:v1',
+      JSON.stringify({ version: 1, activeRole: 'STUDENT', students: [{ name: 'يوسف بن سالم الحارثي' }] }),
+    );
+
+    expect(isDemoMode()).toBe(true);
+    expect(sessionStorage.getItem('emtyaz:demo:state:v1')).toBeNull();
+    expect(sessionStorage.getItem(DEMO_STORAGE_KEY)).not.toBeNull();
+
+    const migrated = loadDemoState();
+    expect(migrated?.activeRole).toBe('STUDENT');
+    expect(migrated?.students[0].name).toBe('يوسف سالم');
+    expect(migrated?.teacher.country).toBe('OTHER');
+  });
+
   it('shares teacher lesson unlock state with student curriculum and resets cleanly', async () => {
     enterDemo('TEACHER');
 

@@ -652,7 +652,7 @@ function buildPublicPlans(): PublicPlansResponse {
     ],
     yearlyPlanDiscountEnabled: false,
     supportWhatsapp: '+201551937083',
-    defaultCurrency: 'OMR',
+    defaultCurrency: 'USD',
   };
 }
 
@@ -925,7 +925,7 @@ function getActiveUser(state: DemoState): User {
     phoneNumber: student.phoneNumber,
     phoneNumberVerified: true,
     role: 'STUDENT',
-    country: 'OM',
+    country: 'OTHER',
     onboardingCompletedAt: state.teacher.onboardingCompletedAt,
     monitoringCode: student.monitoringCode,
     landingSlug: null,
@@ -1802,7 +1802,7 @@ export async function demoApi<T = any>(
           existing = {
             id: demoId('student'),
             name: String(row.name).trim(),
-            email: `${demoId('st')}@demo.emtyaz.om`,
+            email: `${demoId('st')}@demo.emtyazapp.com`,
             phoneNumber: String(row.phoneNumber),
             gradeId: course.gradeId ?? 'grade-11',
             monitoringCode: Math.random().toString(36).slice(2, 10).toUpperCase(),
@@ -2713,7 +2713,7 @@ export async function demoApi<T = any>(
       source: 'manual',
       startsAt: dto.startsAt,
       endsAt: dto.endsAt,
-      teacherTimezone: dto.teacherTimezone ?? 'Asia/Muscat',
+      teacherTimezone: dto.teacherTimezone ?? 'UTC',
       autoMarkAttendance: Boolean(dto.autoMarkAttendance),
       joinCount: 0,
       createdAt: nowIso,
