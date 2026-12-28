@@ -75,7 +75,7 @@ export function PublicFooter({
         </section>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-xs text-ink-soft sm:col-span-2">
-        <span>{t('appName')}</span>
+        <span>{t('poweredBy')}</span>
         <div className="flex items-center gap-4">
           <Link to="/terms" className="font-semibold text-primary hover:underline">
             {t('termsOfService')}

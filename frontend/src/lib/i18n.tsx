@@ -6,6 +6,7 @@ export type Lang = 'ar' | 'en';
 const dict = {
   // shared
   appName: { ar: 'امتياز', en: 'Emtyaz' },
+  poweredBy: { ar: 'مدعوم بواسطة امتياز', en: 'Powered by Emtyaz' },
   tagline: { ar: 'منصة إدارة تعلّم بسيطة للمعلمين والطلبة في سلطنة عُمان', en: 'A simple LMS for teachers and students in the Sultanate of Oman' },
   login: { ar: 'تسجيل الدخول', en: 'Log in' },
   logout: { ar: 'خروج', en: 'Log out' },
