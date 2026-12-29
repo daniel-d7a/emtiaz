@@ -14,7 +14,7 @@ export function PlanFormDialog({
   plan?: Plan;
   onClose: () => void;
 }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const qc = useQueryClient();
   const isEdit = Boolean(plan);
 
@@ -39,6 +39,11 @@ export function PlanFormDialog({
   const [maxGroups, setMaxGroups] = useState<string>(
     plan?.maxGroups != null ? String(plan.maxGroups) : '',
   );
+  const [googleMeetEnabled, setGoogleMeetEnabled] = useState(plan?.googleMeetEnabled ?? false);
+  const [maxMonthlyLiveSessions, setMaxMonthlyLiveSessions] = useState<string>(
+    plan?.maxMonthlyLiveSessions != null ? String(plan.maxMonthlyLiveSessions) : '',
+  );
+  const [maxSessionsError, setMaxSessionsError] = useState<string | undefined>(undefined);
   const [trialDays, setTrialDays] = useState(plan?.trialDays ?? 0);
   const [isPublic, setIsPublic] = useState(plan?.isPublic ?? false);
   const [displayOrder, setDisplayOrder] = useState(plan?.displayOrder ?? 0);
@@ -60,6 +65,11 @@ export function PlanFormDialog({
         maxStudents: maxStudents.trim() ? Number(maxStudents) : null,
         maxStorageBytes: storageGb.trim() ? Math.round(Number(storageGb) * 1073741824) : null,
         maxGroups: maxGroups.trim() ? Number(maxGroups) : null,
+        googleMeetEnabled,
+        maxMonthlyLiveSessions:
+          googleMeetEnabled && maxMonthlyLiveSessions.trim()
+            ? Number(maxMonthlyLiveSessions.trim())
+            : null,
         trialDays: Number(trialDays),
         isPublic,
         displayOrder: Number(displayOrder),
@@ -76,13 +86,30 @@ export function PlanFormDialog({
     onError: (err: any) => toast.error(err.message),
   });
 
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (googleMeetEnabled && maxMonthlyLiveSessions.trim()) {
+      const parsed = Number(maxMonthlyLiveSessions.trim());
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 2_147_483_647) {
+        setMaxSessionsError(
+          lang === 'ar'
+            ? 'أدخل عدداً صحيحاً موجباً بين 1 و 2,147,483,647'
+            : 'Enter a positive integer between 1 and 2,147,483,647',
+        );
+        return;
+      }
+    }
+    setMaxSessionsError(undefined);
+    mutation.mutate();
+  };
+
   return (
     <Dialog
       open={open}
       onOpenChange={(v) => !v && onClose()}
       title={plan ? `${t('editPlan')}: ${plan.slug}` : t('createPlan')}
     >
-      <div className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-4">
         {isEdit ? (
           <div className="grid gap-3 sm:grid-cols-3">
             <Input label={t('planNameAr')} value={nameAr} onChange={(e) => setNameAr(e.target.value)} required />
@@ -118,6 +145,36 @@ export function PlanFormDialog({
           <Input label={t('maxStorageBytes')} type="number" placeholder={t('unlimited')} value={storageGb} onChange={(e) => setStorageGb(e.target.value)} />
           <Input label={t('maxGroups')} type="number" placeholder={t('unlimited')} value={maxGroups} onChange={(e) => setMaxGroups(e.target.value)} />
         </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex items-center gap-2 pt-6">
+            <input
+              type="checkbox"
+              checked={googleMeetEnabled}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setGoogleMeetEnabled(checked);
+                if (!checked) setMaxSessionsError(undefined);
+              }}
+              className="h-4 w-4 rounded border-line text-primary focus:ring-primary"
+            />
+            <span className="text-sm font-semibold text-ink">{t('googleMeetEnabled')}</span>
+          </label>
+          <Input
+            label={t('maxMonthlyLiveSessions')}
+            type="number"
+            min={1}
+            max={2_147_483_647}
+            step={1}
+            placeholder={t('unlimited')}
+            disabled={!googleMeetEnabled}
+            value={maxMonthlyLiveSessions}
+            error={maxSessionsError}
+            onChange={(e) => {
+              setMaxMonthlyLiveSessions(e.target.value);
+              if (maxSessionsError) setMaxSessionsError(undefined);
+            }}
+          />
+        </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <Input label={t('trialDays')} type="number" value={trialDays} onChange={(e) => setTrialDays(Number(e.target.value))} />
           <Input label={t('displayOrder')} type="number" value={displayOrder} onChange={(e) => setDisplayOrder(Number(e.target.value))} />
@@ -132,12 +189,12 @@ export function PlanFormDialog({
           </label>
         </div>
         <div className="mt-5 flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>{t('cancel')}</Button>
-          <Button variant="primary" disabled={mutation.isPending} onClick={() => mutation.mutate()}>
+          <Button type="button" variant="ghost" onClick={onClose}>{t('cancel')}</Button>
+          <Button type="submit" variant="primary" disabled={mutation.isPending}>
             {isEdit ? t('saveSettings') : t('createPlan')}
           </Button>
         </div>
-      </div>
+      </form>
     </Dialog>
   );
 }

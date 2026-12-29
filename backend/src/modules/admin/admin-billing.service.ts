@@ -85,6 +85,8 @@ export class AdminBillingService {
     maxStudents?: number | null;
     maxStorageBytes?: number | null;
     maxGroups?: number | null;
+    googleMeetEnabled?: boolean;
+    maxMonthlyLiveSessions?: number | null;
     trialDays?: number;
     isPublic?: boolean;
     isDefault?: boolean;
@@ -118,6 +120,8 @@ export class AdminBillingService {
         maxStudents: dto.maxStudents ?? null,
         maxStorageBytes: dto.maxStorageBytes ?? null,
         maxGroups: dto.maxGroups ?? null,
+        googleMeetEnabled: dto.googleMeetEnabled ?? false,
+        maxMonthlyLiveSessions: dto.maxMonthlyLiveSessions ?? null,
         trialDays: dto.trialDays ?? 0,
         isPublic: dto.isPublic ?? false,
         isDefault: dto.isDefault ?? false,
@@ -147,6 +151,8 @@ export class AdminBillingService {
       maxStudents?: number | null;
       maxStorageBytes?: number | null;
       maxGroups?: number | null;
+      googleMeetEnabled?: boolean;
+      maxMonthlyLiveSessions?: number | null;
       trialDays?: number;
       isPublic?: boolean;
       isDefault?: boolean;
@@ -424,6 +430,8 @@ export class AdminBillingService {
           maxStudents: plan.maxStudents,
           maxStorageBytes: plan.maxStorageBytes,
           maxGroups: plan.maxGroups,
+          googleMeetEnabled: plan.googleMeetEnabled,
+          maxMonthlyLiveSessions: plan.maxMonthlyLiveSessions,
           startsAt: now,
           endsAt,
           source: 'ADMIN_PAID',
@@ -540,6 +548,8 @@ export class AdminBillingService {
           maxStudents: plan.maxStudents,
           maxStorageBytes: plan.maxStorageBytes,
           maxGroups: plan.maxGroups,
+          googleMeetEnabled: plan.googleMeetEnabled,
+          maxMonthlyLiveSessions: plan.maxMonthlyLiveSessions,
           startsAt: now,
           endsAt: new Date(now.getTime() + dto.durationDays * DAY_MS),
           source: 'ADMIN_TRIAL',
@@ -578,6 +588,8 @@ export class AdminBillingService {
           maxStudents: plan.maxStudents,
           maxStorageBytes: plan.maxStorageBytes,
           maxGroups: plan.maxGroups,
+          googleMeetEnabled: plan.googleMeetEnabled,
+          maxMonthlyLiveSessions: plan.maxMonthlyLiveSessions,
           startsAt: now,
           endsAt: new Date(baseTime + dto.durationDays * DAY_MS),
           source: 'ADMIN_TRIAL',

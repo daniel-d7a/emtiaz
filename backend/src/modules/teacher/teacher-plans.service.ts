@@ -48,6 +48,8 @@ export class TeacherPlansService {
           maxStorageBytes:
             activeSub.maxStorageBytes != null ? Number(activeSub.maxStorageBytes) : null,
           maxGroups: activeSub.maxGroups,
+          googleMeetEnabled: activeSub.googleMeetEnabled,
+          maxMonthlyLiveSessions: activeSub.maxMonthlyLiveSessions ?? null,
           startsAt: activeSub.startsAt.toISOString(),
           endsAt: activeSub.endsAt ? activeSub.endsAt.toISOString() : null,
           source: activeSub.source,
@@ -87,6 +89,8 @@ export class TeacherPlansService {
         maxStudents: freeMaxStudents,
         maxStorageBytes: freeMaxStorageBytes,
         maxGroups: freeMaxGroups,
+        googleMeetEnabled: freePlan?.googleMeetEnabled ?? false,
+        maxMonthlyLiveSessions: freePlan?.maxMonthlyLiveSessions ?? null,
         startsAt: null,
         endsAt: null,
         source: 'FREE',
@@ -158,6 +162,28 @@ export class TeacherPlansService {
     return { upgradeOptions, customPlanPrompt };
   }
 
+  async throwFeatureLocked(
+    teacherId: string,
+    feature: 'GOOGLE_MEET',
+    currentTierRank: number,
+    currency: Currency,
+  ): Promise<never> {
+    const { upgradeOptions, customPlanPrompt } = await this.getUpgradeOptions(
+      teacherId,
+      currentTierRank,
+      currency,
+    );
+    throw new HttpException(
+      {
+        error: 'FEATURE_LOCKED',
+        feature,
+        upgradeOptions,
+        customPlanPrompt,
+      },
+      HttpStatus.FORBIDDEN,
+    );
+  }
+
   async throwPlanLimitReached(
     teacherId: string,
     limitType: PlanLimitType,
@@ -165,6 +191,7 @@ export class TeacherPlansService {
     limit: number,
     currentTierRank: number,
     currency: Currency,
+    status: HttpStatus = HttpStatus.PAYMENT_REQUIRED,
   ): Promise<never> {
     const { upgradeOptions, customPlanPrompt } = await this.getUpgradeOptions(
       teacherId,
@@ -180,7 +207,7 @@ export class TeacherPlansService {
         upgradeOptions,
         customPlanPrompt,
       },
-      HttpStatus.PAYMENT_REQUIRED,
+      status,
     );
   }
 
@@ -301,6 +328,36 @@ export class TeacherPlansService {
         maxStorageBytes,
         entitlements.activePlan.tierRank,
         entitlements.currency,
+      );
+    }
+  }
+
+  async assertCanCreateGoogleMeetSession(
+    teacherId: string,
+    entitlements: TeacherEntitlementsResponse,
+  ): Promise<void> {
+    if (!entitlements.activePlan.googleMeetEnabled) {
+      await this.throwFeatureLocked(
+        teacherId,
+        'GOOGLE_MEET',
+        entitlements.activePlan.tierRank,
+        entitlements.currency,
+      );
+    }
+
+    const maxSessions = entitlements.activePlan.maxMonthlyLiveSessions;
+    if (maxSessions === null || maxSessions === undefined) return;
+
+    const currentUsage = entitlements.usage.monthlyGoogleMeetSessionsCount ?? 0;
+    if (currentUsage >= maxSessions) {
+      await this.throwPlanLimitReached(
+        teacherId,
+        'GOOGLE_MEET_SESSIONS',
+        currentUsage,
+        maxSessions,
+        entitlements.activePlan.tierRank,
+        entitlements.currency,
+        HttpStatus.FORBIDDEN,
       );
     }
   }

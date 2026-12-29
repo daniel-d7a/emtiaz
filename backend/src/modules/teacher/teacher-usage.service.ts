@@ -4,6 +4,7 @@ import type { Country, Currency } from '../../../shared/api';
 import { countryCurrency } from '../../lib/phone';
 import {
   countTeacherActiveGroups,
+  countTeacherMonthlyGoogleMeetSessions,
   findActiveTeacherStudentIds,
   findActiveTeacherSubscription,
   findTeacherCountryAndReferral,
@@ -29,6 +30,11 @@ export class TeacherUsageService {
 
   calculateActiveGroupCount(teacherId: string): Promise<number> {
     return countTeacherActiveGroups(teacherId);
+  }
+
+  /** Automated Google Meet sessions created in the current UTC calendar month. */
+  calculateMonthlyGoogleMeetSessionsCount(teacherId: string): Promise<number> {
+    return countTeacherMonthlyGoogleMeetSessions(teacherId);
   }
 
   hasPaidSubscription(teacherId: string, txOrDb: any = db): Promise<boolean> {

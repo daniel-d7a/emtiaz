@@ -42,4 +42,5 @@ actually implemented.
 | [0021](./adr/0021-exclusive-arc-quizzes-and-written-grading.md) | Exclusive-arc quizzes on course/module/lesson and teacher-graded written questions | current |
 | [0022](./adr/0022-group-entry-codes.md) | Two-factor cohort enrollment via public joinCode and usage-capped entryCode | current |
 | [0023](./adr/0023-soft-delete-and-restore.md) | Soft-delete and admin restore on directory entities only | current |
-| [0024](./adr/0024-live-sessions-google-meet-v1.md) | Live sessions (Google Meet v1 manual HTTPS + UTC auto-attendance) | current |
+| [0024](./adr/0024-live-sessions-google-meet-v1.md) | Live sessions (Google Meet v1 manual HTTPS + UTC auto-attendance) | current, extended by 0025 |
+| [0025](./adr/0025-google-meet-v2-automated-lectures.md) | Google Meet v2: platform Google OAuth, automated lectures, group extra lessons, Drive recording sync | current |

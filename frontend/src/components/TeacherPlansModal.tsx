@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, MessageCircle, Sparkles, Zap } from 'lucide-react';
+import { Check, MessageCircle, X, Zap } from 'lucide-react';
 import { Badge, Button, Dialog } from './ui';
 import { useLang } from '../lib/i18n';
 import { detectDefaultCurrency, type Currency } from '../lib/phone';
@@ -187,6 +187,12 @@ export function TeacherPlansModal({
               ? (lang === 'ar' ? `حتى ${p.maxStudents} طالب نشط` : `Up to ${p.maxStudents} active students`)
               : (lang === 'ar' ? 'طلاب غير محدودين' : 'Unlimited students');
 
+            const googleMeetLabel = p.googleMeetEnabled
+              ? p.maxMonthlyLiveSessions == null
+                ? t('googleMeetPlanUnlimited')
+                : t('googleMeetPlanQuota').replace('{count}', String(p.maxMonthlyLiveSessions))
+              : t('googleMeetPlanNotIncluded');
+
             const opt = upgradeOptions.find((o) => o.slug === p.slug);
             const isDiscountEligible = opt ? opt.firstMonthDiscountEligible : false;
             const discountPrice = isDiscountEligible
@@ -242,6 +248,14 @@ export function TeacherPlansModal({
                     <li className="flex items-center gap-2">
                       <Check size={14} className="text-primary shrink-0" />
                       <span>{formatStorage(p.maxStorageBytes)}</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      {p.googleMeetEnabled ? (
+                        <Check size={14} className="text-primary shrink-0" />
+                      ) : (
+                        <X size={14} className="text-ink-soft/60 shrink-0" />
+                      )}
+                      <span>{googleMeetLabel}</span>
                     </li>
                     <li className="flex items-center gap-2">
                       <Check size={14} className="text-primary shrink-0" />

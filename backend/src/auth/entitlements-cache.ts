@@ -60,14 +60,20 @@ export class EntitlementsCache {
     const client = this.client;
     if (!client) return;
 
+    const now = new Date();
     let ttl = Math.max(1, Math.floor(ttlSeconds));
     if (value.activePlan.endsAt) {
       const remainingSec = Math.ceil(
-        (new Date(value.activePlan.endsAt).getTime() - Date.now()) / 1000,
+        (new Date(value.activePlan.endsAt).getTime() - now.getTime()) / 1000,
       );
       if (remainingSec <= 0) return;
       ttl = Math.min(ttl, remainingSec);
     }
+
+    const nextMonthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+    const remainingMonthSec = Math.floor((nextMonthStart - now.getTime()) / 1000);
+    if (remainingMonthSec <= 0) return;
+    ttl = Math.min(ttl, remainingMonthSec);
 
     try {
       await client.set(this.key(teacherId), JSON.stringify(value), 'EX', ttl);

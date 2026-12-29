@@ -32,11 +32,18 @@ export async function assertEnrolled(studentId: string, groupId: string) {
   return rows[0];
 }
 
-export async function lessonEnrollments(studentId: string, lessonId: string) {
+export async function lessonEnrollments(
+  studentId: string,
+  lessonId: string,
+  groupId?: string,
+) {
   const [lesson] = await db.select().from(lessons).where(eq(lessons.id, lessonId));
   if (!lesson) throw new NotFoundException('Lesson not found');
+  if (lesson.groupId !== null && groupId && lesson.groupId !== groupId) {
+    throw new ForbiddenException('Lesson is not available for this group');
+  }
   const [mod] = await db.select().from(modules).where(eq(modules.id, lesson.moduleId));
-  const enrollments = await db
+  const rawEnrollments = await db
     .select({ group: groups })
     .from(groupStudents)
     .innerJoin(groups, eq(groupStudents.groupId, groups.id))
@@ -49,7 +56,14 @@ export async function lessonEnrollments(studentId: string, lessonId: string) {
         isNull(courses.deletedAt),
       ),
     );
-  if (!enrollments.length) throw new ForbiddenException('Not enrolled in this course');
+  if (!rawEnrollments.length) throw new ForbiddenException('Not enrolled in this course');
+  const enrollments =
+    lesson.groupId !== null
+      ? rawEnrollments.filter((e) => e.group.id === lesson.groupId)
+      : rawEnrollments;
+  if (!enrollments.length) {
+    throw new ForbiddenException('Lesson is not available for your group');
+  }
   return { lesson, enrollments };
 }
 
@@ -131,11 +145,12 @@ export async function assertQuizAccess(
   if (groupId && !enrollments.some((row) => row.group.id === groupId)) {
     throw new ForbiddenException('Not enrolled in this group');
   }
-  if (
-    quiz.lessonId &&
-    !(await lessonUnlocked(enrollments, quiz.lessonId, groupId))
-  ) {
-    throw new ForbiddenException('Lesson is locked for your group');
+  if (quiz.lessonId) {
+    const { enrollments: lessonEnr } = await lessonEnrollments(studentId, quiz.lessonId, groupId);
+    if (!(await lessonUnlocked(lessonEnr, quiz.lessonId, groupId))) {
+      throw new ForbiddenException('Lesson is locked for your group');
+    }
+    return lessonEnr;
   }
   return enrollments;
 }
@@ -217,7 +232,7 @@ export async function assertStudentCanAccessQuiz(
     .limit(1);
   if (hidden) throw new ForbiddenException('Quiz is hidden for your group');
   if (quiz.lessonId) {
-    const { enrollments } = await lessonEnrollments(studentId, quiz.lessonId);
+    const { enrollments } = await lessonEnrollments(studentId, quiz.lessonId, groupId);
     if (!(await lessonUnlocked(enrollments, quiz.lessonId, groupId))) {
       throw new ForbiddenException('Lesson is locked for your group');
     }

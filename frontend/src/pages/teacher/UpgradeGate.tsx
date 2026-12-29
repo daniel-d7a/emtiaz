@@ -6,7 +6,13 @@ import { toast } from 'sonner';
 import { Badge, Button, Card, Input, Loading, Page, Progress } from '../../components/ui';
 import { useLang } from '../../lib/i18n';
 import { localizeError } from '../../lib/errors';
-import { api, type RedeemCodeResponse, type Session } from '../../lib/api';
+import {
+  api,
+  publicApi,
+  type PublicPlan,
+  type RedeemCodeResponse,
+  type Session,
+} from '../../lib/api';
 
 export default function UpgradeGate() {
   const { t, lang } = useLang();
@@ -21,6 +27,12 @@ export default function UpgradeGate() {
   const { data: entitlements, isLoading } = useQuery({
     queryKey: ['teacher-entitlements'],
     queryFn: () => api('/api/teacher/entitlements'),
+  });
+
+  const { data: plansData } = useQuery({
+    queryKey: ['public-plans'],
+    queryFn: () => publicApi.plans(),
+    staleTime: 60_000,
   });
 
   const redeem = useMutation({
@@ -68,6 +80,13 @@ export default function UpgradeGate() {
     const gb = bytes / (1024 * 1024 * 1024);
     if (gb >= 1) return `${gb.toFixed(1)} GB`;
     return `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
+  };
+
+  const formatGoogleMeetOption = (plan?: PublicPlan) => {
+    if (!plan) return null;
+    if (!plan.googleMeetEnabled) return t('googleMeetPlanNotIncluded');
+    if (plan.maxMonthlyLiveSessions == null) return t('googleMeetPlanUnlimited');
+    return t('googleMeetPlanQuota').replace('{count}', String(plan.maxMonthlyLiveSessions));
   };
 
   const cleanPhone = (supportWhatsapp ?? '').replace(/\D/g, '');
@@ -139,6 +158,10 @@ export default function UpgradeGate() {
                 const planName = lang === 'ar' ? opt.nameAr : opt.nameEn;
                 const hasDiscount =
                   opt.firstMonthDiscountEligible && opt.firstMonthDiscountPrice != null;
+                const matchedPlan = plansData?.plans.find(
+                  (p) => p.slug === opt.slug || p.id === opt.id,
+                );
+                const googleMeetLabel = formatGoogleMeetOption(matchedPlan);
 
                 return (
                   <div
@@ -156,6 +179,7 @@ export default function UpgradeGate() {
                         {opt.maxStudents ? `${opt.maxStudents} ${t('studentsCount')}` : t('unlimited')}
                         {' • '}
                         {formatStorage(opt.maxStorageBytes)}
+                        {googleMeetLabel ? ` • ${googleMeetLabel}` : ''}
                       </div>
                       <div className="mt-2 flex items-baseline gap-2">
                         {hasDiscount ? (

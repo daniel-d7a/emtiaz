@@ -157,7 +157,7 @@ const EXACT_MESSAGES: Record<string, { ar: string; en: string }> = {
     en: 'You are already enrolled in this group',
   },
 
-  // Live sessions
+  // Live sessions & Google Meet
   'live session not found': {
     ar: 'الحصة المباشرة غير موجودة',
     en: 'Live session not found',
@@ -181,6 +181,74 @@ const EXACT_MESSAGES: Record<string, { ar: string; en: string }> = {
   'endsat must be after startsat': {
     ar: 'يجب أن يكون وقت الانتهاء بعد وقت البدء',
     en: 'End time must be after start time',
+  },
+  'must be a valid iana timezone': {
+    ar: 'المنطقة الزمنية غير صالحة',
+    en: 'Must be a valid IANA timezone',
+  },
+  'must be a valid https:// url': {
+    ar: 'يجب إدخال رابط صحيح يبدأ بـ https://',
+    en: 'Must be a valid https:// URL',
+  },
+  'must be a valid email': {
+    ar: 'يرجى إدخال بريد إلكتروني صحيح',
+    en: 'Must be a valid email',
+  },
+  feature_locked: {
+    ar: 'هذه الميزة غير متاحة في باقتك الحالية، يرجى الترقية للمتابعة',
+    en: 'This feature is not included in your current plan. Please upgrade to continue.',
+  },
+  plan_limit_reached: {
+    ar: 'وصلت إلى الحد الأقصى المسموح به في باقتك الحالية',
+    en: 'You have reached the limit for your current plan.',
+  },
+  'platform google account is not connected. please ask an administrator to connect google meet in settings.': {
+    ar: 'حساب Google الخاص بالمنصة غير متصل. يرجى الطلب من المشرف ربط Google Meet من الإعدادات.',
+    en: 'Platform Google account is not connected. Please ask an administrator to connect Google Meet in Settings.',
+  },
+  'platform google account is not connected': {
+    ar: 'حساب Google الخاص بالمنصة غير متصل',
+    en: 'Platform Google account is not connected',
+  },
+  'platform google account needs reconnection': {
+    ar: 'يحتاج حساب Google الخاص بالمنصة إلى إعادة ربط من الإعدادات',
+    en: 'Platform Google account needs reconnection',
+  },
+  'a valid email address is required for google calendar invites. please add your google calendar email in your profile settings.': {
+    ar: 'مطلوب بريد إلكتروني صحيح لإرسال دعوات Google Calendar. يرجى إضافة بريد Google Calendar في إعدادات ملفك الشخصي.',
+    en: 'A valid email address is required for Google Calendar invites. Please add your Google Calendar email in your profile settings.',
+  },
+  'a valid email address is required for google calendar invites. please set your google calendar email in your profile.': {
+    ar: 'مطلوب بريد إلكتروني صحيح لإرسال دعوات Google Calendar. يرجى تعيين بريد Google Calendar في ملفك الشخصي.',
+    en: 'A valid email address is required for Google Calendar invites. Please set your Google Calendar email in your profile.',
+  },
+  'google oauth is not configured': {
+    ar: 'إعدادات Google OAuth غير مهيأة على الخادم',
+    en: 'Google OAuth is not configured',
+  },
+  'google oauth is not configured (missing google_client_id / google_client_secret)': {
+    ar: 'إعدادات Google OAuth غير مكتملة على الخادم',
+    en: 'Google OAuth is not configured (missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)',
+  },
+  'missing oauth state parameter': {
+    ar: 'معامل حالة المصادقة مفقود',
+    en: 'Missing OAuth state parameter',
+  },
+  'invalid or expired oauth state': {
+    ar: 'رابط المصادقة غير صالح أو منتهي الصلاحية',
+    en: 'Invalid or expired OAuth state',
+  },
+  'missing oauth authorization code': {
+    ar: 'رمز التفويض من Google مفقود',
+    en: 'Missing OAuth authorization code',
+  },
+  'google did not return a refresh token. please disconnect and reconnect with consent.': {
+    ar: 'لم يُرجع Google رمز التحديث. يرجى فصل الحساب وإعادة ربطه مع منح الموافقة.',
+    en: 'Google did not return a refresh token. Please disconnect and reconnect with consent.',
+  },
+  'google account info did not include an email address': {
+    ar: 'لم تتضمن بيانات حساب Google بريداً إلكترونياً',
+    en: 'Google account info did not include an email address',
   },
 
   // Promo, referral & gift codes
@@ -269,6 +337,34 @@ const EXACT_MESSAGES: Record<string, { ar: string; en: string }> = {
   'module not found': {
     ar: 'الوحدة غير موجودة',
     en: 'Module not found',
+  },
+  'module does not belong to this course': {
+    ar: 'الوحدة المحددة لا تنتمي إلى هذا المقرر',
+    en: 'Module does not belong to this course',
+  },
+  'cannot delete module containing group extra lessons. move or delete them first.': {
+    ar: 'لا يمكن حذف وحدة تحتوي على دروس إضافية للمجموعات. انقلها أو احذفها أولاً.',
+    en: 'Cannot delete module containing group extra lessons. Move or delete them first.',
+  },
+  'group extra lessons must be managed from the group pacing tab': {
+    ar: 'يجب إدارة الدروس الإضافية للمجموعة من تبويب جدولة المحتوى داخل المجموعة',
+    en: 'Group extra lessons must be managed from the group pacing tab',
+  },
+  'cannot modify master course lesson from a group endpoint': {
+    ar: 'لا يمكن تعديل درس المنهج الأساسي من واجهة المجموعة',
+    en: 'Cannot modify master course lesson from a group endpoint',
+  },
+  'cannot delete master course lesson from a group endpoint': {
+    ar: 'لا يمكن حذف درس المنهج الأساسي من واجهة المجموعة',
+    en: 'Cannot delete master course lesson from a group endpoint',
+  },
+  'lesson belongs to another group': {
+    ar: 'هذا الدرس تابع لمجموعة أخرى',
+    en: 'Lesson belongs to another group',
+  },
+  'lesson not in this course': {
+    ar: 'هذا الدرس غير موجود في هذا المقرر',
+    en: 'Lesson not in this course',
   },
   'lesson not found': {
     ar: 'الدرس غير موجود',

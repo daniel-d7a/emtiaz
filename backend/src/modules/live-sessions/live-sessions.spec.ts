@@ -1,6 +1,8 @@
 import 'dotenv/config';
+import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import {
+  ADMIN,
   STUDENT1,
   STUDENT2,
   TEACHER,
@@ -11,6 +13,11 @@ import {
   seedWorld,
   testPool,
 } from '../../db/test-helpers';
+import { TeacherEntitlementsService } from '../teacher/teacher-entitlements.service';
+import {
+  encryptGoogleToken,
+  resolveGoogleTokenEncryptionKey,
+} from './google-token-crypto';
 import { isWithinAttendanceWindow } from './live-sessions.service';
 
 jest.setTimeout(120000);
@@ -37,6 +44,7 @@ function formatIsoWithOffset(date: Date, offsetMinutes: number): string {
 }
 
 describe('Live Sessions (Google Meet v1)', () => {
+  let app: INestApplication;
   let server: any;
   let world: Awaited<ReturnType<typeof seedWorld>>;
   let teacherAgent: Awaited<ReturnType<typeof login>>['session'];
@@ -48,6 +56,7 @@ describe('Live Sessions (Google Meet v1)', () => {
 
   beforeAll(async () => {
     const got = await getApp();
+    app = got.app;
     server = got.server;
     world = await seedWorld();
 
@@ -611,6 +620,661 @@ describe('Live Sessions (Google Meet v1)', () => {
         world.teacher.id,
       ]);
       await teacherAgent.delete(`/api/teacher/live-sessions/${s.body.id}`);
+    });
+  });
+
+  describe('Google Meet v2 provisioning, smart slot, and lifecycle sync (Ticket 05)', () => {
+    const originalFetch = global.fetch;
+    const originalEncKey = process.env.GOOGLE_OAUTH_ENCRYPTION_KEY;
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>();
+    let entitlements: TeacherEntitlementsService;
+    let adminUserId: string;
+
+    function mockResponse(status: number, body: unknown): Response {
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        json: async () => body,
+      } as Response;
+    }
+
+    async function setConnectedGoogleAccount() {
+      const key = resolveGoogleTokenEncryptionKey();
+      const encAccess = encryptGoogleToken('ya29.mock-access-token', key);
+      const encRefresh = encryptGoogleToken('1//mock-refresh-token', key);
+      const expiresAt = new Date(Date.now() + 60 * 60_000);
+      await testPool.query(
+        `INSERT INTO platform_google_connections (
+          id, email, encrypted_refresh_token, encrypted_access_token, access_token_expires_at,
+          scopes, account_tier, meet_api_supported, status, connected_by_admin_id
+        ) VALUES ('global', 'host@emtiaz.om', $1, $2, $3, '["openid","email"]'::jsonb, 'WORKSPACE', true, 'CONNECTED', $4)
+        ON CONFLICT (id) DO UPDATE SET
+          status = 'CONNECTED',
+          encrypted_refresh_token = EXCLUDED.encrypted_refresh_token,
+          encrypted_access_token = EXCLUDED.encrypted_access_token,
+          access_token_expires_at = EXCLUDED.access_token_expires_at,
+          last_error = NULL`,
+        [encRefresh, encAccess, expiresAt, adminUserId],
+      );
+    }
+
+    async function setTeacherSubscription(opts: {
+      googleMeetEnabled: boolean;
+      maxMonthlyLiveSessions: number | null;
+      slug?: string;
+    }) {
+      await testPool.query(`DELETE FROM teacher_subscriptions WHERE teacher_id = $1`, [
+        world.teacher.id,
+      ]);
+      await testPool.query(
+        `INSERT INTO teacher_subscriptions (
+          teacher_id, plan_slug, tier_rank, plan_name_ar, plan_name_en,
+          price_paid, currency, billing_cycle, google_meet_enabled, max_monthly_live_sessions,
+          starts_at, ends_at, source
+        ) VALUES ($1, $2, $3, 'خطة اختبار', 'Test Plan', 1000, 'OMR', 'MONTHLY', $4, $5, NOW() - interval '1 day', NOW() + interval '30 days', 'ADMIN_PAID')`,
+        [
+          world.teacher.id,
+          opts.slug ?? (opts.googleMeetEnabled ? 'pro-meet' : 'free-no-meet'),
+          opts.googleMeetEnabled ? 2 : 0,
+          opts.googleMeetEnabled,
+          opts.maxMonthlyLiveSessions,
+        ],
+      );
+      await entitlements.invalidateCache(world.teacher.id);
+    }
+
+    beforeAll(async () => {
+      process.env.GOOGLE_OAUTH_ENCRYPTION_KEY =
+        '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      entitlements = app.get(TeacherEntitlementsService);
+      const adminUser = await getUserByEmail(ADMIN.email);
+      adminUserId = adminUser.id;
+    });
+
+    beforeEach(async () => {
+      fetchMock.mockReset();
+      global.fetch = fetchMock as typeof global.fetch;
+      await setConnectedGoogleAccount();
+      await setTeacherSubscription({ googleMeetEnabled: true, maxMonthlyLiveSessions: null });
+      await testPool.query(
+        `UPDATE "user" SET email = $1, google_calendar_email = NULL WHERE id = $2`,
+        [TEACHER.email, world.teacher.id],
+      );
+    });
+
+    afterEach(async () => {
+      await testPool.query(`DELETE FROM live_sessions WHERE group_id = $1 AND source = 'google_calendar'`, [
+        world.group1,
+      ]);
+      await testPool.query(
+        `DELETE FROM usage_events WHERE user_id = $1 AND event = 'teacher.google_meet_session.created'`,
+        [world.teacher.id],
+      );
+      await entitlements.invalidateCache(world.teacher.id);
+    });
+
+    afterAll(async () => {
+      global.fetch = originalFetch;
+      if (originalEncKey === undefined) {
+        delete process.env.GOOGLE_OAUTH_ENCRYPTION_KEY;
+      } else {
+        process.env.GOOGLE_OAUTH_ENCRYPTION_KEY = originalEncKey;
+      }
+      await testPool.query(`DELETE FROM platform_google_connections WHERE id = 'global'`);
+      await testPool.query(`DELETE FROM teacher_subscriptions WHERE teacher_id = $1`, [
+        world.teacher.id,
+      ]);
+      await testPool.query(
+        `DELETE FROM usage_events WHERE user_id = $1 AND event = 'teacher.google_meet_session.created'`,
+        [world.teacher.id],
+      );
+      await testPool.query(
+        `UPDATE "user" SET email = $1, google_calendar_email = NULL WHERE id = $2`,
+        [TEACHER.email, world.teacher.id],
+      );
+      await entitlements.invalidateCache(world.teacher.id);
+    });
+
+    it('provisions Workspace Google Meet with ASSIGNED cohost, teacher-only attendee, and auto-created extra lesson', async () => {
+      const start = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+      const end = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+
+      fetchMock
+        .mockResolvedValueOnce(
+          mockResponse(200, {
+            id: 'cal-evt-workspace',
+            hangoutLink: 'https://meet.google.com/wrk-spac-e01',
+            conferenceData: { conferenceId: 'wrk-spac-e01' },
+          }),
+        )
+        .mockResolvedValueOnce(mockResponse(200, { name: 'spaces/WS123' }))
+        .mockResolvedValueOnce(mockResponse(200, { name: 'spaces/WS123/members/1' }))
+        .mockResolvedValueOnce(
+          mockResponse(200, {
+            name: 'spaces/WS123',
+            config: {
+              artifactConfig: {
+                recordingConfig: { autoRecordingGeneration: 'ON' },
+              },
+            },
+          }),
+        );
+
+      const res = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Workspace Lecture',
+          createGoogleMeet: true,
+          startsAt: start,
+          endsAt: end,
+          teacherTimezone: 'Asia/Muscat',
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.source).toBe('google_calendar');
+      expect(res.body.meetingUrl).toBe('https://meet.google.com/wrk-spac-e01');
+      expect(res.body.googleEventId).toBe('cal-evt-workspace');
+      expect(res.body.googleMeetCode).toBe('wrk-spac-e01');
+      expect(res.body.googleSpaceName).toBe('spaces/WS123');
+      expect(res.body.cohostStatus).toBe('ASSIGNED');
+      expect(res.body.recordingSyncStatus).toBe('PENDING');
+      expect(res.body.recordingSyncNextAt).toBeTruthy();
+      expect(res.body.lessonId).toBeTruthy();
+
+      // Verify auto-created lesson is group-scoped inside the course's module
+      const lessonCheck = await testPool.query(
+        `SELECT title, group_id, module_id FROM lessons WHERE id = $1`,
+        [res.body.lessonId],
+      );
+      expect(lessonCheck.rows).toHaveLength(1);
+      expect(lessonCheck.rows[0].title).toBe('Workspace Lecture');
+      expect(lessonCheck.rows[0].group_id).toBe(world.group1);
+      expect(lessonCheck.rows[0].module_id).toBe(world.moduleId);
+
+      // Verify Calendar API was called with teacher-only attendee (never students)
+      const [calUrl, calInit] = fetchMock.mock.calls[0];
+      expect(String(calUrl)).toContain('conferenceDataVersion=1&sendUpdates=all');
+      const calBody = JSON.parse(String(calInit?.body));
+      expect(calBody.attendees).toEqual([{ email: TEACHER.email.toLowerCase() }]);
+      expect(JSON.stringify(calBody.attendees)).not.toContain(STUDENT1.email);
+      expect(JSON.stringify(calBody.attendees)).not.toContain(STUDENT2.email);
+    });
+
+    it('falls back cleanly to MANUAL_REQUIRED when Meet REST API returns 403 (Personal Pro)', async () => {
+      const start = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+      const end = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+
+      fetchMock
+        .mockResolvedValueOnce(
+          mockResponse(200, {
+            id: 'cal-evt-personal',
+            hangoutLink: 'https://meet.google.com/pro-pers-nal',
+            conferenceData: { conferenceId: 'pro-pers-nal' },
+          }),
+        )
+        .mockResolvedValueOnce(
+          mockResponse(403, { error: { message: 'Account not eligible for Meet API' } }),
+        );
+
+      const res = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Personal Pro Lecture',
+          createGoogleMeet: true,
+          lessonId: world.lesson1,
+          startsAt: start,
+          endsAt: end,
+          teacherTimezone: 'Asia/Muscat',
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.source).toBe('google_calendar');
+      expect(res.body.cohostStatus).toBe('MANUAL_REQUIRED');
+      expect(res.body.recordingSyncStatus).toBe('PENDING');
+      expect(res.body.googleSpaceName).toBeNull();
+
+      // Teacher received an in-app alert about manual recording/co-host
+      const teacherInbox = await teacherAgent.get('/api/notifications');
+      expect(teacherInbox.status).toBe(200);
+      expect(
+        teacherInbox.body.some((n: any) =>
+          String(n.message).includes('Personal Pro Lecture'),
+        ),
+      ).toBe(true);
+    });
+
+    it('enforces plan gate for Google Meet while allowing manual links, and enforces monthly cap', async () => {
+      const start = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+      const end = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+
+      // Free plan (googleMeetEnabled = false): blocks Google Meet, allows manual
+      await setTeacherSubscription({ googleMeetEnabled: false, maxMonthlyLiveSessions: null });
+
+      const deniedMeet = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Blocked Meet',
+          createGoogleMeet: true,
+          startsAt: start,
+          endsAt: end,
+        });
+      expect(deniedMeet.status).toBe(403);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      const allowedManual = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Allowed Manual',
+          createGoogleMeet: false,
+          meetingUrl: 'https://zoom.us/j/987654321',
+          startsAt: start,
+          endsAt: end,
+        });
+      expect(allowedManual.status).toBe(201);
+      expect(allowedManual.body.source).toBe('manual');
+      expect(allowedManual.body.cohostStatus).toBe('NOT_APPLICABLE');
+      expect(allowedManual.body.recordingSyncStatus).toBe('NOT_APPLICABLE');
+      await teacherAgent.delete(`/api/teacher/live-sessions/${allowedManual.body.id}`);
+
+      // Capped plan (maxMonthlyLiveSessions = 1)
+      await setTeacherSubscription({ googleMeetEnabled: true, maxMonthlyLiveSessions: 1 });
+      fetchMock
+        .mockResolvedValueOnce(
+          mockResponse(200, {
+            id: 'cal-evt-cap-1',
+            hangoutLink: 'https://meet.google.com/cap-test-001',
+            conferenceData: { conferenceId: 'cap-test-001' },
+          }),
+        )
+        .mockResolvedValueOnce(mockResponse(403, { error: { message: 'Personal account' } }));
+
+      const first = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Cap 1',
+          createGoogleMeet: true,
+          startsAt: start,
+          endsAt: end,
+        });
+      expect(first.status).toBe(201);
+
+      const second = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Cap 2 Blocked',
+          createGoogleMeet: true,
+          startsAt: new Date(Date.now() + 4 * 60 * 60_000).toISOString(),
+          endsAt: new Date(Date.now() + 5 * 60 * 60_000).toISOString(),
+        });
+      expect(second.status).toBe(403);
+    });
+
+    it('rejects synthetic @phone.emtiaz.om email without override and succeeds with googleCalendarEmail override', async () => {
+      const start = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+      const end = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+
+      await testPool.query(
+        `UPDATE "user" SET email = '96890001122@phone.emtiaz.om', google_calendar_email = NULL WHERE id = $1`,
+        [world.teacher.id],
+      );
+
+      const rejected = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Synthetic Email Lecture',
+          createGoogleMeet: true,
+          startsAt: start,
+          endsAt: end,
+        });
+      expect(rejected.status).toBe(400);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      // Now set googleCalendarEmail override
+      await testPool.query(
+        `UPDATE "user" SET google_calendar_email = 'real.teacher@gmail.com' WHERE id = $1`,
+        [world.teacher.id],
+      );
+
+      fetchMock
+        .mockResolvedValueOnce(
+          mockResponse(200, {
+            id: 'cal-evt-override',
+            hangoutLink: 'https://meet.google.com/ovr-ride-001',
+            conferenceData: { conferenceId: 'ovr-ride-001' },
+          }),
+        )
+        .mockResolvedValueOnce(mockResponse(403, { error: { message: 'Personal account' } }));
+
+      const ok = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Override Email Lecture',
+          createGoogleMeet: true,
+          startsAt: start,
+          endsAt: end,
+        });
+      expect(ok.status).toBe(201);
+      const calBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+      expect(calBody.attendees).toEqual([{ email: 'real.teacher@gmail.com' }]);
+    });
+
+    it('fails cleanly with no orphan DB rows when platform Google account is disconnected', async () => {
+      await testPool.query(
+        `UPDATE platform_google_connections SET status = 'DISCONNECTED' WHERE id = 'global'`,
+      );
+      const beforeSessions = await testPool.query(
+        `SELECT COUNT(*)::int AS c FROM live_sessions WHERE group_id = $1`,
+        [world.group1],
+      );
+      const beforeLessons = await testPool.query(
+        `SELECT COUNT(*)::int AS c FROM lessons WHERE group_id = $1`,
+        [world.group1],
+      );
+
+      const res = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Disconnected Lecture',
+          createGoogleMeet: true,
+          startsAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+          endsAt: new Date(Date.now() + 3 * 60 * 60_000).toISOString(),
+        });
+      expect(res.status).toBe(409);
+
+      const afterSessions = await testPool.query(
+        `SELECT COUNT(*)::int AS c FROM live_sessions WHERE group_id = $1`,
+        [world.group1],
+      );
+      const afterLessons = await testPool.query(
+        `SELECT COUNT(*)::int AS c FROM lessons WHERE group_id = $1`,
+        [world.group1],
+      );
+      expect(afterSessions.rows[0].c).toBe(beforeSessions.rows[0].c);
+      expect(afterLessons.rows[0].c).toBe(beforeLessons.rows[0].c);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('syncs updates to Google Calendar, tolerates 404/410 on delete, and keeps attached recordings safe', async () => {
+      const start = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+      const end = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+
+      fetchMock
+        .mockResolvedValueOnce(
+          mockResponse(200, {
+            id: 'cal-evt-lifecycle',
+            hangoutLink: 'https://meet.google.com/lif-ecyc-le1',
+            conferenceData: { conferenceId: 'lif-ecyc-le1' },
+          }),
+        )
+        .mockResolvedValueOnce(mockResponse(403, { error: { message: 'Personal' } }));
+
+      const created = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Lifecycle Session',
+          createGoogleMeet: true,
+          lessonId: world.lesson1,
+          startsAt: start,
+          endsAt: end,
+        });
+      expect(created.status).toBe(201);
+
+      // Attach a recording linked to this session to confirm delete keeps it
+      const attachmentId = (
+        await testPool.query(
+          `INSERT INTO lesson_attachments (
+            lesson_id, group_id, title, url, file_type, provider, external_id, live_session_id
+          ) VALUES ($1, $2, 'Recording Part 1', 'https://drive.google.com/file/d/abc/preview', 'VIDEO', 'GOOGLE_DRIVE', 'abc', $3)
+          RETURNING id`,
+          [world.lesson1, world.group1, created.body.id],
+        )
+      ).rows[0].id;
+
+      // Update patches Google Calendar event
+      const newEnd = new Date(Date.now() + 4 * 60 * 60_000).toISOString();
+      fetchMock.mockResolvedValueOnce(mockResponse(200, { id: 'cal-evt-lifecycle' }));
+      const updated = await teacherAgent
+        .patch(`/api/teacher/live-sessions/${created.body.id}`)
+        .send({ title: 'Lifecycle Session Updated', endsAt: newEnd });
+      expect(updated.status).toBe(200);
+      expect(updated.body.title).toBe('Lifecycle Session Updated');
+      expect(new Date(updated.body.recordingSyncNextAt).getTime()).toBe(
+        new Date(newEnd).getTime() + 30 * 60_000,
+      );
+
+      const patchCall = fetchMock.mock.calls[2];
+      expect(String(patchCall[0])).toContain(
+        '/calendar/v3/calendars/primary/events/cal-evt-lifecycle?sendUpdates=all',
+      );
+      expect(patchCall[1]?.method).toBe('PATCH');
+
+      // Delete tolerates 404/410 from Calendar API
+      fetchMock.mockResolvedValueOnce(mockResponse(410, {}));
+      const deleted = await teacherAgent.delete(
+        `/api/teacher/live-sessions/${created.body.id}`,
+      );
+      expect(deleted.status).toBe(200);
+      expect(deleted.body).toEqual({ ok: true });
+
+      const deleteCall = fetchMock.mock.calls[3];
+      expect(String(deleteCall[0])).toContain(
+        '/calendar/v3/calendars/primary/events/cal-evt-lifecycle?sendUpdates=all',
+      );
+      expect(deleteCall[1]?.method).toBe('DELETE');
+
+      // Recording attachment still exists with live_session_id = NULL
+      const attCheck = await testPool.query(
+        `SELECT id, live_session_id FROM lesson_attachments WHERE id = $1`,
+        [attachmentId],
+      );
+      expect(attCheck.rows).toHaveLength(1);
+      expect(attCheck.rows[0].live_session_id).toBeNull();
+
+      await testPool.query(`DELETE FROM lesson_attachments WHERE id = $1`, [attachmentId]);
+    });
+
+    it('returns smart next-slot suggestion for group schedule and enforces ownership', async () => {
+      await testPool.query(
+        `UPDATE groups SET days = 'الأحد، الثلاثاء، الخميس', time = '16:00' WHERE id = $1`,
+        [world.group1],
+      );
+
+      const slotRes = await teacherAgent.get(
+        `/api/teacher/groups/${world.group1}/live-sessions/next-slot?teacherTimezone=Asia/Muscat`,
+      );
+      expect(slotRes.status).toBe(200);
+      expect(slotRes.body.matchedSchedule).toBe(true);
+      expect(slotRes.body.teacherTimezone).toBe('Asia/Muscat');
+      expect(
+        new Date(slotRes.body.endsAt).getTime() -
+          new Date(slotRes.body.startsAt).getTime(),
+      ).toBe(60 * 60_000);
+
+      // Invalid timezone -> 400
+      const badTz = await teacherAgent.get(
+        `/api/teacher/groups/${world.group1}/live-sessions/next-slot?teacherTimezone=Mars/Phobos`,
+      );
+      expect(badTz.status).toBe(400);
+
+      // Non-owner teacher -> 403
+      const forbidden = await otherTeacherAgent.get(
+        `/api/teacher/groups/${world.group1}/live-sessions/next-slot`,
+      );
+      expect(forbidden.status).toBe(403);
+    });
+
+    it('notifies teacher when assignCohost succeeds but enableAutoRecording fails (cohostStatus = FAILED)', async () => {
+      const start = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+      const end = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+
+      fetchMock
+        .mockResolvedValueOnce(
+          mockResponse(200, {
+            id: 'cal-evt-autorec-fail',
+            hangoutLink: 'https://meet.google.com/aut-ofai-l01',
+            conferenceData: { conferenceId: 'aut-ofai-l01' },
+          }),
+        )
+        .mockResolvedValueOnce(mockResponse(200, { name: 'spaces/AF123' }))
+        .mockResolvedValueOnce(mockResponse(200, { name: 'spaces/AF123/members/1' }))
+        .mockResolvedValueOnce(
+          mockResponse(500, { error: { message: 'Transient Meet API error' } }),
+        );
+
+      const res = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'AutoRec Failure Warning Session',
+          createGoogleMeet: true,
+          lessonId: world.lesson1,
+          startsAt: start,
+          endsAt: end,
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.cohostStatus).toBe('FAILED');
+
+      const teacherInbox = await teacherAgent.get('/api/notifications');
+      expect(teacherInbox.status).toBe(200);
+      expect(
+        teacherInbox.body.some((n: any) =>
+          String(n.message).includes('AutoRec Failure Warning Session'),
+        ),
+      ).toBe(true);
+    });
+
+    it('does not refund monthly quota when deleting a google_calendar session created via createSession', async () => {
+      await setTeacherSubscription({ googleMeetEnabled: true, maxMonthlyLiveSessions: 1 });
+      const start = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+      const end = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+
+      fetchMock
+        .mockResolvedValueOnce(
+          mockResponse(200, {
+            id: 'cal-evt-delete-quota',
+            hangoutLink: 'https://meet.google.com/del-quot-a01',
+            conferenceData: { conferenceId: 'del-quot-a01' },
+          }),
+        )
+        .mockResolvedValueOnce(mockResponse(403, { error: { message: 'Personal' } }))
+        .mockResolvedValueOnce(mockResponse(200, {}));
+
+      const created = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Quota Delete Session',
+          createGoogleMeet: true,
+          startsAt: start,
+          endsAt: end,
+        });
+      expect(created.status).toBe(201);
+
+      const deleted = await teacherAgent.delete(
+        `/api/teacher/live-sessions/${created.body.id}`,
+      );
+      expect(deleted.status).toBe(200);
+
+      const second = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Second After Delete Blocked',
+          createGoogleMeet: true,
+          startsAt: new Date(Date.now() + 4 * 60 * 60_000).toISOString(),
+          endsAt: new Date(Date.now() + 5 * 60 * 60_000).toISOString(),
+        });
+      expect(second.status).toBe(403);
+      expect(second.body.error).toBe('PLAN_LIMIT_REACHED');
+    });
+
+    it('rejects changing meetingUrl on google_calendar sessions, tolerates Calendar PATCH failure, and re-arms FAILED/NOT_FOUND sync', async () => {
+      const start = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+      const end = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+
+      fetchMock
+        .mockResolvedValueOnce(
+          mockResponse(200, {
+            id: 'cal-evt-rearm',
+            hangoutLink: 'https://meet.google.com/rea-rmsy-nc1',
+            conferenceData: { conferenceId: 'rea-rmsy-nc1' },
+          }),
+        )
+        .mockResolvedValueOnce(mockResponse(403, { error: { message: 'Personal' } }));
+
+      const created = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Rearm Sync Session',
+          createGoogleMeet: true,
+          lessonId: world.lesson1,
+          startsAt: start,
+          endsAt: end,
+        });
+      expect(created.status).toBe(201);
+      const sessionId = created.body.id;
+
+      // Reject changing meetingUrl on google_calendar session
+      const badUrlPatch = await teacherAgent
+        .patch(`/api/teacher/live-sessions/${sessionId}`)
+        .send({ meetingUrl: 'https://zoom.us/j/123456789' });
+      expect(badUrlPatch.status).toBe(400);
+
+      // Simulate FAILED recording sync state, then move endsAt to a new future time even when Calendar API PATCH fails
+      await testPool.query(
+        `UPDATE live_sessions
+         SET recording_sync_status = 'FAILED',
+             recording_sync_attempts = 6,
+             recording_last_error = 'Previous error',
+             recording_sync_next_at = NULL
+         WHERE id = $1`,
+        [sessionId],
+      );
+
+      const futureEnd1 = new Date(Date.now() + 5 * 60 * 60_000).toISOString();
+      fetchMock.mockResolvedValueOnce(
+        mockResponse(500, { error: { message: 'Calendar temporary failure' } }),
+      );
+
+      const updatedFailed = await teacherAgent
+        .patch(`/api/teacher/live-sessions/${sessionId}`)
+        .send({
+          title: 'Rearm Sync Updated',
+          meetingUrl: created.body.meetingUrl,
+          endsAt: futureEnd1,
+        });
+      expect(updatedFailed.status).toBe(200);
+      expect(updatedFailed.body.title).toBe('Rearm Sync Updated');
+      expect(updatedFailed.body.meetingUrl).toBe(created.body.meetingUrl);
+      expect(updatedFailed.body.recordingSyncStatus).toBe('PENDING');
+      expect(updatedFailed.body.recordingSyncAttempts).toBe(0);
+      expect(updatedFailed.body.recordingLastError).toBeNull();
+      expect(new Date(updatedFailed.body.recordingSyncNextAt).getTime()).toBe(
+        new Date(futureEnd1).getTime() + 30 * 60_000,
+      );
+
+      // Also verify NOT_FOUND re-arms when endsAt moves to future and Google is disconnected
+      await testPool.query(
+        `UPDATE live_sessions
+         SET recording_sync_status = 'NOT_FOUND',
+             recording_sync_attempts = 6,
+             recording_sync_next_at = NULL
+         WHERE id = $1`,
+        [sessionId],
+      );
+      await testPool.query(
+        `UPDATE platform_google_connections SET status = 'DISCONNECTED' WHERE id = 'global'`,
+      );
+
+      const futureEnd2 = new Date(Date.now() + 6 * 60 * 60_000).toISOString();
+      const updatedNotFound = await teacherAgent
+        .patch(`/api/teacher/live-sessions/${sessionId}`)
+        .send({ endsAt: futureEnd2 });
+      expect(updatedNotFound.status).toBe(200);
+      expect(updatedNotFound.body.recordingSyncStatus).toBe('PENDING');
+      expect(updatedNotFound.body.recordingSyncAttempts).toBe(0);
+      expect(updatedNotFound.body.recordingLastError).toBeNull();
+      expect(new Date(updatedNotFound.body.recordingSyncNextAt).getTime()).toBe(
+        new Date(futureEnd2).getTime() + 30 * 60_000,
+      );
     });
   });
 });

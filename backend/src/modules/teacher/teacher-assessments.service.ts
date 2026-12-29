@@ -332,7 +332,7 @@ export class TeacherAssessmentsService {
         db
           .select({ displayOrder: lessons.displayOrder })
           .from(lessons)
-          .where(eq(lessons.moduleId, dto.targetId)),
+          .where(and(eq(lessons.moduleId, dto.targetId), isNull(lessons.groupId))),
       ]);
       displayOrder =
         Math.max(
@@ -506,6 +506,15 @@ export class TeacherAssessmentsService {
     if ((await resolveQuizCourseId(quiz)) !== group.courseId) {
       throw new ForbiddenException('Quiz not in this group course');
     }
+    if (quiz.lessonId) {
+      const [lesson] = await db
+        .select({ groupId: lessons.groupId })
+        .from(lessons)
+        .where(eq(lessons.id, quiz.lessonId));
+      if (lesson && lesson.groupId !== null && lesson.groupId !== groupId) {
+        throw new ForbiddenException('Quiz belongs to another group');
+      }
+    }
     const questions = await db
       .select()
       .from(quizQuestions)
@@ -637,7 +646,7 @@ export class TeacherAssessmentsService {
               await tx
                 .select({ id: lessons.id })
                 .from(lessons)
-                .where(eq(lessons.moduleId, target.moduleId))
+                .where(and(eq(lessons.moduleId, target.moduleId), isNull(lessons.groupId)))
             ).length
           : 0;
         quizRow = (
@@ -709,7 +718,7 @@ export class TeacherAssessmentsService {
   // ---------- Homework ----------
 
   async createHomework(user: TeacherActor, lessonId: string, dto: CreateHomeworkDto) {
-    const { course } = await assertOwnsLesson(user, lessonId);
+    const { course, lesson } = await assertOwnsLesson(user, lessonId);
 
     if (dto.r2ObjectKey) {
       const trimmedKey = dto.r2ObjectKey.trim();
@@ -726,6 +735,12 @@ export class TeacherAssessmentsService {
         throw new ForbiddenException('Group does not belong to this course');
       }
     }
+
+    if (lesson.groupId !== null && dto.groupId && dto.groupId !== lesson.groupId) {
+      throw new BadRequestException('Homework group does not match lesson group');
+    }
+
+    const targetGroupId = dto.groupId ?? lesson.groupId ?? null;
 
     if (dto.fileSizeBytes && dto.fileSizeBytes > 0) {
       await this.entitlementsService.assertCanUploadStorage(user.id, dto.fileSizeBytes);
@@ -744,7 +759,7 @@ export class TeacherAssessmentsService {
       .insert(homework)
       .values({
         lessonId,
-        groupId: dto.groupId ?? null,
+        groupId: targetGroupId,
         title: dto.title.trim(),
         instructions: dto.instructions?.trim() || null,
         attachmentType: dto.attachmentType ?? 'NONE',
@@ -757,10 +772,10 @@ export class TeacherAssessmentsService {
       })
       .returning();
 
-    if (dto.groupId && (dto as any).dueDate) {
+    if (targetGroupId && (dto as any).dueDate) {
       const dueDateVal = new Date((dto as any).dueDate);
       await db.insert(groupHomeworkAccess).values({
-        groupId: dto.groupId,
+        groupId: targetGroupId,
         homeworkId: created.id,
         dueDate: dueDateVal,
         isHidden: false,
@@ -769,13 +784,13 @@ export class TeacherAssessmentsService {
         .select({ id: groupStudents.studentId })
         .from(groupStudents)
         .innerJoin(users, eq(groupStudents.studentId, users.id))
-        .where(and(eq(groupStudents.groupId, dto.groupId), isNull(users.deletedAt)));
+        .where(and(eq(groupStudents.groupId, targetGroupId), isNull(users.deletedAt)));
       const formattedDate = dueDateVal.toISOString().slice(0, 10);
       const message = `تم نشر واجب جديد «${created.title}» - موعد التسليم: ${formattedDate}`;
       if (this.dispatcher) {
         await this.dispatcher.dispatch({
           teacherId: course.teacherId,
-          groupId: dto.groupId,
+          groupId: targetGroupId,
           eventType: 'NEW_HOMEWORK',
           message,
           recipientUserIds: enrolled.map((s) => s.id),
@@ -804,7 +819,10 @@ export class TeacherAssessmentsService {
   }
 
   async getLessonHomework(user: TeacherActor, lessonId: string, groupId?: string) {
-    await assertOwnsLesson(user, lessonId);
+    const { lesson } = await assertOwnsLesson(user, lessonId);
+    if (groupId && lesson.groupId !== null && lesson.groupId !== groupId) {
+      throw new ForbiddenException('Lesson belongs to another group');
+    }
 
     const rows = await db
       .select()
@@ -942,6 +960,9 @@ export class TeacherAssessmentsService {
     if (!row || row.module.courseId !== group.courseId) {
       throw new ForbiddenException('Homework not in this group course');
     }
+    if (row.lesson.groupId !== null && row.lesson.groupId !== groupId) {
+      throw new ForbiddenException('Lesson belongs to another group');
+    }
 
     if (hw.groupId && hw.groupId !== groupId) {
       throw new ForbiddenException('Homework is scoped to another group');
@@ -1001,6 +1022,9 @@ export class TeacherAssessmentsService {
       .where(eq(lessons.id, hw.lessonId));
     if (!row || row.module.courseId !== group.courseId) {
       throw new ForbiddenException('Homework does not belong to group course');
+    }
+    if (row.lesson.groupId !== null && row.lesson.groupId !== groupId) {
+      throw new ForbiddenException('Lesson belongs to another group');
     }
 
     const [access] = await db

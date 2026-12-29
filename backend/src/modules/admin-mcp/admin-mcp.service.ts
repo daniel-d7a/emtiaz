@@ -744,7 +744,7 @@ export class AdminMcpService {
           tx
             .select({ displayOrder: lessons.displayOrder })
             .from(lessons)
-            .where(eq(lessons.moduleId, target.moduleId)),
+            .where(and(eq(lessons.moduleId, target.moduleId), isNull(lessons.groupId))),
         ]);
         displayOrder =
           Math.max(

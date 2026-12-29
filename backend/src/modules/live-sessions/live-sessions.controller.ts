@@ -27,6 +27,16 @@ export class LiveSessionsController {
 
   // ---------- Teacher endpoints ----------
 
+  @Get('api/teacher/groups/:groupId/live-sessions/next-slot')
+  @Roles('TEACHER')
+  getNextSlot(
+    @Req() req: Request,
+    @Param('groupId') groupId: string,
+    @Query('teacherTimezone') teacherTimezone?: string,
+  ) {
+    return this.liveSessions.getNextSlot(req.user!.id, groupId, teacherTimezone);
+  }
+
   @Get('api/teacher/groups/:groupId/live-sessions')
   @Roles('TEACHER')
   listGroupSessions(@Req() req: Request, @Param('groupId') groupId: string) {

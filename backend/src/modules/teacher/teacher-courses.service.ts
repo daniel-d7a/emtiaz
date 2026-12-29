@@ -7,7 +7,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { and, asc, count, countDistinct, eq, ilike, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, count, countDistinct, eq, ilike, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { db } from '../../db';
 import { StorageService } from '../storage/storage.service';
 import { TeacherEntitlementsService } from './teacher-entitlements.service';
@@ -135,6 +135,7 @@ export class TeacherCoursesService {
             title: lessons.title,
             createdAt: lessons.createdAt,
             courseId: modules.courseId,
+            groupId: lessons.groupId,
           })
           .from(lessons)
           .innerJoin(modules, eq(lessons.moduleId, modules.id))
@@ -189,15 +190,14 @@ export class TeacherCoursesService {
       const cStudentIds = new Set(
         memberships.filter((m) => cGroupIds.has(m.groupId)).map((m) => m.studentId),
       );
-      const cLessonIds = new Set(
-        lessonRows.filter((l) => l.courseId === c.id).map((l) => l.id),
-      );
+      const allCourseLessons = lessonRows.filter((l) => l.courseId === c.id);
+      const masterCourseLessons = allCourseLessons.filter((l) => l.groupId === null);
+      const cLessonIds = new Set(masterCourseLessons.map((l) => l.id));
       const done = completions.filter(
         (x) => cStudentIds.has(x.studentId) && cLessonIds.has(x.lessonId),
       ).length;
       const possible = cStudentIds.size * cLessonIds.size;
-      const courseLessons = lessonRows.filter((l) => l.courseId === c.id);
-      const latest = [...courseLessons].sort(
+      const latest = [...masterCourseLessons].sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       )[0];
       return {
@@ -213,8 +213,10 @@ export class TeacherCoursesService {
         groups: cGroups.map((g) => {
           const members = memberships.filter((m) => m.groupId === g.id);
           const memberIds = new Set(members.map((m) => m.studentId));
-          const visibleCourseLessons = courseLessons.filter(
-            (l) => !hiddenLessonSet.has(`${g.id}:${l.id}`),
+          const visibleCourseLessons = allCourseLessons.filter(
+            (l) =>
+              (l.groupId === null || l.groupId === g.id) &&
+              !hiddenLessonSet.has(`${g.id}:${l.id}`),
           );
           const visibleLessonIds = new Set(visibleCourseLessons.map((l) => l.id));
           const groupDone = completions.filter(
@@ -445,7 +447,10 @@ export class TeacherCoursesService {
     const [mod] = await db.select().from(modules).where(eq(modules.id, moduleId));
     if (!mod) throw new NotFoundException('Module not found');
     await assertCourseAccess(user, mod.courseId);
-    const existing = await db.select().from(lessons).where(eq(lessons.moduleId, moduleId));
+    const existing = await db
+      .select()
+      .from(lessons)
+      .where(and(eq(lessons.moduleId, moduleId), isNull(lessons.groupId)));
     const [unitQuiz] = await db
       .select({ displayOrder: quizzes.displayOrder })
       .from(quizzes)
@@ -476,6 +481,9 @@ export class TeacherCoursesService {
     if (!lesson) throw new NotFoundException('Lesson not found');
     const [mod] = await db.select().from(modules).where(eq(modules.id, lesson.moduleId));
     await assertCourseAccess(user, mod.courseId);
+    if (lesson.groupId !== null) {
+      throw new BadRequestException('Group extra lessons must be managed from the group pacing tab');
+    }
     const [updated] = await db
       .update(lessons)
       .set(dto)
@@ -499,7 +507,7 @@ export class TeacherCoursesService {
     const lessonRows = await db
       .select({ id: lessons.id })
       .from(lessons)
-      .where(eq(lessons.moduleId, moduleId));
+      .where(and(eq(lessons.moduleId, moduleId), isNull(lessons.groupId)));
     const quizRows = await db
       .select({ id: quizzes.id })
       .from(quizzes)
@@ -545,7 +553,12 @@ export class TeacherCoursesService {
       ? await db
           .select()
           .from(lessons)
-          .where(inArray(lessons.moduleId, mods.map((m) => m.id)))
+          .where(
+            and(
+              inArray(lessons.moduleId, mods.map((m) => m.id)),
+              isNull(lessons.groupId),
+            ),
+          )
           .orderBy(asc(lessons.displayOrder))
       : [];
     const lessonIds = allLessons.map((l) => l.id);
@@ -624,6 +637,9 @@ export class TeacherCoursesService {
     if (!lesson) throw new NotFoundException('Lesson not found');
     const [mod] = await db.select().from(modules).where(eq(modules.id, lesson.moduleId));
     const course = await assertCourseAccess(user, mod.courseId);
+    if (lesson.groupId !== null) {
+      throw new BadRequestException('Group extra lessons must be managed from the group pacing tab');
+    }
     await db.delete(lessons).where(eq(lessons.id, lessonId));
     await this.entitlementsService.invalidateCache(course.teacherId);
     await this.admin.audit(user.id, 'lesson.delete', 'lesson', lessonId, {
@@ -637,6 +653,16 @@ export class TeacherCoursesService {
     const [mod] = await db.select().from(modules).where(eq(modules.id, moduleId));
     if (!mod) throw new NotFoundException('Module not found');
     const course = await assertCourseAccess(user, mod.courseId);
+    const [extraLesson] = await db
+      .select({ id: lessons.id })
+      .from(lessons)
+      .where(and(eq(lessons.moduleId, moduleId), isNotNull(lessons.groupId)))
+      .limit(1);
+    if (extraLesson) {
+      throw new BadRequestException(
+        'Cannot delete module containing group extra lessons. Move or delete them first.',
+      );
+    }
     await db.delete(modules).where(eq(modules.id, moduleId));
     await this.entitlementsService.invalidateCache(course.teacherId);
     return { ok: true };

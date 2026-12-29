@@ -92,7 +92,7 @@ export class StudentDashboardService {
       Promise.all(
         bannerKeys.map(async (key) => [key, await this.signedBanner(key)] as const),
       ),
-      findCourseLessonIds(coursesIds),
+      findCourseLessonIds(coursesIds, groupIds),
       findGroupLessonAccessRows(groupIds),
     ]);
 
@@ -127,6 +127,7 @@ export class StudentDashboardService {
       let done = 0;
       for (const lesson of lessonRows) {
         if (lesson.courseId !== r.course.id) continue;
+        if (lesson.groupId !== null && lesson.groupId !== r.group.id) continue;
         const access = groupAccess?.get(lesson.lessonId);
         if (access?.isHidden) continue;
         const unlocked = access ? access.isUnlocked : r.group.unlockAllByDefault;

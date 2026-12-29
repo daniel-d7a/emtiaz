@@ -331,6 +331,24 @@ const dict = {
   copyWhatsapp: { ar: 'نسخ لواتساب', en: 'Copy for WhatsApp' },
   releaseAll: { ar: 'فتح الكل', en: 'Unlock all' },
   lockAll: { ar: 'قفل الكل', en: 'Lock all' },
+  addExtraLesson: { ar: 'إضافة درس إضافي', en: 'Add extra lesson' },
+  editExtraLesson: { ar: 'تعديل أو نقل الدرس', en: 'Edit or move lesson' },
+  deleteExtraLesson: { ar: 'حذف الدرس الإضافي', en: 'Delete extra lesson' },
+  deleteExtraLessonConfirm: {
+    ar: 'سيتم حذف هذا الدرس الإضافي نهائياً من هذه المجموعة فقط ولن يؤثر على المنهج الأساسي.',
+    en: 'This extra lesson will be permanently deleted from this group only without affecting the master curriculum.',
+  },
+  groupOnlyBadge: { ar: 'مخصص للمجموعة', en: 'Group only' },
+  lessonTitleLabel: { ar: 'عنوان الدرس', en: 'Lesson title' },
+  lessonContentLabel: { ar: 'محتوى أو ملاحظات الدرس', en: 'Lesson content / notes' },
+  targetModuleLabel: { ar: 'الوحدة', en: 'Module' },
+  autoCreateModuleHint: {
+    ar: 'لا توجد وحدات في المنهج بعد؛ سيتم إنشاء وحدة «الدروس الإضافية» تلقائياً.',
+    en: 'This course has no modules yet; an "Extra Lessons" module will be created automatically.',
+  },
+  extraLessonAdded: { ar: 'تمت إضافة الدرس الإضافي', en: 'Extra lesson added' },
+  extraLessonUpdated: { ar: 'تم تحديث الدرس الإضافي', en: 'Extra lesson updated' },
+  extraLessonDeleted: { ar: 'تم حذف الدرس الإضافي', en: 'Extra lesson deleted' },
   moveTo: { ar: 'نقل إلى…', en: 'Move to…' },
   moveStudent: { ar: 'نقل الطالب', en: 'Move student' },
   revokeAccess: { ar: 'سحب الوصول', en: 'Revoke access' },
@@ -624,6 +642,17 @@ const dict = {
   maxStudents: { ar: 'الحد الأقصى للطلاب', en: 'Max Students' },
   maxStorageBytes: { ar: 'مساحة التخزين (جيجابايت)', en: 'Storage Quota (GB)' },
   maxGroups: { ar: 'الحد الأقصى للمجموعات', en: 'Max Groups' },
+  googleMeetEnabled: { ar: 'تفعيل Google Meet التلقائي', en: 'Automated Google Meet' },
+  maxMonthlyLiveSessions: {
+    ar: 'حد حصص Google Meet الشهرية',
+    en: 'Monthly Google Meet Sessions',
+  },
+  googleMeetDisabled: { ar: 'غير مفعّل', en: 'Disabled' },
+  monthlyGoogleMeetUsage: {
+    ar: 'حصص Google Meet هذا الشهر',
+    en: 'Google Meet sessions this month',
+  },
+  perMonthSuffix: { ar: '/شهر', en: '/mo' },
   trialDays: { ar: 'أيام التجربة المجانية', en: 'Trial Days' },
   isPublic: { ar: 'مرئية للعامة', en: 'Public' },
   displayOrder: { ar: 'ترتيب العرض', en: 'Display Order' },
@@ -1221,6 +1250,60 @@ const dict = {
   liveSessionStatusLive: { ar: 'مباشر الآن', en: 'Live now' },
   liveSessionStatusUpcoming: { ar: 'قادمة', en: 'Upcoming' },
   liveSessionStatusEnded: { ar: 'انتهت', en: 'Ended' },
+  liveSessionModeAutoMeet: { ar: 'إنشاء Google Meet تلقائياً', en: 'Create Google Meet automatically' },
+  liveSessionModeManual: { ar: 'لصق رابط اجتماع يدوياً', en: 'Paste meeting link manually' },
+  liveSessionSourceAuto: { ar: 'Google Meet تلقائي', en: 'Automated Google Meet' },
+  liveSessionSourceManual: { ar: 'رابط يدوي', en: 'Manual link' },
+  liveSessionQuotaLabel: { ar: 'الحصص التلقائية هذا الشهر', en: 'Automated sessions this month' },
+  liveSessionAutoSlotHint: {
+    ar: 'تم اقتراح الموعد تلقائياً بناءً على جدول المجموعة ويمكنك تعديله بحرية.',
+    en: 'Suggested automatically from the group schedule. You can edit it freely.',
+  },
+  liveSessionDefaultSlotHint: {
+    ar: 'تم تعبئة الموعد الافتراضي (ساعة واحدة). يمكنك تعديله بحرية.',
+    en: 'Default 1-hour slot filled in. You can edit it freely.',
+  },
+  liveSessionAutoCreateLessonHint: {
+    ar: 'اترك الحقل فارغاً لإنشاء درس إضافي خاص بهذه المجموعة تلقائياً لحفظ التسجيل بداخله.',
+    en: 'Leave blank to automatically create a group-only extra lesson for this session and its recording.',
+  },
+  liveSessionAutoCreateLessonOption: {
+    ar: 'إنشاء درس إضافي خاص بهذه المجموعة تلقائياً',
+    en: 'Auto-create a group-only extra lesson',
+  },
+  liveSessionGoogleMeetLockedPlan: {
+    ar: 'إنشاء Google Meet التلقائي غير مشمول في خطتك الحالية. يمكنك الترقية لتفعيله أو لصق رابط اجتماع يدوياً الآن.',
+    en: 'Automated Google Meet creation is not included in your current plan. Upgrade to unlock it, or paste a manual link now.',
+  },
+  liveSessionGoogleMeetQuotaReached: {
+    ar: 'وصلت إلى الحد الشهري لحصص Google Meet التلقائية في خطتك. يمكنك الترقية أو لصق رابط اجتماع يدوياً الآن.',
+    en: 'You have reached your monthly quota for automated Google Meet sessions. Upgrade your plan or paste a manual link now.',
+  },
+  liveSessionUpgradePlan: { ar: 'ترقية الخطة', en: 'Upgrade plan' },
+  liveSessionCohostAssigned: { ar: 'مضيف مساعد مفعّل', en: 'Co-host assigned' },
+  liveSessionCohostManualRequired: {
+    ar: 'يتطلب إدارة/تسجيل يدوي',
+    en: 'Manual host/record needed',
+  },
+  liveSessionCohostManualRequiredHint: {
+    ar: 'حساب المنصة الشخصي لا يدعم تعيين مضيف مساعد أو التسجيل التلقائي عبر API. افتح الاجتماع من تقويمك وابدأ التسجيل يدوياً، وستتم مزامنته تلقائياً بعد الانتهاء.',
+    en: 'The connected personal Google Pro host account does not support API co-host assignment or auto-recording. Start recording manually during the call; Emtiaz will sync it automatically afterward.',
+  },
+  liveSessionCohostFailed: { ar: 'تعذر تعيين المضيف المساعد', en: 'Co-host assignment failed' },
+  recordingStatusPending: { ar: 'بانتظار التسجيل', en: 'Waiting for recording' },
+  recordingStatusNextCheck: { ar: 'الفحص القادم', en: 'Next check' },
+  recordingStatusSynced: { ar: 'تم إرفاق التسجيل', en: 'Recording attached' },
+  recordingStatusNotFound: { ar: 'لم يُعثر على تسجيل', en: 'No recording found' },
+  recordingStatusFailed: { ar: 'فشلت مزامنة التسجيل', en: 'Recording sync failed' },
+  scheduleLiveForExtraLesson: {
+    ar: 'جدولة حصة مباشرة لهذا الدرس',
+    en: 'Schedule a live session for this lesson',
+  },
+  scheduleLiveSessionInline: { ar: 'جدولة حصة مباشرة', en: 'Schedule live session' },
+  extraLessonScheduledHint: {
+    ar: 'سيتم إنشاء الدرس الإضافي والحصة المباشرة معاً في خطوة واحدة.',
+    en: 'The extra lesson and live session will be created together in one step.',
+  },
   copyMeetingLink: { ar: 'نسخ الرابط', en: 'Copy link' },
   openMeetingLink: { ar: 'فتح الاجتماع', en: 'Open meeting' },
   viewJoinLog: { ar: 'سجل الحضور', en: 'Join log' },
@@ -1545,6 +1628,7 @@ const dict = {
   eventNewLecture: { ar: 'فتح درس جديد', en: 'New Lecture Unlocked' },
   eventNewHomework: { ar: 'نشر واجب جديد', en: 'New Homework Assigned' },
   eventLiveSession: { ar: 'جدولة حصة مباشرة', en: 'Live Session Scheduled' },
+  eventLiveRecordingReady: { ar: 'جهوزية تسجيل الحصة المباشرة', en: 'Live Session Recording Ready' },
   eventAbsentAlert: { ar: 'تنبيه غياب طالب', en: 'Student Absent Alert' },
   eventHomeworkGraded: { ar: 'تصحيح واجب / طلب تعديل', en: 'Homework Graded / Revision' },
   eventCertificateIssued: { ar: 'إصدار شهادة', en: 'Certificate Issued' },
@@ -1683,6 +1767,131 @@ const dict = {
   noQuizAttempt: {
     ar: 'لم يؤدِّ الطالب هذا الاختبار بعد',
     en: 'This student has not attempted this quiz yet',
+  },
+  googleMeetIntegration: {
+    ar: 'Google Meet والتكاملات',
+    en: 'Google Meet & Integrations',
+  },
+  googleMeetTitle: {
+    ar: 'حساب Google المضيف للمنصة',
+    en: 'Platform Google Host Account',
+  },
+  googleMeetDescription: {
+    ar: 'اربط حساب Google واحد للمنصة لإنشاء محاضرات Google Meet تلقائياً ودعوة المعلمين ومزامنة التسجيلات من Google Drive.',
+    en: 'Connect a single platform Google account to automatically create Google Meet lectures, invite teachers, and sync recordings from Google Drive.',
+  },
+  googleOAuthNotConfigured: {
+    ar: 'إعدادات Google OAuth غير مكتملة على الخادم (متغيرا GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET مفقودان). أضفهما ثم أعد المحاولة.',
+    en: 'Google OAuth is not configured on the server (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET are missing). Add them before connecting.',
+  },
+  googleStatusConnected: { ar: 'متصل', en: 'Connected' },
+  googleStatusNeedsReconnect: { ar: 'يتطلب إعادة الربط', en: 'Needs Reconnect' },
+  googleStatusDisconnected: { ar: 'غير متصل', en: 'Disconnected' },
+  googleTierWorkspace: { ar: 'Google Workspace', en: 'Google Workspace' },
+  googleTierPersonal: {
+    ar: 'Personal Pro — الوضع الاحتياطي اليدوي للمضيف المشارك نشط',
+    en: 'Personal Pro — manual co-host fallback active',
+  },
+  googleTierPersonalShort: {
+    ar: 'Personal Pro',
+    en: 'Personal Pro',
+  },
+  googleTierWorkspaceShort: {
+    ar: 'Google Workspace',
+    en: 'Google Workspace',
+  },
+  googleTierUnknown: { ar: 'غير محدد', en: 'Unknown' },
+  googleConnectedEmail: { ar: 'الحساب المتصل', en: 'Connected email' },
+  googleAccountTier: { ar: 'نوع الحساب', en: 'Account tier' },
+  googleMeetApiSupport: { ar: 'دعم Meet REST API', en: 'Meet REST API support' },
+  googleMeetApiSupportedYes: {
+    ar: 'مدعوم (تعيين المضيف المشارك والتسجيل التلقائي)',
+    en: 'Supported (auto co-host & auto-recording)',
+  },
+  googleMeetApiSupportedNo: {
+    ar: 'غير مدعوم (يتطلب خطة Google Workspace Business Standard أو أعلى)',
+    en: 'Not supported (requires Google Workspace Business Standard+)',
+  },
+  googleMeetApiSupportedUnknown: { ar: 'غير معروف', en: 'Unknown' },
+  googleConnectedAt: { ar: 'تاريخ الربط', en: 'Connected at' },
+  googleLastError: { ar: 'آخر خطأ', en: 'Last error' },
+  googleConnectButton: { ar: 'ربط حساب Google', en: 'Connect Google Account' },
+  googleReconnectButton: { ar: 'إعادة ربط حساب Google', en: 'Reconnect Google Account' },
+  googleProbeButton: { ar: 'فحص قدرات Meet API', en: 'Probe Meet API' },
+  googleProbeSuccess: { ar: 'تم تحديث فحص قدرات Google Meet', en: 'Google Meet capability probe updated' },
+  googleDisconnectButton: { ar: 'فصل الحساب', en: 'Disconnect' },
+  googleDisconnectConfirmTitle: {
+    ar: 'فصل حساب Google المضيف؟',
+    en: 'Disconnect platform Google account?',
+  },
+  googleDisconnectConfirmDesc: {
+    ar: 'لن يتم إنشاء محاضرات Google Meet تلقائية جديدة حتى إعادة الربط. ستبقى الحصص والتسجيلات السابقة محفوظة دون تأثر.',
+    en: 'New automated Google Meet lectures cannot be created until you reconnect. Existing sessions and recordings remain intact.',
+  },
+  googleDisconnectedToast: { ar: 'تم فصل حساب Google', en: 'Google account disconnected' },
+  googleCallbackConnected: {
+    ar: 'تم ربط حساب Google بنجاح',
+    en: 'Google account connected successfully',
+  },
+  googleCallbackError: {
+    ar: 'تعذّر إكمال ربط حساب Google. يرجى المحاولة مرة أخرى.',
+    en: 'Failed to complete Google account connection. Please try again.',
+  },
+  googleCalendarEmailLabel: {
+    ar: 'بريد Google Calendar للمحاضرات',
+    en: 'Google Calendar Email',
+  },
+  googleCalendarEmailHelper: {
+    ar: 'اختياري: تُرسل دعوات محاضرات Google Meet وتعيين المضيف المشارك إلى هذا البريد. يُستخدم بريدك الأساسي في امتياز افتراضياً عند تركه فارغاً.',
+    en: 'Optional: Google Meet lecture invites and co-host assignment are sent to this email. Defaults to your Emtiaz email if left blank.',
+  },
+  googleCalendarEmailPlaceholder: {
+    ar: 'name@gmail.com',
+    en: 'name@gmail.com',
+  },
+  googleDriveVideoUnavailable: {
+    ar: 'تعذّر عرض تسجيل المحاضرة حالياً. يرجى المحاولة لاحقاً أو التواصل مع المعلم.',
+    en: 'This lecture recording could not be displayed right now. Please try again later or contact your teacher.',
+  },
+  extraLessonMaterials: {
+    ar: 'المرفقات والتسجيلات',
+    en: 'Materials & recordings',
+  },
+  extraLessonNotesSaveFailed: {
+    ar: 'تم إنشاء الدرس والاجتماع، لكن تعذّر حفظ الملاحظات',
+    en: 'Lesson and session were created, but saving the notes failed',
+  },
+  googleMeetPlanIncluded: {
+    ar: 'محاضرات Google Meet تلقائية',
+    en: 'Automated Google Meet lectures',
+  },
+  googleMeetPlanQuota: {
+    ar: 'حتى {count} محاضرة شهرياً',
+    en: 'Up to {count} sessions/month',
+  },
+  googleMeetPlanUnlimited: {
+    ar: 'محاضرات Google Meet غير محدودة',
+    en: 'Unlimited Google Meet sessions',
+  },
+  googleMeetPlanNotIncluded: {
+    ar: 'روابط يدوية فقط (بدون Google Meet تلقائي)',
+    en: 'Manual links only (no automated Google Meet)',
+  },
+  upgradeLimitGoogleMeetTitle: {
+    ar: 'وصلت إلى الحد الشهري لمحاضرات Google Meet',
+    en: 'Monthly Google Meet limit reached',
+  },
+  upgradeLimitGoogleMeetBody: {
+    ar: 'استخدمت {used} من أصل {limit} محاضرة Google Meet تلقائية هذا الشهر. يمكنك الترقية لزيادة الحد الشهري أو إضافة رابط اجتماع يدوي.',
+    en: 'You used {used} of {limit} automated Google Meet sessions this month. Upgrade to increase your monthly cap or paste a manual meeting link.',
+  },
+  entitlementsGoogleMeetUsage: {
+    ar: 'محاضرات Google Meet هذا الشهر',
+    en: 'Google Meet sessions this month',
+  },
+  profileCalendarEmailInvalid: {
+    ar: 'يرجى إدخال بريد إلكتروني صحيح (وليس بريد رقم الهاتف)',
+    en: 'Please enter a valid email address (not a phone placeholder email)',
   },
 } as const;
 

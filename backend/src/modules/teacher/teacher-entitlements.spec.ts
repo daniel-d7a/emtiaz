@@ -1,6 +1,8 @@
 import 'dotenv/config';
+import { HttpException } from '@nestjs/common';
 import request from 'supertest';
 import {
+  ADMIN,
   TEACHER,
   closeApp,
   getApp,
@@ -9,18 +11,25 @@ import {
   seedWorld,
   testPool,
 } from '../../db/test-helpers';
+import { TeacherEntitlementsService } from './teacher-entitlements.service';
 
 jest.setTimeout(120000);
 
+let app: any;
 let server: any;
 let world: Awaited<ReturnType<typeof seedWorld>>;
 let teacherSession: Awaited<ReturnType<typeof login>>['session'];
+let adminSession: Awaited<ReturnType<typeof login>>['session'];
+let entitlementsService: TeacherEntitlementsService;
 
 beforeAll(async () => {
   const got = await getApp();
+  app = got.app;
   server = got.server;
+  entitlementsService = app.get(TeacherEntitlementsService);
   world = await seedWorld();
   teacherSession = (await login(server, TEACHER.email, TEACHER.password)).session;
+  adminSession = (await login(server, ADMIN.email, ADMIN.password)).session;
 });
 
 afterAll(async () => {
@@ -261,5 +270,282 @@ describe('Teacher Subscription Snapshot & Profile Entitlements (Ticket 02)', () 
     expect(res.body.teacher.usage).toBeUndefined();
     expect(res.body.teacher.activeStudentCount).toBeUndefined();
     expect(res.body.teacher.usedStorageBytes).toBeUndefined();
+  });
+});
+
+describe('Google Meet Plan Gating & Monthly Cap (Ticket 03)', () => {
+  it('denies automated Google Meet on Free plan with 403 FEATURE_LOCKED while allowing manual links', async () => {
+    await entitlementsService.invalidateCache(world.teacher.id);
+
+    const entRes = await teacherSession.get('/api/teacher/entitlements');
+    expect(entRes.status).toBe(200);
+    expect(entRes.body.activePlan.googleMeetEnabled).toBe(false);
+    expect(entRes.body.activePlan.maxMonthlyLiveSessions).toBeNull();
+    expect(entRes.body.usage.monthlyGoogleMeetSessionsCount).toBe(0);
+
+    let caught: HttpException | null = null;
+    try {
+      await entitlementsService.assertCanCreateGoogleMeetSession(world.teacher.id);
+    } catch (err) {
+      caught = err as HttpException;
+    }
+    expect(caught).toBeInstanceOf(HttpException);
+    expect(caught!.getStatus()).toBe(403);
+    expect(caught!.getResponse()).toMatchObject({
+      error: 'FEATURE_LOCKED',
+      feature: 'GOOGLE_MEET',
+    });
+    const body = caught!.getResponse() as Record<string, any>;
+    expect(Array.isArray(body.upgradeOptions)).toBe(true);
+    expect(body).toHaveProperty('customPlanPrompt');
+
+    // Manual meeting link remains allowed on Free plan
+    const manualRes = await teacherSession
+      .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+      .send({
+        title: 'Manual Link Session',
+        meetingUrl: 'https://meet.google.com/abc-defg-hij',
+        startsAt: new Date(Date.now() + 3600_000).toISOString(),
+        endsAt: new Date(Date.now() + 7200_000).toISOString(),
+      });
+    expect(manualRes.status).toBe(201);
+    expect(manualRes.body.source).toBe('manual');
+
+    await entitlementsService.invalidateCache(world.teacher.id);
+    const entAfter = await teacherSession.get('/api/teacher/entitlements');
+    expect(entAfter.body.usage.monthlyGoogleMeetSessionsCount).toBe(0);
+
+    await testPool.query(`DELETE FROM live_sessions WHERE id = $1`, [manualRes.body.id]);
+  });
+
+  it('enforces maxMonthlyLiveSessions per UTC calendar month and allows unlimited when null', async () => {
+    const { rows: subRows } = await testPool.query(
+      `INSERT INTO teacher_subscriptions (
+         teacher_id, plan_slug, tier_rank, plan_name_ar, plan_name_en, price_paid,
+         currency, billing_cycle, max_students, max_storage_bytes,
+         google_meet_enabled, max_monthly_live_sessions,
+         starts_at, ends_at, source
+       ) VALUES (
+         $1, 'pro', 10, 'المحترف', 'Pro', 10,
+         'OMR', 'MONTHLY', 50, 10737418240,
+         true, 2,
+         now(), now() + interval '30 days', 'ADMIN_PAID'
+       ) RETURNING id`,
+      [world.teacher.id],
+    );
+    const subId = subRows[0].id;
+    const insertedSessionIds: string[] = [];
+
+    const now = new Date();
+    const prevMonthDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15, 12, 0, 0));
+    const currentMonthDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 12, 0, 0));
+
+    try {
+      // Previous month automated session MUST NOT count toward this month
+      const prevRes = await testPool.query(
+        `INSERT INTO live_sessions (group_id, teacher_id, title, meeting_url, source, starts_at, ends_at, created_at)
+         VALUES ($1, $2, 'Last Month Auto', 'https://meet.google.com/old-meet-123', 'google_calendar', $3, $4, $3)
+         RETURNING id`,
+        [world.group1, world.teacher.id, prevMonthDate, new Date(prevMonthDate.getTime() + 3600_000)],
+      );
+      insertedSessionIds.push(prevRes.rows[0].id);
+
+      // Current month manual session MUST NOT count
+      const manualRes = await testPool.query(
+        `INSERT INTO live_sessions (group_id, teacher_id, title, meeting_url, source, starts_at, ends_at, created_at)
+         VALUES ($1, $2, 'This Month Manual', 'https://meet.google.com/man-meet-123', 'manual', $3, $4, $3)
+         RETURNING id`,
+        [world.group1, world.teacher.id, currentMonthDate, new Date(currentMonthDate.getTime() + 3600_000)],
+      );
+      insertedSessionIds.push(manualRes.rows[0].id);
+
+      await entitlementsService.invalidateCache(world.teacher.id);
+      await expect(
+        entitlementsService.assertCanCreateGoogleMeetSession(world.teacher.id),
+      ).resolves.toBeUndefined();
+
+      // Add 1st automated session in current UTC month -> count = 1, still allowed
+      const s1 = await testPool.query(
+        `INSERT INTO live_sessions (group_id, teacher_id, title, meeting_url, source, starts_at, ends_at, created_at)
+         VALUES ($1, $2, 'Auto 1', 'https://meet.google.com/aaa-bbbb-ccc', 'google_calendar', $3, $4, $3)
+         RETURNING id`,
+        [world.group1, world.teacher.id, currentMonthDate, new Date(currentMonthDate.getTime() + 3600_000)],
+      );
+      insertedSessionIds.push(s1.rows[0].id);
+
+      await entitlementsService.invalidateCache(world.teacher.id);
+      await expect(
+        entitlementsService.assertCanCreateGoogleMeetSession(world.teacher.id),
+      ).resolves.toBeUndefined();
+
+      // Add 2nd automated session in current UTC month -> count = 2, 3rd denied with 403
+      const s2 = await testPool.query(
+        `INSERT INTO live_sessions (group_id, teacher_id, title, meeting_url, source, starts_at, ends_at, created_at)
+         VALUES ($1, $2, 'Auto 2', 'https://meet.google.com/ddd-eeee-fff', 'google_calendar', $3, $4, $3)
+         RETURNING id`,
+        [world.group1, world.teacher.id, currentMonthDate, new Date(currentMonthDate.getTime() + 3600_000)],
+      );
+      insertedSessionIds.push(s2.rows[0].id);
+
+      await entitlementsService.invalidateCache(world.teacher.id);
+      let caught: HttpException | null = null;
+      try {
+        await entitlementsService.assertCanCreateGoogleMeetSession(world.teacher.id);
+      } catch (err) {
+        caught = err as HttpException;
+      }
+      expect(caught).toBeInstanceOf(HttpException);
+      expect(caught!.getStatus()).toBe(403);
+      expect(caught!.getResponse()).toMatchObject({
+        error: 'PLAN_LIMIT_REACHED',
+        limitType: 'GOOGLE_MEET_SESSIONS',
+        currentUsage: 2,
+        limit: 2,
+      });
+
+      // With max_monthly_live_sessions = NULL, unlimited sessions are allowed
+      await testPool.query(
+        `UPDATE teacher_subscriptions SET max_monthly_live_sessions = NULL WHERE id = $1`,
+        [subId],
+      );
+      await entitlementsService.invalidateCache(world.teacher.id);
+      await expect(
+        entitlementsService.assertCanCreateGoogleMeetSession(world.teacher.id),
+      ).resolves.toBeUndefined();
+    } finally {
+      if (insertedSessionIds.length > 0) {
+        await testPool.query(`DELETE FROM live_sessions WHERE id = ANY($1::uuid[])`, [insertedSessionIds]);
+      }
+      await testPool.query(`DELETE FROM teacher_subscriptions WHERE id = $1`, [subId]);
+      await entitlementsService.invalidateCache(world.teacher.id);
+    }
+  });
+
+  it('snapshots googleMeetEnabled and maxMonthlyLiveSessions when assigning a subscription and preserves them after catalog edit', async () => {
+    const planCreate = await adminSession
+      .post('/api/admin/plans')
+      .send({
+        slug: 'meet-snapshot-test',
+        tierRank: 15,
+        nameAr: 'خطة اختبار ميت',
+        nameEn: 'Meet Snapshot Test',
+        googleMeetEnabled: true,
+        maxMonthlyLiveSessions: 12,
+        isPublic: false,
+      });
+    expect(planCreate.status).toBe(201);
+    const planId = planCreate.body.id;
+
+    let subId: string | null = null;
+    try {
+      const assignRes = await adminSession
+        .post(`/api/admin/teachers/${world.teacher.id}/subscription`)
+        .send({
+          planId,
+          currency: 'OMR',
+          billingCycle: 'MONTHLY',
+          durationDays: 30,
+        });
+      expect(assignRes.status).toBe(201);
+      subId = assignRes.body.id;
+
+      // Edit catalog plan afterwards
+      const patchRes = await adminSession
+        .patch(`/api/admin/plans/${planId}`)
+        .send({
+          googleMeetEnabled: false,
+          maxMonthlyLiveSessions: 1,
+        });
+      expect(patchRes.status).toBe(200);
+      expect(patchRes.body.googleMeetEnabled).toBe(false);
+      expect(patchRes.body.maxMonthlyLiveSessions).toBe(1);
+
+      // Teacher entitlements must still reflect snapshotted values
+      const entRes = await teacherSession.get('/api/teacher/entitlements');
+      expect(entRes.status).toBe(200);
+      expect(entRes.body.activePlan).toMatchObject({
+        slug: 'meet-snapshot-test',
+        googleMeetEnabled: true,
+        maxMonthlyLiveSessions: 12,
+      });
+    } finally {
+      if (subId) {
+        await testPool.query(`DELETE FROM teacher_subscriptions WHERE id = $1`, [subId]);
+      }
+      await testPool.query(`DELETE FROM plans WHERE id = $1`, [planId]);
+      await entitlementsService.invalidateCache(world.teacher.id);
+    }
+  });
+
+  it('does not refund monthly Google Meet quota when a session row is deleted', async () => {
+    const { rows: subRows } = await testPool.query(
+      `INSERT INTO teacher_subscriptions (
+         teacher_id, plan_slug, tier_rank, plan_name_ar, plan_name_en, price_paid,
+         currency, billing_cycle, max_students, max_storage_bytes,
+         google_meet_enabled, max_monthly_live_sessions,
+         starts_at, ends_at, source
+       ) VALUES (
+         $1, 'pro', 10, 'المحترف', 'Pro', 10,
+         'OMR', 'MONTHLY', 50, 10737418240,
+         true, 1,
+         now(), now() + interval '30 days', 'ADMIN_PAID'
+       ) RETURNING id`,
+      [world.teacher.id],
+    );
+    const subId = subRows[0].id;
+    let eventId: string | null = null;
+
+    try {
+      const now = new Date();
+      const sRes = await testPool.query(
+        `INSERT INTO live_sessions (group_id, teacher_id, title, meeting_url, source, starts_at, ends_at, created_at)
+         VALUES ($1, $2, 'Counted Auto Session', 'https://meet.google.com/del-eted-123', 'google_calendar', $3, $4, $3)
+         RETURNING id`,
+        [world.group1, world.teacher.id, now, new Date(now.getTime() + 3600_000)],
+      );
+      const sessionId = sRes.rows[0].id;
+
+      const evRes = await testPool.query(
+        `INSERT INTO usage_events (user_id, role, event, entity_id, metadata, created_at)
+         VALUES ($1, 'TEACHER', 'teacher.google_meet_session.created', $2, $3::jsonb, $4)
+         RETURNING id`,
+        [world.teacher.id, sessionId, JSON.stringify({ groupId: world.group1 }), now],
+      );
+      eventId = evRes.rows[0].id;
+
+      await entitlementsService.invalidateCache(world.teacher.id);
+      const entBefore = await teacherSession.get('/api/teacher/entitlements');
+      expect(entBefore.status).toBe(200);
+      expect(entBefore.body.usage.monthlyGoogleMeetSessionsCount).toBe(1);
+
+      // Delete the live_sessions row -> count and cap enforcement MUST remain 1
+      await testPool.query(`DELETE FROM live_sessions WHERE id = $1`, [sessionId]);
+      await entitlementsService.invalidateCache(world.teacher.id);
+
+      const entAfter = await teacherSession.get('/api/teacher/entitlements');
+      expect(entAfter.status).toBe(200);
+      expect(entAfter.body.usage.monthlyGoogleMeetSessionsCount).toBe(1);
+
+      let caught: HttpException | null = null;
+      try {
+        await entitlementsService.assertCanCreateGoogleMeetSession(world.teacher.id);
+      } catch (err) {
+        caught = err as HttpException;
+      }
+      expect(caught).toBeInstanceOf(HttpException);
+      expect(caught!.getStatus()).toBe(403);
+      expect(caught!.getResponse()).toMatchObject({
+        error: 'PLAN_LIMIT_REACHED',
+        limitType: 'GOOGLE_MEET_SESSIONS',
+        currentUsage: 1,
+        limit: 1,
+      });
+    } finally {
+      if (eventId) {
+        await testPool.query(`DELETE FROM usage_events WHERE id = $1`, [eventId]);
+      }
+      await testPool.query(`DELETE FROM teacher_subscriptions WHERE id = $1`, [subId]);
+      await entitlementsService.invalidateCache(world.teacher.id);
+    }
   });
 });

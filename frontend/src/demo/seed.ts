@@ -209,6 +209,7 @@ export function createDemoSeed(role: DemoRole = 'TEACHER'): DemoState {
     name: 'أ. أحمد الشريف',
     email: 'ahmed.alsharif@demo.emtyazapp.com',
     emailVerified: true,
+    googleCalendarEmail: null,
     phoneNumber: '+99900000000',
     phoneNumberVerified: true,
     role: 'TEACHER',
@@ -437,6 +438,7 @@ export function createDemoSeed(role: DemoRole = 'TEACHER'): DemoState {
     {
       id: 'demo-lesson-1',
       moduleId: 'demo-mod-1',
+      groupId: null,
       title: 'الدرس الأول: الإزاحة والسرعة المتجهة',
       content:
         'الإزاحة (Δx) هي التغير في موضع الجسم باتجاه محدد وتُقاس بالمتر (m)، وهي كمية متجهة بخلاف المسافة القياسية.\n\nالسرعة المتجهة المتوسطة:\nv = Δx / Δt\n\nمثال تطبيقي: تحركت سيارة مسافة 120 متراً شرقاً خلال 15 ثانية، إذن سرعتها المتجهة المتوسطة = 120 / 15 = 8 m/s شرقاً.',
@@ -446,6 +448,7 @@ export function createDemoSeed(role: DemoRole = 'TEACHER'): DemoState {
     {
       id: 'demo-lesson-2',
       moduleId: 'demo-mod-1',
+      groupId: null,
       title: 'الدرس الثاني: التسارع المنتظم ومعادلات الحركة',
       content:
         'التسارع (a) هو معدل تغير السرعة المتجهة بالنسبة للزمن: a = (v - u) / t، ويُقاس بوحدة m/s².\n\nمعادلات الحركة بتسارع منتظم:\n1) v = u + at\n2) Δx = ut + ½at²\n3) v² = u² + 2aΔx\n\nتأكد من حل الاختبار التفاعلي المكون من 5 أسئلة بعد قراءة المعادلات.',
@@ -455,6 +458,7 @@ export function createDemoSeed(role: DemoRole = 'TEACHER'): DemoState {
     {
       id: 'demo-lesson-3',
       moduleId: 'demo-mod-2',
+      groupId: null,
       title: 'الدرس الثالث: القانون الأول والثاني لنيوتن',
       content:
         'القانون الأول (القصور الذاتي): يبقى الجسم على حالته من السكون أو الحركة المنتظمة في خط مستقيم ما لم تؤثر عليه قوة محصلة.\n\nالقانون الثاني: تتناسب القوة المحصلة طردياً مع التسارع:\nF = m · a',
@@ -464,6 +468,7 @@ export function createDemoSeed(role: DemoRole = 'TEACHER'): DemoState {
     {
       id: 'demo-lesson-4',
       moduleId: 'demo-mod-2',
+      groupId: null,
       title: 'الدرس الرابع: القانون الثالث وتطبيقات القوى',
       content:
         'لكل فعل رد فعل مساوٍ له في المقدار ومعاكس له في الاتجاه، وتؤثر القوتان في جسمين مختلفين.\n\nتطبيقات: قوة الشد في الحبال، القوة العمودية، وحركة المصاعد.',
@@ -506,6 +511,9 @@ export function createDemoSeed(role: DemoRole = 'TEACHER'): DemoState {
       r2ObjectKey: null,
       url: 'https://phet.colorado.edu/sims/html/moving-man/latest/moving-man_all.html',
       fileType: 'LINK',
+      provider: 'R2',
+      externalId: null,
+      liveSessionId: null,
       fileSizeBytes: null,
       mimeType: null,
       createdAt: isoOffset(-60 * 24 * 12),
@@ -518,6 +526,9 @@ export function createDemoSeed(role: DemoRole = 'TEACHER'): DemoState {
       r2ObjectKey: null,
       url: 'https://phet.colorado.edu/sims/html/forces-and-motion-basics/latest/forces-and-motion-basics_all.html',
       fileType: 'LINK',
+      provider: 'R2',
+      externalId: null,
+      liveSessionId: null,
       fileSizeBytes: null,
       mimeType: null,
       createdAt: isoOffset(-60 * 24 * 9),
@@ -927,6 +938,12 @@ export function createDemoSeed(role: DemoRole = 'TEACHER'): DemoState {
       title: 'حصة مراجعة وحل مسائل التسارع — Google Meet',
       meetingUrl: 'https://meet.google.com/emt-demo-phy',
       source: 'manual',
+      cohostStatus: 'NOT_APPLICABLE',
+      recordingSyncStatus: 'NOT_APPLICABLE',
+      recordingSyncAttempts: 0,
+      recordingSyncNextAt: null,
+      recordingLastError: null,
+      recordingSyncedAt: null,
       startsAt: isoOffset(-15),
       endsAt: isoOffset(45),
       teacherTimezone,
@@ -948,6 +965,12 @@ export function createDemoSeed(role: DemoRole = 'TEACHER'): DemoState {
       title: 'شرح قوانين نيوتن للحركة — بث مباشر',
       meetingUrl: 'https://meet.google.com/emt-demo-phy2',
       source: 'manual',
+      cohostStatus: 'NOT_APPLICABLE',
+      recordingSyncStatus: 'NOT_APPLICABLE',
+      recordingSyncAttempts: 0,
+      recordingSyncNextAt: null,
+      recordingLastError: null,
+      recordingSyncedAt: null,
       startsAt: isoOffset(60 * 24),
       endsAt: isoOffset(60 * 25),
       teacherTimezone,

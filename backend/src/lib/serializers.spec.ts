@@ -1,6 +1,9 @@
 import {
+  serializeAttachment,
   serializeInboxItem,
+  serializeLesson,
   serializePlan,
+  serializePublicPlan,
   serializePublicTeacher,
   serializeQuestionBankItem,
   serializeStudentAttachment,
@@ -18,6 +21,7 @@ describe('response serializers', () => {
       name: 'Aisha',
       email: 'aisha@test.om',
       emailVerified: true,
+      googleCalendarEmail: 'aisha.calendar@gmail.com',
       phoneNumber: null,
       phoneNumberVerified: null,
       image: 'avatars/u1/x.png',
@@ -41,6 +45,7 @@ describe('response serializers', () => {
     } as any);
 
     expect(user.createdAt).toBe(date.toISOString());
+    expect(user.googleCalendarEmail).toBe('aisha.calendar@gmail.com');
     expect(user.monitoringCode).toBe('ABCDEFGH');
     expect(user.isTopTeacher).toBe(true);
     expect(user).not.toHaveProperty('adminRoleId');
@@ -58,11 +63,36 @@ describe('response serializers', () => {
       r2ObjectKey: 'courses/c/lessons/l/x.pdf',
       url: null,
       fileType: 'PDF',
+      provider: 'GOOGLE_DRIVE',
+      externalId: 'drive-file-123',
+      liveSessionId: 'session-1',
       fileSizeBytes: 10,
       mimeType: 'application/pdf',
       createdAt: date,
     });
     expect(attachment).not.toHaveProperty('r2ObjectKey');
+    expect(attachment.provider).toBe('GOOGLE_DRIVE');
+    expect(attachment.externalId).toBe('drive-file-123');
+    expect(attachment.liveSessionId).toBe('session-1');
+
+    const teacherAttachment = serializeAttachment({
+      id: 'a2',
+      lessonId: 'l1',
+      groupId: 'g1',
+      title: 'Recording',
+      r2ObjectKey: null,
+      url: 'https://drive.google.com/file/d/1AbC_dEf-1234567890XYZ/view',
+      fileType: 'VIDEO',
+      provider: 'GOOGLE_DRIVE',
+      externalId: '1AbC_dEf-1234567890XYZ',
+      liveSessionId: 'session-2',
+      fileSizeBytes: null,
+      mimeType: 'video/mp4',
+      createdAt: date,
+    });
+    expect(teacherAttachment.provider).toBe('GOOGLE_DRIVE');
+    expect(teacherAttachment.externalId).toBe('1AbC_dEf-1234567890XYZ');
+    expect(teacherAttachment.liveSessionId).toBe('session-2');
 
     const item = serializeInboxItem({
       id: 'n1',
@@ -135,6 +165,8 @@ describe('response serializers', () => {
       maxStudents: 100,
       maxStorageBytes: 5368709120,
       maxGroups: 10,
+      googleMeetEnabled: true,
+      maxMonthlyLiveSessions: 40,
       trialDays: 14,
       isPublic: true,
       isDefault: false,
@@ -145,6 +177,61 @@ describe('response serializers', () => {
     expect(plan.createdAt).toBe(date.toISOString());
     expect(plan.updatedAt).toBe(date.toISOString());
     expect(plan.maxStorageBytes).toBe(5368709120);
+    expect(plan.googleMeetEnabled).toBe(true);
+    expect(plan.maxMonthlyLiveSessions).toBe(40);
+
+    const publicPlan = serializePublicPlan({
+      id: 'p2',
+      slug: 'early-bird',
+      tierRank: 3,
+      nameAr: 'انطلاقة',
+      nameEn: 'Early Bird',
+      descriptionAr: null,
+      descriptionEn: null,
+      monthlyPriceOmr: 5,
+      yearlyMonthlyPriceOmr: 5,
+      monthlyPriceEgp: 300,
+      yearlyMonthlyPriceEgp: 300,
+      monthlyPriceUsd: 12,
+      yearlyMonthlyPriceUsd: 10,
+      maxStudents: 500,
+      maxStorageBytes: 107374182400,
+      maxGroups: null,
+      googleMeetEnabled: true,
+      maxMonthlyLiveSessions: null,
+      trialDays: 30,
+      isPublic: true,
+      isDefault: false,
+      displayOrder: 1,
+      createdAt: date,
+      updatedAt: date,
+    });
+    expect(publicPlan.googleMeetEnabled).toBe(true);
+    expect(publicPlan.maxMonthlyLiveSessions).toBeNull();
+  });
+
+  it('serializes Lesson.groupId for both master and group-only lessons', () => {
+    const masterLesson = serializeLesson({
+      id: 'l1',
+      moduleId: 'm1',
+      groupId: null,
+      title: 'Intro',
+      content: null,
+      displayOrder: 0,
+      createdAt: date,
+    });
+    expect(masterLesson.groupId).toBeNull();
+
+    const groupLesson = serializeLesson({
+      id: 'l2',
+      moduleId: 'm1',
+      groupId: 'g1',
+      title: 'Extra Session',
+      content: 'Notes',
+      displayOrder: 1,
+      createdAt: date,
+    });
+    expect(groupLesson.groupId).toBe('g1');
   });
 
   it('serializes question bank items with imageKey/imageUrl and teacher quiz questions with explanation/bankItemId', () => {

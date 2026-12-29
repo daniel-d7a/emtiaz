@@ -199,7 +199,7 @@ export class StorageController {
     @Body(new ZodBodyPipe(AttachDto))
     dto: z.infer<typeof AttachDto>,
   ) {
-    const course = await this.teacherCourse(req.user!, dto.lessonId);
+    const { course, lessonGroupId } = await this.teacherLessonInfo(req.user!, dto.lessonId);
     if (dto.fileSizeBytes && dto.fileSizeBytes > 0) {
       await this.entitlementsService.assertCanUploadStorage(req.user!.id, dto.fileSizeBytes);
     }
@@ -221,6 +221,9 @@ export class StorageController {
           ),
         );
       if (!group) throw new ForbiddenException('Group not in this course');
+      if (lessonGroupId && dto.groupId !== lessonGroupId) {
+        throw new ForbiddenException('Attachment group does not match lesson group');
+      }
     }
     let resolvedSizeBytes = dto.fileSizeBytes;
     let resolvedMimeType = dto.mimeType;
@@ -253,7 +256,7 @@ export class StorageController {
       .insert(lessonAttachments)
       .values({
         lessonId: dto.lessonId,
-        groupId: dto.groupId,
+        groupId: dto.groupId ?? lessonGroupId ?? null,
         title: dto.title,
         r2ObjectKey: dto.objectKey ?? null,
         url: dto.url ?? null,
@@ -356,12 +359,22 @@ export class StorageController {
     }
 
     if (user.role === 'STUDENT') {
-      await this.assertStudentCanReadHomework(user.id, row.homework, row.course.id);
+      await this.assertStudentCanReadHomework(
+        user.id,
+        row.homework,
+        row.course.id,
+        row.lesson.groupId,
+      );
       return row.homework;
     }
 
     if (user.role === 'PARENT') {
-      await this.assertParentCanReadHomework(user.id, row.homework, row.course.id);
+      await this.assertParentCanReadHomework(
+        user.id,
+        row.homework,
+        row.course.id,
+        row.lesson.groupId,
+      );
       return row.homework;
     }
 
@@ -372,7 +385,12 @@ export class StorageController {
     studentId: string,
     hw: typeof homework.$inferSelect,
     courseId: string,
+    lessonGroupId: string | null,
   ) {
+    if (lessonGroupId && hw.groupId && lessonGroupId !== hw.groupId) {
+      throw new ForbiddenException('Homework not for your group');
+    }
+    const effectiveGroupId = lessonGroupId ?? hw.groupId;
     const enrollments = await db
       .select({ group: groups })
       .from(groupStudents)
@@ -386,8 +404,8 @@ export class StorageController {
         ),
       );
 
-    const relevant = hw.groupId
-      ? enrollments.filter((e) => e.group.id === hw.groupId)
+    const relevant = effectiveGroupId
+      ? enrollments.filter((e) => e.group.id === effectiveGroupId)
       : enrollments;
     if (!relevant.length) throw new ForbiddenException('Homework not for your group');
 
@@ -439,6 +457,7 @@ export class StorageController {
     parentId: string,
     hw: typeof homework.$inferSelect,
     courseId: string,
+    lessonGroupId: string | null,
   ) {
     const links = await db
       .select({ studentId: parentStudents.studentId })
@@ -455,7 +474,7 @@ export class StorageController {
     let allowed = false;
     for (const link of links) {
       try {
-        await this.assertStudentCanReadHomework(link.studentId, hw, courseId);
+        await this.assertStudentCanReadHomework(link.studentId, hw, courseId, lessonGroupId);
         allowed = true;
         break;
       } catch {
@@ -527,13 +546,19 @@ export class StorageController {
       .from(lessonAttachments)
       .where(eq(lessonAttachments.id, id));
     if (!row) throw new NotFoundException('Attachment not found');
-    const course = await this.courseForLesson(row.lessonId);
+    const { course, lessonGroupId } = await this.lessonInfo(row.lessonId);
 
     if (user.role === 'TEACHER' && course.teacherId !== user.id) {
       throw new ForbiddenException('Not your course');
     }
     if (user.role === 'STUDENT') {
-      await this.assertStudentCanRead(user.id, row.lessonId, row.groupId, course.id);
+      await this.assertStudentCanRead(
+        user.id,
+        row.lessonId,
+        row.groupId,
+        course.id,
+        lessonGroupId,
+      );
     }
     return { attachment: row, course };
   }
@@ -543,24 +568,32 @@ export class StorageController {
     return attachment;
   }
 
-  private async courseForLesson(lessonId: string) {
+  private async lessonInfo(lessonId: string) {
     const [row] = await db
-      .select({ course: courses })
+      .select({ course: courses, lessonGroupId: lessons.groupId })
       .from(lessons)
       .innerJoin(modules, eq(lessons.moduleId, modules.id))
       .innerJoin(courses, eq(modules.courseId, courses.id))
       .where(and(eq(lessons.id, lessonId), isNull(courses.deletedAt)))
       .limit(1);
     if (!row) throw new NotFoundException('Lesson not found');
-    return row.course;
+    return row;
+  }
+
+  private async courseForLesson(lessonId: string) {
+    return (await this.lessonInfo(lessonId)).course;
+  }
+
+  private async teacherLessonInfo(user: { id: string; role: string }, lessonId: string) {
+    const info = await this.lessonInfo(lessonId);
+    if (info.course.teacherId !== user.id && user.role !== 'ADMIN') {
+      throw new ForbiddenException('Not your course');
+    }
+    return info;
   }
 
   private async teacherCourse(user: { id: string; role: string }, lessonId: string) {
-    const course = await this.courseForLesson(lessonId);
-    if (course.teacherId !== user.id && user.role !== 'ADMIN') {
-      throw new ForbiddenException('Not your course');
-    }
-    return course;
+    return (await this.teacherLessonInfo(user, lessonId)).course;
   }
 
   private async assertStudentCanRead(
@@ -568,7 +601,12 @@ export class StorageController {
     lessonId: string,
     groupId: string | null,
     courseId: string,
+    lessonGroupId: string | null = null,
   ) {
+    if (lessonGroupId && groupId && lessonGroupId !== groupId) {
+      throw new ForbiddenException('Attachment not for your group');
+    }
+    const effectiveGroupId = lessonGroupId ?? groupId;
     const enrollments = await db
       .select({ group: groups })
       .from(groupStudents)
@@ -582,8 +620,8 @@ export class StorageController {
           isNull(courses.deletedAt),
         ),
       );
-    const relevant = groupId
-      ? enrollments.filter((e) => e.group.id === groupId)
+    const relevant = effectiveGroupId
+      ? enrollments.filter((e) => e.group.id === effectiveGroupId)
       : enrollments;
     if (!relevant.length) throw new ForbiddenException('Attachment not for your group');
     const overrides = await db

@@ -5,7 +5,7 @@ import { api, notificationsDispatcherApi, type SessionUser } from '../lib/api';
 import { isDemoMode } from '../demo/store';
 import { sessionQuery } from '../lib/session';
 import { localizeName, useLang } from '../lib/i18n';
-import { Button, Loading, Page } from '../components/ui';
+import { Button, Card, ErrorBox, Input, Loading, Page } from '../components/ui';
 import { normalizeTheme } from '../lib/theme';
 import { deleteUploadedObject, uploadFile } from '../lib/upload';
 import type { CategoryItem, Country, CourseType, GradeItem, MeResponse, TeacherTheme } from '../../../shared/api';
@@ -25,11 +25,21 @@ const TEACHER_TABS: Array<{ key: TeacherSettingsTab; labelKey: 'tabPersonal' | '
   { key: 'public', labelKey: 'tabPublicPage' },
 ];
 
+function isValidCalendarEmail(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  const lower = trimmed.toLowerCase();
+  if (lower.endsWith('@phone.emtyazapp.com') || lower.endsWith('@phone.emtiaz.om')) {
+    return false;
+  }
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) && trimmed.length <= 200;
+}
+
 export default function Profile() {
   const { t, lang } = useLang();
   const qc = useQueryClient();
   const { data, isLoading } = useQuery(sessionQuery);
-  const { data: me } = useQuery({
+  const { data: me, isPending: mePending } = useQuery({
     queryKey: ['me'],
     queryFn: () => api<MeResponse>('/api/me'),
   });
@@ -43,6 +53,8 @@ export default function Profile() {
   const [bannerErr, setBannerErr] = useState<Error | null>(null);
   const [removeBanner, setRemoveBanner] = useState(false);
   const [name, setName] = useState('');
+  const [googleCalendarEmail, setGoogleCalendarEmail] = useState('');
+  const [calendarEmailErr, setCalendarEmailErr] = useState<string | null>(null);
   const [country, setCountry] = useState<Country>('OM');
   const [phone, setPhone] = useState('');
   const [subject, setSubject] = useState('');
@@ -81,6 +93,7 @@ export default function Profile() {
     setInit(true);
   }
   if (me?.user && !landingInit) {
+    setGoogleCalendarEmail(me.user.googleCalendarEmail ?? '');
     setLandingSlug(me.user.landingSlug ?? '');
     setLandingBio(me.user.landingBio ?? '');
     setLandingVideoUrl(me.user.landingVideoUrl ?? '');
@@ -148,6 +161,9 @@ export default function Profile() {
               : {}),
             ...(user?.role === 'TEACHER'
               ? {
+                  ...(landingInit
+                    ? { googleCalendarEmail: googleCalendarEmail.trim() || null }
+                    : {}),
                   courseFocus,
                   gradeIds: selectedGradeIds,
                   customGrades: customGrades.length ? customGrades : undefined,
@@ -209,13 +225,27 @@ export default function Profile() {
   const telegramConfigured = Boolean(telegramStatusQ.data?.botConfigured);
   const showSaveButton = !isTeacher || teacherTab === 'personal' || teacherTab === 'public';
 
+  const handleSave = () => {
+    if (isTeacher && landingInit && !isValidCalendarEmail(googleCalendarEmail)) {
+      const msg = t('profileCalendarEmailInvalid');
+      setCalendarEmailErr(msg);
+      toast.error(msg);
+      return;
+    }
+    setCalendarEmailErr(null);
+    save.mutate();
+  };
+
   return (
     <Page
       title={t('profile')}
       wide
       right={
         showSaveButton ? (
-          <Button onClick={() => save.mutate()} disabled={!name.trim() || save.isPending}>
+          <Button
+            onClick={handleSave}
+            disabled={!name.trim() || save.isPending || (mePending && !landingInit)}
+          >
             {t('save')}
           </Button>
         ) : undefined
@@ -289,6 +319,26 @@ export default function Profile() {
                   isSaving={save.isPending}
                   saveError={save.error}
                 />
+                <Card>
+                  <Input
+                    label={t('googleCalendarEmailLabel')}
+                    type="email"
+                    value={googleCalendarEmail}
+                    onChange={(e) => {
+                      setGoogleCalendarEmail(e.target.value);
+                      if (calendarEmailErr) setCalendarEmailErr(null);
+                    }}
+                    placeholder={t('googleCalendarEmailPlaceholder')}
+                    error={calendarEmailErr ?? undefined}
+                    dir="ltr"
+                  />
+                  <p className="mt-2 text-xs text-ink-soft">{t('googleCalendarEmailHelper')}</p>
+                  {save.error && (
+                    <div className="mt-3">
+                      <ErrorBox error={save.error} />
+                    </div>
+                  )}
+                </Card>
                 {showTelegram && <TelegramConnectCard />}
               </>
             )}

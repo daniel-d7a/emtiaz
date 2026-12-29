@@ -7,10 +7,12 @@ import {
   AnnounceDto,
   BulkStudentsDto,
   CreateEntryCodeDto,
+  CreateGroupLessonDto,
   SearchStudentsDto,
   SetLessonAccessDto,
   ToGroupDto,
   UpdateGroupDto,
+  UpdateGroupLessonDto,
   ZodBodyPipe,
 } from '../../lib/schemas';
 import { TeacherGroupsService } from './teacher-groups.service';
@@ -81,6 +83,39 @@ export class TeacherGroupsController {
   @Roles('TEACHER')
   pacing(@Req() req: Request, @Param('groupId') groupId: string) {
     return this.groups.groupPacing(req.user!, groupId);
+  }
+
+  @Post('api/teacher/groups/:groupId/lessons')
+  @Roles('TEACHER')
+  createGroupLesson(
+    @Req() req: Request,
+    @Param('groupId') groupId: string,
+    @Body(new ZodBodyPipe(CreateGroupLessonDto))
+    dto: z.infer<typeof CreateGroupLessonDto>,
+  ) {
+    return this.groups.createGroupLesson(req.user!, groupId, dto);
+  }
+
+  @Patch('api/teacher/groups/:groupId/lessons/:lessonId')
+  @Roles('TEACHER')
+  updateGroupLesson(
+    @Req() req: Request,
+    @Param('groupId') groupId: string,
+    @Param('lessonId') lessonId: string,
+    @Body(new ZodBodyPipe(UpdateGroupLessonDto))
+    dto: z.infer<typeof UpdateGroupLessonDto>,
+  ) {
+    return this.groups.updateGroupLesson(req.user!, groupId, lessonId, dto);
+  }
+
+  @Delete('api/teacher/groups/:groupId/lessons/:lessonId')
+  @Roles('TEACHER')
+  deleteGroupLesson(
+    @Req() req: Request,
+    @Param('groupId') groupId: string,
+    @Param('lessonId') lessonId: string,
+  ) {
+    return this.groups.deleteGroupLesson(req.user!, groupId, lessonId);
   }
 
   @Patch('api/teacher/groups/:groupId/lessons/:lessonId/access')

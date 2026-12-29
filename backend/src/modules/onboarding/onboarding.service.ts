@@ -513,6 +513,7 @@ export class OnboardingService implements OnApplicationBootstrap {
     userId: string,
     dto: Partial<{
       name: string;
+      googleCalendarEmail: string | null;
       phoneNumber: string;
       country: schema.Country;
       courseFocus: 'ACADEMIC' | 'GENERAL';
@@ -545,6 +546,20 @@ export class OnboardingService implements OnApplicationBootstrap {
       allowed.onboardingCompletedAt = dto.onboardingCompleted ? new Date() : null;
     }
     if (dto.name !== undefined && dto.name.trim()) allowed.name = dto.name.trim();
+    if (dto.googleCalendarEmail !== undefined) {
+      if (user.role !== 'TEACHER') {
+        throw new BadRequestException('googleCalendarEmail is only available to teachers');
+      }
+      const normalizedCalendarEmail = dto.googleCalendarEmail?.trim().toLowerCase() || null;
+      if (
+        normalizedCalendarEmail &&
+        (isSyntheticEmail(normalizedCalendarEmail) ||
+          normalizedCalendarEmail.endsWith('@phone.emtiaz.om'))
+      ) {
+        throw new BadRequestException('Must be a valid email');
+      }
+      allowed.googleCalendarEmail = normalizedCalendarEmail;
+    }
     if (dto.phoneNumber !== undefined) {
       const raw = dto.phoneNumber.trim();
       if (!raw) {

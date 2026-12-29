@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db } from '../../db';
 import {
   categories,
@@ -45,12 +45,27 @@ export function findEnrolledGroupsWithTeachers(studentIds: string[]) {
 }
 
 /** Lesson IDs belonging to a set of courses (for progress denominator calculation). */
-export function findCourseLessonIds(courseIds: string[]) {
+export function findCourseLessonIds(courseIds: string[], groupIds?: string[]) {
+  if (!courseIds.length) return Promise.resolve([]);
+  const groupFilter =
+    groupIds === undefined
+      ? undefined
+      : groupIds.length
+        ? or(isNull(lessons.groupId), inArray(lessons.groupId, groupIds))
+        : isNull(lessons.groupId);
   return db
-    .select({ lessonId: lessons.id, courseId: modules.courseId })
+    .select({
+      lessonId: lessons.id,
+      courseId: modules.courseId,
+      groupId: lessons.groupId,
+    })
     .from(lessons)
     .innerJoin(modules, eq(lessons.moduleId, modules.id))
-    .where(inArray(modules.courseId, courseIds));
+    .where(
+      groupFilter
+        ? and(inArray(modules.courseId, courseIds), groupFilter)
+        : inArray(modules.courseId, courseIds),
+    );
 }
 
 /** Per-group lesson unlock & visibility overrides for a batch of groups. */

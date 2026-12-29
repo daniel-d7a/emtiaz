@@ -2,11 +2,11 @@
 
 Source file: [`backend/src/db/schema.ts`](../../backend/src/db/schema.ts)
 
-The PostgreSQL database has **49 tables** in 5 groups.
+The PostgreSQL database has **50 tables** in 5 groups.
 
 ---
 
-## Complete Table Inventory (All 47 Tables)
+## Complete Table Inventory (All 48 Tables)
 
 ### Group 1: Identity, Auth, and Roles (7 tables)
 | Table | Purpose |
@@ -24,14 +24,14 @@ The PostgreSQL database has **49 tables** in 5 groups.
 |---|---|
 | `courses` | Courses owned by a teacher |
 | `modules` | Ordered sections inside a course |
-| `lessons` | Ordered lessons inside a module |
+| `lessons` | Ordered lessons inside a module (`group_id` set = group-only extra lesson) |
 | `groups` | Cohorts for a course (`join_code`, schedule, defaults) |
 | `group_students` | Student enrollments in a group |
 | `group_entry_codes` | Usage-capped entry codes for joining a group |
 | `group_entry_code_uses` | Records which student used which entry code |
 | `group_lesson_access` | Per-group lesson unlock and hide overrides |
 | `group_quiz_access` | Per-group quiz hide overrides |
-| `lesson_attachments` | Lesson files (course-wide or one-group-only) |
+| `lesson_attachments` | Lesson files and synced lecture recordings (course-wide or one-group-only; `provider`, `external_id`, `live_session_id`) |
 
 ### Group 3: Homework, Quizzes, and Gradebook (12 tables)
 | Table | Purpose |
@@ -49,10 +49,11 @@ The PostgreSQL database has **49 tables** in 5 groups.
 | `manual_grade_columns` | Custom gradebook columns created by a teacher for a group |
 | `manual_grade_values` | Student scores inside custom gradebook columns |
 
-### Group 4: Live Sessions, Certificates, Parents, and Notifications (7 tables)
+### Group 4: Live Sessions, Certificates, Parents, and Notifications (8 tables)
 | Table | Purpose |
 |---|---|
-| `live_sessions` | Scheduled Google Meet sessions with UTC start/end times |
+| `platform_google_connections` | Singleton (`id = 'global'`) platform Google host account with AES-256-GCM encrypted OAuth tokens |
+| `live_sessions` | Scheduled manual or automated Google Meet sessions with UTC start/end times, Google event/space/code, co-host status, and recording-sync state |
 | `live_session_joins` | Logs when a student joins a live session |
 | `certificates` | Issued certificates with copied snapshot fields and verification code |
 | `parent_students` | Links a parent account to a student account |
@@ -66,8 +67,8 @@ The PostgreSQL database has **49 tables** in 5 groups.
 | `grades` | School grade levels (`OM`, `EG`) |
 | `categories` | Subject categories |
 | `semesters` | Academic semesters |
-| `plans` | Teacher subscription plans and limits |
-| `teacher_subscriptions` | Active/past teacher plans with snapshotted limits |
+| `plans` | Teacher subscription plans and limits (incl. `google_meet_enabled`, `max_monthly_live_sessions`) |
+| `teacher_subscriptions` | Active/past teacher plans with snapshotted limits (incl. Google Meet entitlements) |
 | `promo_codes` | Promo codes that grant plan days |
 | `teacher_gifts` | Gift days given to teachers from promos or referrals |
 | `teacher_discounts` | Ledger of discount/reward occasions per teacher |
@@ -153,9 +154,10 @@ check('entry_code_used_count_check', sql`${table.usedCount} >= 0`),
    - If no row exists, the backend uses `groups.unlock_all_by_default`.
    - `group_quiz_access` and `group_homework_access` control quiz and homework visibility per group.
 
-3. **Master vs group-only files**:
-   - In `lesson_attachments` and `homework`, `group_id = NULL` means all groups in the course see it.
-   - A non-null `group_id` means only that group sees it.
+3. **Master vs group-only content**:
+   - In `lessons`, `lesson_attachments`, and `homework`, `group_id = NULL` means all groups in the course see it.
+   - A non-null `group_id` means only that group sees it. A group-only extra lesson keeps a required `module_id` and can be moved between modules of the same course.
+   - `lesson_attachments.provider` is `R2`, `GOOGLE_DRIVE`, or `BUNNY_STREAM`; synced recordings also set `external_id` and `live_session_id` (unique partial index on `(live_session_id, external_id)` prevents duplicates).
 
 ---
 
@@ -231,6 +233,8 @@ const [created] = await db
 erDiagram
     groups ||--o{ live_sessions : "schedules"
     live_sessions ||--o{ live_session_joins : "logs"
+    live_sessions ||--o{ lesson_attachments : "synced recordings"
+    user ||--o{ platform_google_connections : "connected by admin"
     groups ||--o{ certificates : "issues"
     courses ||--o{ certificates : "referenced by"
     user ||--o{ certificates : "teacher or student"
@@ -241,7 +245,7 @@ erDiagram
 
 ### Key Design Rules
 
-1. **Live sessions**: `live_sessions` stores UTC timestamps (`starts_at`, `ends_at`) and `teacher_timezone` (default `Asia/Muscat`). `live_session_joins` logs each student join once per session.
+1. **Live sessions**: `live_sessions` stores UTC timestamps (`starts_at`, `ends_at`) and `teacher_timezone` (default `Asia/Muscat`). `live_session_joins` logs each student join once per session. Automated sessions (`source = 'google_calendar'`) also store `google_event_id`, `google_space_name`, `google_meet_code`, `cohost_status`, and recording-sync fields (`recording_sync_status`, `recording_sync_attempts`, `recording_sync_next_at`, `recording_last_error`, `recording_synced_at`). `user.google_calendar_email` is the teacher's optional invite address.
 2. **Immutable certificates**: `certificates` copies `student_name`, `teacher_name`, `course_title`, and `group_name` at issue time. If a group or course is deleted later, `group_id` and `course_id` become `NULL`, and the certificate remains valid.
 
 ```ts
@@ -344,5 +348,6 @@ Other `jsonb` columns:
 | `plans.max_storage_bytes`, `teacher_subscriptions.max_storage_bytes` | `bigint(..., { mode: 'number' })` | Stores byte limits larger than 2 GB (32-bit `integer` max) as JS `number`. |
 | `user.monitoring_code` | `varchar(8)` | Short 8-character code used to link a parent to a student. |
 | `user.date_of_birth` | `date` | Stores a calendar date without time or timezone. |
+| `platform_google_connections.encrypted_access_token`, `encrypted_refresh_token` | `text` | Versioned AES-256-GCM payload `v1:<iv>:<tag>:<ciphertext>`; plaintext tokens are never stored. |
 | `live_sessions.starts_at`, `ends_at`, `teacher_timezone` | `timestamptz` + `text` | Stores UTC timestamps plus the teacher's IANA timezone (default `'Asia/Muscat'`). |
 | `notifications.status` | `text` (default `'SENT_MOCK'`) | Marks mocked outbound messages until a live provider is wired. |

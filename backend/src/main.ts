@@ -9,6 +9,7 @@ import { json, urlencoded } from 'express';
 import compression from 'compression';
 import helmet from 'helmet';
 import pinoHttp from 'pino-http';
+import type { SerializedRequest } from 'pino-std-serializers';
 import { logger, requestId } from './lib/logger';
 import { LoginLockout, RedisLoginLockout, loginLockoutMiddleware } from './auth/login-lockout';
 import { authAuditMiddleware } from './auth/auth-audit';
@@ -18,6 +19,33 @@ import { RedisService } from './modules/redis/redis.service';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { config } from './config/env';
 
+const SENSITIVE_LOG_QUERY_PARAMS = new Set([
+  'code',
+  'state',
+  'token',
+  'access_token',
+  'refresh_token',
+]);
+
+function stripSensitiveQueryParams(url: string): string {
+  const qIndex = url.indexOf('?');
+  if (qIndex === -1) return url;
+  try {
+    const parsed = new URL(url, 'http://localhost');
+    let mutated = false;
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (SENSITIVE_LOG_QUERY_PARAMS.has(key.toLowerCase())) {
+        parsed.searchParams.delete(key);
+        mutated = true;
+      }
+    }
+    if (!mutated) return url;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return url.slice(0, qIndex);
+  }
+}
+
 export async function createApp(): Promise<INestApplication> {
   const app = await NestFactory.create(
     AppModule,
@@ -26,7 +54,29 @@ export async function createApp(): Promise<INestApplication> {
   );
   app.getHttpAdapter().getInstance().set('trust proxy', 1); // correct client IPs behind Caddy/nginx
   app.use(compression());
-  app.use(pinoHttp({ logger, genReqId: requestId }));
+  app.use(
+    pinoHttp({
+      logger,
+      genReqId: requestId,
+      serializers: {
+        req(req: SerializedRequest) {
+          if (typeof req.url === 'string') {
+            req.url = stripSensitiveQueryParams(req.url);
+          }
+          if (req.query && typeof req.query === 'object') {
+            const sanitizedQuery = { ...req.query };
+            for (const key of Object.keys(sanitizedQuery)) {
+              if (SENSITIVE_LOG_QUERY_PARAMS.has(key.toLowerCase())) {
+                sanitizedQuery[key] = '[redacted]';
+              }
+            }
+            req.query = sanitizedQuery;
+          }
+          return req;
+        },
+      },
+    }),
+  );
   const docsEnabled = config.docsEnabled;
   app.use(
     docsEnabled
