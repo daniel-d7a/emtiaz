@@ -39,6 +39,15 @@ New features from the Dec 16 update (test on `http://localhost:8088`):
   - homework / quiz deadlines
 - deploy Railway cron service for automated R2 backups (`ops/backup/Dockerfile`, see `Pending verification` below)
 
+### Cleanup (remove later)
+
+- **Legacy service worker / stale-CSS migration (shipped in `8333ce7`, Dec 30 2026):** after a few weeks, once active users have loaded the site at least once, remove the transitional bits:
+  - `cleanupLegacyServiceWorkers()` and its `legacySwCleanup` usage in `frontend/src/main.tsx`
+  - the `emtiaz-assets-*` cache purge in `frontend/public/sw.js`, plus `frontend/src/lib/sw.spec.ts`
+  - **keep** `frontend/public/sw.js` itself (self-unregistering stub) for a long time: if `/sw.js` 404s or falls back to HTML, browsers that still have the old worker can never update it and stay broken
+  - **keep** `installStylesheetRecovery` and the `/assets/*` 404 / immutable handling in `frontend/worker.js` and `frontend/public/_headers` (they guard against future bad deploys)
+- Once the CSS-after-reload bug is confirmed fixed in prod, reconsider `"/assets/*"` in `run_worker_first` (`wrangler.jsonc`, `frontend/wrangler.jsonc`): it invokes the Worker for every asset request. Possible alternative: `Clear-Site-Data: "cache"` on HTML / `/sw.js` (avoid `"storage"`, it wipes localStorage/IndexedDB).
+
 ### Developer Experience
 
 - convert paths to absolute imports using `@/` as root (`tsconfig.json`, `vite.config.ts`)
