@@ -21,6 +21,7 @@ const EVENT_ROWS: Array<{ type: NotificationEventType; labelKey: Key }> = [
   { type: 'NEW_LECTURE', labelKey: 'eventNewLecture' },
   { type: 'NEW_HOMEWORK', labelKey: 'eventNewHomework' },
   { type: 'LIVE_SESSION_SCHEDULED', labelKey: 'eventLiveSession' },
+  { type: 'LIVE_RECORDING_READY', labelKey: 'eventLiveRecordingReady' },
   { type: 'ABSENT_ALERT', labelKey: 'eventAbsentAlert' },
   { type: 'HOMEWORK_GRADED', labelKey: 'eventHomeworkGraded' },
   { type: 'CERTIFICATE_ISSUED', labelKey: 'eventCertificateIssued' },

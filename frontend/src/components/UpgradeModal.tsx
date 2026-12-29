@@ -3,7 +3,14 @@ import { useQuery } from '@tanstack/react-query';
 import { MessageCircle } from 'lucide-react';
 import { Badge, Button, Dialog } from './ui';
 import { useLang } from '../lib/i18n';
-import { api, onPlanLimitReached, type PlanLimitReachedResponse, type Session } from '../lib/api';
+import {
+  api,
+  onPlanLimitReached,
+  publicApi,
+  type PlanLimitReachedResponse,
+  type PublicPlan,
+  type Session,
+} from '../lib/api';
 
 export function UpgradeModal() {
   const { t, lang } = useLang();
@@ -19,6 +26,13 @@ export function UpgradeModal() {
     queryKey: ['teacher-entitlements'],
     queryFn: () => api('/api/teacher/entitlements'),
     enabled: session?.user?.role === 'TEACHER',
+  });
+
+  const { data: plansData } = useQuery({
+    queryKey: ['public-plans'],
+    queryFn: () => publicApi.plans(),
+    staleTime: 60_000,
+    enabled: isOpen,
   });
 
   useEffect(() => {
@@ -42,6 +56,13 @@ export function UpgradeModal() {
     const gb = bytes / (1024 * 1024 * 1024);
     if (gb >= 1) return `${gb.toFixed(0)} GB`;
     return `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
+  };
+
+  const formatGoogleMeetOption = (plan?: PublicPlan) => {
+    if (!plan) return null;
+    if (!plan.googleMeetEnabled) return t('googleMeetPlanNotIncluded');
+    if (plan.maxMonthlyLiveSessions == null) return t('googleMeetPlanUnlimited');
+    return t('googleMeetPlanQuota').replace('{count}', String(plan.maxMonthlyLiveSessions));
   };
 
   const getWhatsappUrl = (opt: PlanLimitReachedResponse['upgradeOptions'][number]) => {
@@ -74,7 +95,11 @@ export function UpgradeModal() {
     <Dialog
       open={isOpen}
       onOpenChange={setIsOpen}
-      title={t('planLimitReached')}
+      title={
+        data.limitType === 'GOOGLE_MEET_SESSIONS'
+          ? t('upgradeLimitGoogleMeetTitle')
+          : t('planLimitReached')
+      }
       footer={
         <Button variant="ghost" onClick={close}>
           {t('cancel')}
@@ -85,18 +110,28 @@ export function UpgradeModal() {
         <p className="text-sm text-ink-soft">
           {data.limitType === 'STUDENTS'
             ? t('studentLimitReachedDesc')
-            : t('storageLimitReachedDesc')}
+            : data.limitType === 'GOOGLE_MEET_SESSIONS'
+              ? t('upgradeLimitGoogleMeetBody')
+                  .replace('{used}', String(data.currentUsage))
+                  .replace('{limit}', String(data.limit))
+              : t('storageLimitReachedDesc')}
         </p>
 
         <div className="rounded-xl border border-line bg-background p-3 text-sm">
           <div className="flex justify-between font-semibold">
             <span>
-              {data.limitType === 'STUDENTS' ? t('activeStudentsUsage') : t('storageUsage')}
+              {data.limitType === 'STUDENTS'
+                ? t('activeStudentsUsage')
+                : data.limitType === 'GOOGLE_MEET_SESSIONS'
+                  ? t('entitlementsGoogleMeetUsage')
+                  : t('storageUsage')}
             </span>
             <span className="font-bold text-primary">
               {data.limitType === 'STUDENTS'
                 ? `${data.currentUsage} / ${data.limit} ${t('studentsCount')}`
-                : `${formatStorage(data.currentUsage)} / ${formatStorage(data.limit)}`}
+                : data.limitType === 'GOOGLE_MEET_SESSIONS'
+                  ? `${data.currentUsage} / ${data.limit}`
+                  : `${formatStorage(data.currentUsage)} / ${formatStorage(data.limit)}`}
             </span>
           </div>
         </div>
@@ -109,6 +144,10 @@ export function UpgradeModal() {
                 const planName = lang === 'ar' ? opt.nameAr : opt.nameEn;
                 const hasDiscount =
                   opt.firstMonthDiscountEligible && opt.firstMonthDiscountPrice != null;
+                const matchedPlan = plansData?.plans.find(
+                  (p) => p.slug === opt.slug || p.id === opt.id,
+                );
+                const googleMeetLabel = formatGoogleMeetOption(matchedPlan);
 
                 return (
                   <div
@@ -126,6 +165,7 @@ export function UpgradeModal() {
                         {opt.maxStudents ? `${opt.maxStudents} ${t('studentsCount')}` : t('unlimited')}
                         {' • '}
                         {formatStorage(opt.maxStorageBytes)}
+                        {googleMeetLabel ? ` • ${googleMeetLabel}` : ''}
                       </div>
                       <div className="mt-2 flex items-baseline gap-2">
                         {hasDiscount ? (

@@ -1,0 +1,1195 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "fe9eb9b8-4b62-44d0-826c-a4668f6605e5",
+  "prevIds": [
+    "1914242e-d1f7-4227-9e9d-1e3f8d021d11"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "platform_google_connections"
+      ],
+      "writes": [
+        "s|tbl|public.platform_google_connections",
+        "n|tbl|public.platform_google_connections",
+        "e|tbl|public.platform_google_connections",
+        "n|rel|public.platform_google_connections",
+        "n|type|public.platform_google_connections",
+        "n|rel|public.platform_google_connections_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lesson_attachments",
+        "provider"
+      ],
+      "writes": [
+        "s|col|public.lesson_attachments.provider",
+        "n|col|public.lesson_attachments.provider",
+        "e|col|public.lesson_attachments.provider"
+      ],
+      "reads": [
+        "n|tbl|public.lesson_attachments",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lesson_attachments",
+        "external_id"
+      ],
+      "writes": [
+        "s|col|public.lesson_attachments.external_id",
+        "n|col|public.lesson_attachments.external_id",
+        "e|col|public.lesson_attachments.external_id"
+      ],
+      "reads": [
+        "n|tbl|public.lesson_attachments",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lesson_attachments",
+        "live_session_id"
+      ],
+      "writes": [
+        "s|col|public.lesson_attachments.live_session_id",
+        "n|col|public.lesson_attachments.live_session_id",
+        "e|col|public.lesson_attachments.live_session_id"
+      ],
+      "reads": [
+        "n|tbl|public.lesson_attachments",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "lessons",
+        "group_id"
+      ],
+      "writes": [
+        "s|col|public.lessons.group_id",
+        "n|col|public.lessons.group_id",
+        "e|col|public.lessons.group_id"
+      ],
+      "reads": [
+        "n|tbl|public.lessons",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "live_sessions",
+        "google_event_id"
+      ],
+      "writes": [
+        "s|col|public.live_sessions.google_event_id",
+        "n|col|public.live_sessions.google_event_id",
+        "e|col|public.live_sessions.google_event_id"
+      ],
+      "reads": [
+        "n|tbl|public.live_sessions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "live_sessions",
+        "google_space_name"
+      ],
+      "writes": [
+        "s|col|public.live_sessions.google_space_name",
+        "n|col|public.live_sessions.google_space_name",
+        "e|col|public.live_sessions.google_space_name"
+      ],
+      "reads": [
+        "n|tbl|public.live_sessions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "live_sessions",
+        "google_meet_code"
+      ],
+      "writes": [
+        "s|col|public.live_sessions.google_meet_code",
+        "n|col|public.live_sessions.google_meet_code",
+        "e|col|public.live_sessions.google_meet_code"
+      ],
+      "reads": [
+        "n|tbl|public.live_sessions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "live_sessions",
+        "cohost_status"
+      ],
+      "writes": [
+        "s|col|public.live_sessions.cohost_status",
+        "n|col|public.live_sessions.cohost_status",
+        "e|col|public.live_sessions.cohost_status"
+      ],
+      "reads": [
+        "n|tbl|public.live_sessions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "live_sessions",
+        "recording_sync_status"
+      ],
+      "writes": [
+        "s|col|public.live_sessions.recording_sync_status",
+        "n|col|public.live_sessions.recording_sync_status",
+        "e|col|public.live_sessions.recording_sync_status"
+      ],
+      "reads": [
+        "n|tbl|public.live_sessions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "live_sessions",
+        "recording_sync_attempts"
+      ],
+      "writes": [
+        "s|col|public.live_sessions.recording_sync_attempts",
+        "n|col|public.live_sessions.recording_sync_attempts",
+        "e|col|public.live_sessions.recording_sync_attempts"
+      ],
+      "reads": [
+        "n|tbl|public.live_sessions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "live_sessions",
+        "recording_sync_next_at"
+      ],
+      "writes": [
+        "s|col|public.live_sessions.recording_sync_next_at",
+        "n|col|public.live_sessions.recording_sync_next_at",
+        "e|col|public.live_sessions.recording_sync_next_at"
+      ],
+      "reads": [
+        "n|tbl|public.live_sessions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "live_sessions",
+        "recording_last_error"
+      ],
+      "writes": [
+        "s|col|public.live_sessions.recording_last_error",
+        "n|col|public.live_sessions.recording_last_error",
+        "e|col|public.live_sessions.recording_last_error"
+      ],
+      "reads": [
+        "n|tbl|public.live_sessions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "live_sessions",
+        "recording_synced_at"
+      ],
+      "writes": [
+        "s|col|public.live_sessions.recording_synced_at",
+        "n|col|public.live_sessions.recording_synced_at",
+        "e|col|public.live_sessions.recording_synced_at"
+      ],
+      "reads": [
+        "n|tbl|public.live_sessions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "plans",
+        "google_meet_enabled"
+      ],
+      "writes": [
+        "s|col|public.plans.google_meet_enabled",
+        "n|col|public.plans.google_meet_enabled",
+        "e|col|public.plans.google_meet_enabled"
+      ],
+      "reads": [
+        "n|tbl|public.plans",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "plans",
+        "max_monthly_live_sessions"
+      ],
+      "writes": [
+        "s|col|public.plans.max_monthly_live_sessions",
+        "n|col|public.plans.max_monthly_live_sessions",
+        "e|col|public.plans.max_monthly_live_sessions"
+      ],
+      "reads": [
+        "n|tbl|public.plans",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "teacher_subscriptions",
+        "google_meet_enabled"
+      ],
+      "writes": [
+        "s|col|public.teacher_subscriptions.google_meet_enabled",
+        "n|col|public.teacher_subscriptions.google_meet_enabled",
+        "e|col|public.teacher_subscriptions.google_meet_enabled"
+      ],
+      "reads": [
+        "n|tbl|public.teacher_subscriptions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "teacher_subscriptions",
+        "max_monthly_live_sessions"
+      ],
+      "writes": [
+        "s|col|public.teacher_subscriptions.max_monthly_live_sessions",
+        "n|col|public.teacher_subscriptions.max_monthly_live_sessions",
+        "e|col|public.teacher_subscriptions.max_monthly_live_sessions"
+      ],
+      "reads": [
+        "n|tbl|public.teacher_subscriptions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "user",
+        "google_calendar_email"
+      ],
+      "writes": [
+        "s|col|public.user.google_calendar_email",
+        "n|col|public.user.google_calendar_email",
+        "e|col|public.user.google_calendar_email"
+      ],
+      "reads": [
+        "n|tbl|public.user",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "lesson_attachments",
+        "attachment_live_session_idx"
+      ],
+      "writes": [
+        "s|idx|public.attachment_live_session_idx",
+        "n|idx|public.attachment_live_session_idx",
+        "e|idx|public.attachment_live_session_idx",
+        "n|rel|public.attachment_live_session_idx"
+      ],
+      "reads": [
+        "n|tbl|public.lesson_attachments",
+        "n|sch|public",
+        "n|col|public.lesson_attachments.live_session_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "lesson_attachments",
+        "attachment_session_external_unique_idx"
+      ],
+      "writes": [
+        "s|idx|public.attachment_session_external_unique_idx",
+        "n|idx|public.attachment_session_external_unique_idx",
+        "e|idx|public.attachment_session_external_unique_idx",
+        "n|rel|public.attachment_session_external_unique_idx"
+      ],
+      "reads": [
+        "n|tbl|public.lesson_attachments",
+        "n|sch|public",
+        "n|col|public.lesson_attachments.live_session_id",
+        "n|col|public.lesson_attachments.external_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "lessons",
+        "lesson_group_idx"
+      ],
+      "writes": [
+        "s|idx|public.lesson_group_idx",
+        "n|idx|public.lesson_group_idx",
+        "e|idx|public.lesson_group_idx",
+        "n|rel|public.lesson_group_idx"
+      ],
+      "reads": [
+        "n|tbl|public.lessons",
+        "n|sch|public",
+        "n|col|public.lessons.group_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "live_sessions",
+        "live_sessions_recording_sync_idx"
+      ],
+      "writes": [
+        "s|idx|public.live_sessions_recording_sync_idx",
+        "n|idx|public.live_sessions_recording_sync_idx",
+        "e|idx|public.live_sessions_recording_sync_idx",
+        "n|rel|public.live_sessions_recording_sync_idx"
+      ],
+      "reads": [
+        "n|tbl|public.live_sessions",
+        "n|sch|public",
+        "n|col|public.live_sessions.recording_sync_status",
+        "n|col|public.live_sessions.recording_sync_next_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "lesson_attachments"
+      ],
+      "writes": [
+        "s|fk|public.lesson_attachments.lesson_attachments_live_session_id_live_sessions_id_fkey",
+        "n|fk|public.lesson_attachments.lesson_attachments_live_session_id_live_sessions_id_fkey",
+        "e|fk|public.lesson_attachments.lesson_attachments_live_session_id_live_sessions_id_fkey",
+        "n|con|public.lesson_attachments.lesson_attachments_live_session_id_live_sessions_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.lesson_attachments",
+        "n|sch|public",
+        "n|tbl|public.live_sessions",
+        "n|sch|public",
+        "n|col|public.lesson_attachments.live_session_id",
+        "n|col|public.live_sessions.id",
+        "e|uniqueness|public.live_sessions.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "lessons"
+      ],
+      "writes": [
+        "s|fk|public.lessons.lessons_group_id_groups_id_fkey",
+        "n|fk|public.lessons.lessons_group_id_groups_id_fkey",
+        "e|fk|public.lessons.lessons_group_id_groups_id_fkey",
+        "n|con|public.lessons.lessons_group_id_groups_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.lessons",
+        "n|sch|public",
+        "n|tbl|public.groups",
+        "n|sch|public",
+        "n|col|public.lessons.group_id",
+        "n|col|public.groups.id",
+        "e|uniqueness|public.groups.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "platform_google_connections"
+      ],
+      "writes": [
+        "s|fk|public.platform_google_connections.platform_google_connections_connected_by_admin_id_user_id_fkey",
+        "n|fk|public.platform_google_connections.platform_google_connections_connected_by_admin_id_user_id_fkey",
+        "e|fk|public.platform_google_connections.platform_google_connections_connected_by_admin_id_user_id_fkey",
+        "n|con|public.platform_google_connections.platform_google_connections_connected_by_admin_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.platform_google_connections",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.platform_google_connections.connected_by_admin_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "platform_google_connections",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lesson_attachments",
+        "name": "provider",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'R2'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lesson_attachments",
+        "name": "external_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lesson_attachments",
+        "name": "live_session_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lessons",
+        "name": "group_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "live_sessions",
+        "name": "google_event_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "live_sessions",
+        "name": "google_space_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "live_sessions",
+        "name": "google_meet_code",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "live_sessions",
+        "name": "cohost_status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'NOT_APPLICABLE'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "live_sessions",
+        "name": "recording_sync_status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'NOT_APPLICABLE'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "live_sessions",
+        "name": "recording_sync_attempts",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "live_sessions",
+        "name": "recording_sync_next_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "live_sessions",
+        "name": "recording_last_error",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "live_sessions",
+        "name": "recording_synced_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "plans",
+        "name": "google_meet_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "plans",
+        "name": "max_monthly_live_sessions",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'global'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "email",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "encrypted_refresh_token",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "encrypted_access_token",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "access_token_expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "scopes",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "account_tier",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'UNKNOWN'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "meet_api_supported",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'CONNECTED'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "last_error",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "connected_by_admin_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "connected_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_subscriptions",
+        "name": "google_meet_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "teacher_subscriptions",
+        "name": "max_monthly_live_sessions",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user",
+        "name": "google_calendar_email",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lesson_attachments",
+        "name": "attachment_live_session_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "live_session_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lesson_attachments",
+        "name": "attachment_session_external_unique_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "live_session_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "external_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"live_session_id\" IS NOT NULL AND \"external_id\" IS NOT NULL",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lessons",
+        "name": "lesson_group_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "group_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "live_sessions",
+        "name": "live_sessions_recording_sync_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "recording_sync_status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "recording_sync_next_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lesson_attachments",
+        "name": "lesson_attachments_live_session_id_live_sessions_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "live_session_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "live_sessions",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "lessons",
+        "name": "lessons_group_id_groups_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "group_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "groups",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "platform_google_connections_connected_by_admin_id_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "connected_by_admin_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "platform_google_connections",
+        "name": "platform_google_connections_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

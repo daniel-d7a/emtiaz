@@ -41,6 +41,8 @@ describe('TeacherPlansModal', () => {
       maxStudents: 10,
       maxStorageBytes: 1073741824,
       maxGroups: null,
+      googleMeetEnabled: false,
+      maxMonthlyLiveSessions: null,
       trialDays: 0,
       displayOrder: 0,
     },
@@ -61,6 +63,8 @@ describe('TeacherPlansModal', () => {
       maxStudents: 500,
       maxStorageBytes: 107374182400,
       maxGroups: null,
+      googleMeetEnabled: true,
+      maxMonthlyLiveSessions: null,
       trialDays: 30,
       displayOrder: 1,
     },
@@ -98,6 +102,10 @@ describe('TeacherPlansModal', () => {
 
     // Free plan is marked as current plan
     expect(screen.getAllByText('خطتك الحالية').length).toBeGreaterThanOrEqual(1);
+
+    // Google Meet plan info is displayed on plan cards
+    expect(screen.getByText('روابط يدوية فقط (بدون Google Meet تلقائي)')).toBeTruthy();
+    expect(screen.getByText('محاضرات Google Meet غير محدودة')).toBeTruthy();
 
     // Click on upgrade button for Early Bird
     const selectBtn = screen.getByRole('button', { name: /اختيار الخطة والترقية عبر واتساب/i });
@@ -163,5 +171,57 @@ describe('TeacherPlansModal', () => {
 
     // In EGP, it shows 300 ج.م (the same price as the plan)
     expect(screen.getByText(/خصم الشهر الأول: 300 ج.م/)).toBeTruthy();
+  });
+
+  it('displays capped monthly Google Meet session quota when maxMonthlyLiveSessions is set', async () => {
+    vi.spyOn(publicApi, 'plans').mockResolvedValue({
+      plans: [
+        ...mockPlans,
+        {
+          id: 'p-pro',
+          slug: 'pro',
+          tierRank: 40,
+          nameAr: 'المحترف',
+          nameEn: 'Pro',
+          descriptionAr: 'خطة متقدمة',
+          descriptionEn: 'Advanced plan',
+          monthlyPriceOmr: 10,
+          yearlyMonthlyPriceOmr: 8,
+          monthlyPriceEgp: 600,
+          yearlyMonthlyPriceEgp: 500,
+          monthlyPriceUsd: 25,
+          yearlyMonthlyPriceUsd: 20,
+          maxStudents: 1000,
+          maxStorageBytes: 214748364800,
+          maxGroups: null,
+          googleMeetEnabled: true,
+          maxMonthlyLiveSessions: 20,
+          trialDays: 0,
+          displayOrder: 2,
+        },
+      ],
+      yearlyPlanDiscountEnabled: false,
+      supportWhatsapp: '+96891234567',
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <LanguageProvider>
+          <TeacherPlansModal
+            open={true}
+            onOpenChange={vi.fn()}
+            user={{ name: 'سالم المعلم', phoneNumber: '91234567' }}
+            activePlan={{ slug: 'free', nameAr: 'المجانية' }}
+            currency="OMR"
+          />
+        </LanguageProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('المحترف')).toBeTruthy();
+    });
+
+    expect(screen.getByText('حتى 20 محاضرة شهرياً')).toBeTruthy();
   });
 });

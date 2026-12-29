@@ -1,7 +1,26 @@
 import { Archive, File, FileText, Image as ImageIcon, Link2, Music, Video } from 'lucide-react';
-import type { AttachmentType } from '../../../shared/api';
+import type { AttachmentType, AttachmentVideoProvider } from '../../../shared/api';
+import { embedUrl } from './embed';
 
 export const previewableTypes = new Set<AttachmentType>(['IMAGE', 'PDF', 'VIDEO', 'AUDIO']);
+
+export function isGoogleDrivePreviewUrl(url?: string | null): boolean {
+  if (!url) return false;
+  const embedded = embedUrl(url);
+  if (!embedded) return false;
+  try {
+    return new URL(embedded).hostname === 'drive.google.com';
+  } catch {
+    return false;
+  }
+}
+
+export function isGoogleDriveAttachment(attachment: {
+  provider?: AttachmentVideoProvider | null;
+  url?: string | null;
+}): boolean {
+  return attachment.provider === 'GOOGLE_DRIVE' || isGoogleDrivePreviewUrl(attachment.url);
+}
 
 export function attachmentIcon(type: AttachmentType) {
   switch (type) {

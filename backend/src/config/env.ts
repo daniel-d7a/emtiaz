@@ -5,6 +5,7 @@ const emptyToUndefined = <T extends z.ZodTypeAny>(schema: T) =>
   z.preprocess((val) => (typeof val === 'string' && val.trim() === '' ? undefined : val), schema);
 
 const optionalString = () => emptyToUndefined(z.string().trim().optional());
+const optionalUrl = () => emptyToUndefined(z.string().trim().url().optional());
 
 const envFlag = (defaultValue: boolean) =>
   emptyToUndefined(
@@ -33,6 +34,8 @@ export const envSchema = z.object({
   BETTER_AUTH_URL: emptyToUndefined(z.string().trim().default('http://localhost:3000')),
   GOOGLE_CLIENT_ID: optionalString(),
   GOOGLE_CLIENT_SECRET: optionalString(),
+  GOOGLE_OAUTH_REDIRECT_URI: optionalUrl(),
+  GOOGLE_OAUTH_ENCRYPTION_KEY: optionalString(),
 
   REDIS_URL: optionalString(),
 
@@ -189,6 +192,26 @@ export class AppConfig {
 
   get isTelegramConfigured() {
     return Boolean(this.env.TELEGRAM_BOT_TOKEN);
+  }
+
+  get isGooglePlatformOAuthConfigured() {
+    if (!this.env.GOOGLE_CLIENT_ID || !this.env.GOOGLE_CLIENT_SECRET) {
+      return false;
+    }
+    if (this.isProd) {
+      return Boolean(
+        this.env.GOOGLE_OAUTH_ENCRYPTION_KEY && this.env.GOOGLE_OAUTH_ENCRYPTION_KEY.length >= 32,
+      );
+    }
+    return true;
+  }
+
+  get googleOAuthRedirectUri(): string {
+    if (this.env.GOOGLE_OAUTH_REDIRECT_URI) {
+      return this.env.GOOGLE_OAUTH_REDIRECT_URI;
+    }
+    const base = this.env.BETTER_AUTH_URL.replace(/\/api\/auth\/?$/, '').replace(/\/$/, '');
+    return `${base}/api/admin/integrations/google/callback`;
   }
 
   get telegramBotUsername(): string | null {

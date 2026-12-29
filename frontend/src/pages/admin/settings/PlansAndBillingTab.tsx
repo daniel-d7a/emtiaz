@@ -108,6 +108,7 @@ export function PlansAndBillingTab({ settings }: { settings: NotificationSetting
                   </th>
                   <th className="p-3 text-start">{t('maxStudents')}</th>
                   <th className="p-3 text-start">{t('maxStorageBytes')}</th>
+                  <th className="p-3 text-start">{t('googleMeetBadge')}</th>
                   <th className="p-3 text-start">{t('trialDays')}</th>
                   <th className="p-3 text-start">{t('isPublic')}</th>
                   <th className="p-3 text-end">{t('settings')}</th>
@@ -144,6 +145,17 @@ export function PlansAndBillingTab({ settings }: { settings: NotificationSetting
                       {p.maxStorageBytes
                         ? `${(p.maxStorageBytes / 1073741824).toFixed(0)} GB`
                         : t('unlimited')}
+                    </td>
+                    <td className="p-3">
+                      {p.googleMeetEnabled ? (
+                        <Badge tone="primary">
+                          {p.maxMonthlyLiveSessions != null
+                            ? `${p.maxMonthlyLiveSessions}${t('perMonthSuffix')}`
+                            : t('unlimited')}
+                        </Badge>
+                      ) : (
+                        <Badge tone="neutral">{t('googleMeetDisabled')}</Badge>
+                      )}
                     </td>
                     <td className="p-3 tabular-nums">
                       {p.trialDays > 0 ? `${p.trialDays}d` : '—'}

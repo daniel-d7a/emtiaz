@@ -200,17 +200,26 @@ export class ParentService {
     const courseIds = [...new Set(allGroups.map((g) => g.course.id))];
 
     let gradeTotals = new Map<string, { earned: number; max: number }>();
-    let courseLessons: Array<{ id: string; courseId: string }> = [];
+    let courseLessons: Array<{ id: string; courseId: string; groupId: string | null }> = [];
     let hiddenLessonRows: Array<{ groupId: string; lessonId: string }> = [];
 
     if (groupIds.length) {
       [gradeTotals, courseLessons, hiddenLessonRows] = await Promise.all([
         this.students.batchGradeTotals(studentIds, groupIds),
         db
-          .select({ id: lessons.id, courseId: modules.courseId })
+          .select({
+            id: lessons.id,
+            courseId: modules.courseId,
+            groupId: lessons.groupId,
+          })
           .from(lessons)
           .innerJoin(modules, eq(lessons.moduleId, modules.id))
-          .where(inArray(modules.courseId, courseIds)),
+          .where(
+            and(
+              inArray(modules.courseId, courseIds),
+              or(isNull(lessons.groupId), inArray(lessons.groupId, groupIds)),
+            ),
+          ),
         db
           .select({
             groupId: groupLessonAccess.groupId,
@@ -243,10 +252,10 @@ export class ParentService {
           )
       : [];
 
-    const lessonsByCourse = new Map<string, string[]>();
+    const lessonsByCourse = new Map<string, Array<{ id: string; groupId: string | null }>>();
     for (const l of courseLessons) {
       const list = lessonsByCourse.get(l.courseId) ?? [];
-      list.push(l.id);
+      list.push({ id: l.id, groupId: l.groupId });
       lessonsByCourse.set(l.courseId, list);
     }
 
@@ -272,9 +281,10 @@ export class ParentService {
         const hiddenSet = hiddenByGroup.get(group.group.id);
         let marked = 0;
         let present = 0;
-        for (const lessonId of cLessons) {
-          if (hiddenSet?.has(lessonId)) continue;
-          const isPresent = attendanceByStudentLesson.get(`${student.id}:${lessonId}`);
+        for (const lesson of cLessons) {
+          if (lesson.groupId !== null && lesson.groupId !== group.group.id) continue;
+          if (hiddenSet?.has(lesson.id)) continue;
+          const isPresent = attendanceByStudentLesson.get(`${student.id}:${lesson.id}`);
           if (isPresent !== undefined) {
             marked++;
             if (isPresent) present++;
@@ -368,15 +378,22 @@ export class ParentService {
 
     const modCourseMap = new Map(mods.map((m) => [m.id, m.courseId]));
     const rawLessons = await db
-      .select({ id: lessons.id, moduleId: lessons.moduleId })
+      .select({ id: lessons.id, moduleId: lessons.moduleId, groupId: lessons.groupId })
       .from(lessons)
-      .where(inArray(lessons.moduleId, mods.map((m) => m.id)));
+      .where(
+        and(
+          inArray(lessons.moduleId, mods.map((m) => m.id)),
+          or(isNull(lessons.groupId), inArray(lessons.groupId, groupIds)),
+        ),
+      );
     if (!rawLessons.length) return [];
 
     const lessonCourseMap = new Map<string, string>();
+    const lessonGroupMap = new Map<string, string | null>();
     for (const l of rawLessons) {
       const courseId = modCourseMap.get(l.moduleId);
       if (courseId) lessonCourseMap.set(l.id, courseId);
+      lessonGroupMap.set(l.id, l.groupId);
     }
 
     const homeworkRows = await db
@@ -434,6 +451,8 @@ export class ParentService {
       const hiddenSet = hiddenLessonsByGroup.get(group.id);
       for (const hw of homeworkRows) {
         if (lessonCourseMap.get(hw.lessonId) !== group.courseId) continue;
+        const lessonGroupId = lessonGroupMap.get(hw.lessonId);
+        if (lessonGroupId && lessonGroupId !== group.id) continue;
         if (hiddenSet?.has(hw.lessonId)) continue;
         if (hw.groupId && hw.groupId !== group.id) continue;
 
@@ -571,6 +590,7 @@ export class ParentService {
         .select({
           lessonId: lessonAttendance.lessonId,
           lessonTitle: lessons.title,
+          lessonGroupId: lessons.groupId,
           courseId: modules.courseId,
           isPresent: lessonAttendance.isPresent,
           markedAt: lessonAttendance.markedAt,
@@ -582,6 +602,7 @@ export class ParentService {
           and(
             eq(lessonAttendance.studentId, studentId),
             inArray(modules.courseId, courseIds),
+            or(isNull(lessons.groupId), inArray(lessons.groupId, groupIds)),
             gte(lessonAttendance.markedAt, start),
             lte(lessonAttendance.markedAt, end),
           ),
@@ -678,7 +699,9 @@ export class ParentService {
     for (const row of attendanceRows) {
       const courseGroups = groupsByCourse.get(row.courseId) ?? [];
       const visibleGroup = courseGroups.find(
-        (g) => !hiddenLessonsByGroup.get(g.groupId)?.has(row.lessonId),
+        (g) =>
+          (!row.lessonGroupId || g.groupId === row.lessonGroupId) &&
+          !hiddenLessonsByGroup.get(g.groupId)?.has(row.lessonId),
       );
       if (!visibleGroup) continue;
       if (row.isPresent) present++;

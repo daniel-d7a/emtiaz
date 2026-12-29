@@ -619,13 +619,30 @@ export class PublicController {
       this.signed(course.image),
       this.support(),
     ]);
-    const allLessons = mods.length
-      ? await db
-          .select({ moduleId: lessons.moduleId, title: lessons.title })
-          .from(lessons)
-          .where(inArray(lessons.moduleId, mods.map((m) => m.id)))
-          .orderBy(asc(lessons.displayOrder))
-      : [];
+    const [allLessons, extraLessonMods] = mods.length
+      ? await Promise.all([
+          db
+            .select({ moduleId: lessons.moduleId, title: lessons.title })
+            .from(lessons)
+            .where(
+              and(
+                inArray(lessons.moduleId, mods.map((m) => m.id)),
+                isNull(lessons.groupId),
+              ),
+            )
+            .orderBy(asc(lessons.displayOrder), asc(lessons.createdAt), asc(lessons.id)),
+          db
+            .selectDistinct({ moduleId: lessons.moduleId })
+            .from(lessons)
+            .where(
+              and(
+                inArray(lessons.moduleId, mods.map((m) => m.id)),
+                isNotNull(lessons.groupId),
+              ),
+            ),
+        ])
+      : [[], []];
+    const extraLessonModuleIds = new Set(extraLessonMods.map((r) => r.moduleId));
 
     return {
       teacher: publicTeacher,
@@ -634,10 +651,12 @@ export class PublicController {
         gradeName,
         categoryName,
       }),
-      modules: mods.map((m) => ({
-        ...m,
-        lessons: allLessons.filter((l) => l.moduleId === m.id).map((l) => l.title),
-      })),
+      modules: mods
+        .map((m) => ({
+          ...m,
+          lessons: allLessons.filter((l) => l.moduleId === m.id).map((l) => l.title),
+        }))
+        .filter((m) => m.lessons.length > 0 || !extraLessonModuleIds.has(m.id)),
       support,
     };
   }

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CheckCircle2, Download, ExternalLink, File } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
-import { attachmentIcon, attachmentUrl, previewableTypes } from '../../lib/attachment';
+import { attachmentIcon, attachmentUrl, isGoogleDriveAttachment, previewableTypes } from '../../lib/attachment';
 import { embedUrl } from '../../lib/embed';
 import { useLang } from '../../lib/i18n';
 import { studentCurriculumQuery } from '../../lib/queries';
@@ -38,6 +38,7 @@ export default function StudentLesson() {
 
   const attachment = data?.attachments.find((a) => a.id === selected);
   const attachmentSrc = attachment ? attachmentUrl(attachment) : '';
+  const isDriveAttachment = attachment ? isGoogleDriveAttachment(attachment) : false;
   const videoEmbed = attachment?.fileType === 'VIDEO' && attachment.url ? embedUrl(attachment.url) : null;
 
   return (
@@ -119,7 +120,7 @@ export default function StudentLesson() {
                               <ExternalLink size={14} className="shrink-0 text-ink-soft" />
                             </a>
                           )}
-                          {!a.url && (
+                          {!a.url && !isGoogleDriveAttachment(a) && (
                             <a
                               href={`/api/storage/attachments/${a.id}/file?download=1`}
                               aria-label={t('download')}
@@ -147,24 +148,26 @@ export default function StudentLesson() {
         >
           {attachment && (
             <div className="max-h-[75vh] overflow-y-auto">
-              <div className="mb-3 flex flex-wrap items-center gap-4">
-                <a
-                  href={attachmentSrc}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-1 text-sm font-semibold text-primary underline"
-                >
-                  <ExternalLink size={14} /> {t('openInNewTab')}
-                </a>
-                {!attachment.url && (
+              {!isDriveAttachment && (
+                <div className="mb-3 flex flex-wrap items-center gap-4">
                   <a
-                    href={`/api/storage/attachments/${attachment.id}/file?download=1`}
+                    href={attachmentSrc}
+                    target="_blank"
+                    rel="noreferrer"
                     className="flex items-center gap-1 text-sm font-semibold text-primary underline"
                   >
-                    <Download size={14} /> {t('download')}
+                    <ExternalLink size={14} /> {t('openInNewTab')}
                   </a>
-                )}
-              </div>
+                  {!attachment.url && (
+                    <a
+                      href={`/api/storage/attachments/${attachment.id}/file?download=1`}
+                      className="flex items-center gap-1 text-sm font-semibold text-primary underline"
+                    >
+                      <Download size={14} /> {t('download')}
+                    </a>
+                  )}
+                </div>
+              )}
               {attachment.fileType === 'IMAGE' && (
                 <img src={attachmentSrc} alt={attachment.title} className="max-h-[70vh] w-full rounded-xl border border-line object-contain" />
               )}
@@ -173,13 +176,45 @@ export default function StudentLesson() {
               )}
               {attachment.fileType === 'VIDEO' && (
                 videoEmbed ? (
-                  <iframe
-                    src={videoEmbed}
-                    title={attachment.title}
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                    className="aspect-video w-full rounded-xl border border-line"
-                  />
+                  isDriveAttachment ? (
+                    <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-line bg-black">
+                      <iframe
+                        src={videoEmbed}
+                        title={attachment.title}
+                        sandbox="allow-scripts allow-same-origin allow-presentation"
+                        allow="fullscreen"
+                        referrerPolicy="no-referrer"
+                        allowFullScreen
+                        className="h-full w-full border-0"
+                      />
+                      <div
+                        aria-hidden="true"
+                        data-testid="drive-popout-blocker"
+                        className="pointer-events-auto absolute right-0 top-0 z-10 h-14 w-16"
+                      />
+                      <div
+                        aria-hidden="true"
+                        data-testid="drive-popout-blocker-left"
+                        className="pointer-events-auto absolute left-0 top-0 z-10 h-14 w-16"
+                      />
+                    </div>
+                  ) : (
+                    <iframe
+                      src={videoEmbed}
+                      title={attachment.title}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      className="aspect-video w-full rounded-xl border border-line"
+                    />
+                  )
+                ) : isDriveAttachment ? (
+                  <div
+                    role="alert"
+                    data-testid="drive-video-unavailable"
+                    className="rounded-xl border border-line bg-background p-6 text-center text-sm font-medium text-ink-soft"
+                  >
+                    {t('googleDriveVideoUnavailable')}
+                  </div>
                 ) : (
                   <video src={attachmentSrc} controls className="max-h-[70vh] w-full rounded-xl border border-line" />
                 )

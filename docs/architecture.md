@@ -47,12 +47,12 @@ Docker Compose runs `web`, `api`, `db`, `redis`, and `rustfs`; a one-shot
 | `public` | Published course catalogue, teacher storefront/course detail, avatar/banner, branding/support, sitemap, robots |
 | `storage` | Presigned uploads, attachment records/downloads, avatars, banners |
 | `notifications` | In-app inbox, announcements, enrollment notices, monthly parent summaries, channel settings |
-| `live-sessions` | Group live-session scheduling (Google Meet v1), join logs, UTC auto-attendance |
+| `live-sessions` | Group live-session scheduling (Google Meet v2): single platform Google OAuth2 host (`GoogleOAuthService` + `AdminGoogleIntegrationController`), Calendar event & Meet REST API provisioning with `MANUAL_REQUIRED` fallback (`GoogleMeetApiClient`), smart slot suggestions against group `days`/`time`, join logs & UTC auto-attendance, `VideoProvider` seam (`GoogleDriveVideoProvider` now → `BunnyStreamVideoProvider` later), and automated progressive recording sync (`GoogleRecordingDiscoveryService` + `RecordingSyncService`). See [ADR-0025](./adr/0025-google-meet-v2-automated-lectures.md). |
 | `question-bank` | Private per-teacher question bank CRUD, filtering, and explicit/random quiz import |
 | `certificates` | Single/bulk group certificate issuance with immutable snapshots, revocation, student listing, public verification & `1200×630` OG PNG rendering |
 | `admin-mcp` | Scoped API-key-protected admin onboarding/provisioning endpoints (`/api/admin/mcp/*`, no DELETE routes) and 48h teacher claim link issuance |
 | `redis` | Global `RedisModule` / `RedisService`: single shared `ioredis` connection (fail-open when `REDIS_URL` is unset), atomic Lua throttling/lockout storage, read caching with explicit invalidation (`notification_settings`, taxonomy, `plans`, `/t/:slug`, `sitemap.xml`), session revocation bypass, and entitlements cache |
-| `jobs` | Global `JobsModule` / `JobsService`: BullMQ queue/worker over Redis when `REDIS_URL` is set, with synchronous inline fallback when unset; processes `monthly-summary`, `bulk-enrollment-notify`, and `group-announcement` jobs |
+| `jobs` | Global `JobsModule` / `JobsService`: BullMQ queue/worker over Redis when `REDIS_URL` is set, with synchronous inline fallback when unset; processes `monthly-summary`, `bulk-enrollment-notify`, `group-announcement`, and `live-session.sync-recording` delayed jobs |
 
 Global providers in `app.module.ts`: `RedisModule`, `JobsModule`, Redis-backed throttler (when configured),
 `AuthGuard`, `RolesGuard`, and `AdminPermissionGuard`. Express middleware in `main.ts` mounts
@@ -86,7 +86,8 @@ Core relationships:
   pacing and visibility; absence falls back to `groups.unlock_all_by_default`
 - `group_quiz_access(group_id, quiz_id, is_hidden)` — per-group quiz visibility
 - `parent_students(parent_id, student_id)` — many-to-many, unique pair
-- `lesson_attachments.lesson_id`, optional `group_id` for group-only files
+- `lessons.group_id` (nullable) — `NULL` for shared master course lessons, populated for group-only extra lessons (matching `lesson_attachments` and `homework`); `lessons.module_id` stays required and group extra lessons can be moved across modules in the same course
+- `lesson_attachments.lesson_id`, optional `group_id` for group-only files, plus `provider` (`'R2' | 'GOOGLE_DRIVE' | 'BUNNY_STREAM'`), `external_id`, and `live_session_id` for synced lecture recordings (unique partial index prevents duplicates on multi-part or retried syncs)
 - `quizzes` target exactly one of lesson, module, or course; a target may hold
   many quizzes, ordered by `display_order`, with optional `time_limit_minutes`,
   `shuffle_questions`, `shuffle_options`, and `max_attempts` settings
@@ -104,7 +105,8 @@ Core relationships:
   (default 10)
 - `lesson_completions(lesson_id, student_id)` — unique pair
 - `lesson_attendance(lesson_id, student_id, is_present)` — unique pair
-- `live_sessions(group_id, teacher_id, lesson_id)` — scheduled live sessions (`timestamptz` UTC + `teacher_timezone`, `source` `'manual' | 'google_calendar'`)
+- `platform_google_connections` — singleton (`id = 'global'`) storing the connected platform Google host account email, scopes, `account_tier` (`WORKSPACE | PERSONAL | UNKNOWN`), `meet_api_supported`, connection `status`, and AES-256-GCM encrypted OAuth access/refresh tokens (`encrypted_access_token`, `encrypted_refresh_token`)
+- `live_sessions(group_id, teacher_id, lesson_id)` — scheduled live sessions (`timestamptz` UTC + `teacher_timezone`, `source` `'manual' | 'google_calendar'`, `google_event_id`, `google_space_name`, `google_meet_code`, `cohost_status`, and recording-sync tracking fields `recording_sync_status`, `recording_sync_attempts`, `recording_sync_next_at`, `recording_last_error`, `recording_synced_at`)
 - `live_session_joins(session_id, student_id)` — unique pair recording student joins for join logs and UTC auto-attendance
 - `certificates(verification_code, teacher_id, student_id, group_id, course_id)` — verifiable certificates with immutable snapshots (`student_name`, `teacher_name`, `course_title`, `group_name`, `score_summary`, `issued_at`) and revocation (`revoked_at`, `revoked_reason`); `group_id` and `course_id` use `ON DELETE SET NULL` to preserve issued certificates
 - `teacher_claim_tokens(user_id, token_hash, expires_at, used_at, created_by_admin_id)` — SHA-256-hashed 48h single-use claim tokens for `POST /api/onboarding/claim-account`
@@ -133,6 +135,18 @@ Full matrix and storage/export rules: [`security.md`](./security.md).
 - Attachments require the owning teacher, an admin, or an enrolled student in
   the attachment's group (or any enrolled group for master files) with the
   lesson unlocked.
+- Group extra lessons (`lessons.group_id IS NOT NULL`) are isolated to that
+  group: master course queries filter `isNull(lessons.groupId)`, while group
+  queries filter `or(isNull(lessons.groupId), eq(lessons.groupId, groupId))`.
+- Automated live-session recording sync runs exclusively via BullMQ delayed jobs
+  (`live-session.sync-recording`) at `endsAt + 30m`, `+1h`, `+2h`, `+4h`, `+6h`,
+  and `+12h` (no manual sync endpoint). `GoogleRecordingDiscoveryService` tries
+  Meet REST API `conferenceRecords.recordings`, then Calendar `attachments[]`,
+  then Drive `Meet Recordings/` folder search by time window + meet code/title.
+  Discovered recordings are prepared via the `VideoProvider` interface
+  (`GOOGLE_DRIVE` today via `/preview` iframe; swappable to `BUNNY_STREAM`
+  without schema changes or student UI rewrites) and attached as group-scoped
+  `VIDEO` `lesson_attachments`.
 - Group joins are student-only. Parents are read-only and must be linked to the
   student through `parent_students`. A protected group also requires an entry
   code owned by that group with remaining uses; re-joining consumes nothing.
@@ -250,7 +264,7 @@ contacts.
 
 - **Multi-country & USD pricing (`shared/countries.ts`):** Supports all Arab League ISO country codes plus `OTHER`, with `OM -> OMR`, `EG -> EGP`, and all other countries resolving to `USD`. Non-OM/EG countries automatically fall back to the `OTHER` Grade 1–12 taxonomy while still allowing custom grades.
 - **Teacher reviews (`backend/src/modules/reviews/`):** Enrolled students and linked parents submit reviews (`PENDING` until teacher approval), while teachers can moderate reviews and add curated testimonials; approved reviews and aggregate rating appear on `/t/<slug>` alongside the teacher's validated intro video embed (`landing_video_url`).
-- **Notification dispatcher & Telegram (`backend/src/modules/notifications/`):** `NotificationDispatcherService` dispatches domain events (`NEW_LECTURE`, `NEW_HOMEWORK`, `LIVE_SESSION_SCHEDULED`, `ABSENT_ALERT`, `HOMEWORK_GRADED`, `CERTIFICATE_ISSUED`, `PARENT_WEEKLY_REPORT`) over BullMQ (or inline fallback) using per-teacher, per-event channel rules (`IN_APP`, `TELEGRAM_DM`, `TELEGRAM_CHANNEL`, plus pluggable `WHATSAPP`). `TelegramService` operates through a single platform bot (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_USERNAME` / `TELEGRAM_WEBHOOK_SECRET`) with single-use deep-link and `/link` tokens so neither students nor teachers need to create a bot.
+- **Notification dispatcher & Telegram (`backend/src/modules/notifications/`):** `NotificationDispatcherService` dispatches domain events (`NEW_LECTURE`, `NEW_HOMEWORK`, `LIVE_SESSION_SCHEDULED`, `LIVE_RECORDING_READY`, `ABSENT_ALERT`, `HOMEWORK_GRADED`, `CERTIFICATE_ISSUED`, `PARENT_WEEKLY_REPORT`) over BullMQ (or inline fallback) using per-teacher, per-event channel rules (`IN_APP`, `TELEGRAM_DM`, `TELEGRAM_CHANNEL`, plus pluggable `WHATSAPP`). `TelegramService` operates through a single platform bot (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_BOT_USERNAME` / `TELEGRAM_WEBHOOK_SECRET`) with single-use deep-link and `/link` tokens so neither students nor teachers need to create a bot.
 - **Landing analytics & changelog:** `landing/branding.js` records deduplicated visits via `POST /api/public/analytics/visit` and preserves UTM/landing attribution through registration (`GET /api/admin/analytics/landing`). Teachers see a one-time What's New modal synced via `PATCH /api/me/changelog-seen` plus the `/updates` changelog page.
 - **Named query helpers (`*.queries.ts`):** Complex Drizzle queries are extracted into co-located named functions (`teacher-usage.queries.ts`, `student-dashboard.queries.ts`, `admin-analytics.queries.ts`) instead of a generic repository layer.
 

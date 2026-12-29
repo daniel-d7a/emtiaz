@@ -64,6 +64,7 @@ export type User = {
   name: string;
   email: string;
   emailVerified: boolean;
+  googleCalendarEmail?: string | null;
   phoneNumber: string | null;
   phoneNumberVerified: boolean | null;
   role: Role;
@@ -414,6 +415,8 @@ export type Plan = {
   maxStudents: number | null;
   maxStorageBytes: number | null;
   maxGroups: number | null;
+  googleMeetEnabled: boolean;
+  maxMonthlyLiveSessions: number | null;
   trialDays: number;
   isPublic: boolean;
   isDefault: boolean;
@@ -439,6 +442,8 @@ export type PublicPlan = {
   maxStudents: number | null;
   maxStorageBytes: number | null;
   maxGroups: number | null;
+  googleMeetEnabled: boolean;
+  maxMonthlyLiveSessions: number | null;
   trialDays: number;
   displayOrder: number;
 };
@@ -460,6 +465,8 @@ export type TeacherActivePlan = {
   maxStudents: number | null;
   maxStorageBytes: number | null;
   maxGroups: number | null;
+  googleMeetEnabled: boolean;
+  maxMonthlyLiveSessions: number | null;
   startsAt: string | null;
   endsAt: string | null;
   source: string;
@@ -473,6 +480,7 @@ export type TeacherUsage = {
   activeStudentCount: number;
   usedStorageBytes: number;
   activeGroupCount: number;
+  monthlyGoogleMeetSessionsCount?: number;
 };
 
 export type TeacherUpgradeOption = {
@@ -490,7 +498,7 @@ export type TeacherUpgradeOption = {
   firstMonthDiscountEligible: boolean;
 };
 
-export type PlanLimitType = 'STUDENTS' | 'STORAGE';
+export type PlanLimitType = 'STUDENTS' | 'STORAGE' | 'GOOGLE_MEET_SESSIONS';
 
 export type PlanLimitReachedResponse = {
   error: 'PLAN_LIMIT_REACHED';
@@ -567,6 +575,13 @@ export type DeleteGiftResponse = {
   success: boolean;
 };
 
+export type FeatureLockedResponse = {
+  error: 'FEATURE_LOCKED';
+  feature: 'GOOGLE_MEET';
+  upgradeOptions: TeacherUpgradeOption[];
+  customPlanPrompt: string | null;
+};
+
 export type CreatePlanDto = {
   slug: string;
   tierRank?: number;
@@ -583,6 +598,8 @@ export type CreatePlanDto = {
   maxStudents?: number | null;
   maxStorageBytes?: number | null;
   maxGroups?: number | null;
+  googleMeetEnabled?: boolean;
+  maxMonthlyLiveSessions?: number | null;
   trialDays?: number;
   isPublic?: boolean;
   isDefault?: boolean;
@@ -604,6 +621,8 @@ export type UpdatePlanDto = {
   maxStudents?: number | null;
   maxStorageBytes?: number | null;
   maxGroups?: number | null;
+  googleMeetEnabled?: boolean;
+  maxMonthlyLiveSessions?: number | null;
   trialDays?: number;
   isPublic?: boolean;
   isDefault?: boolean;
@@ -858,11 +877,14 @@ export type Module = {
 export type Lesson = {
   id: string;
   moduleId: string;
+  groupId?: string | null;
   title: string;
   content: string | null;
   displayOrder: number;
   createdAt: string;
 };
+
+export type AttachmentVideoProvider = 'R2' | 'GOOGLE_DRIVE' | 'BUNNY_STREAM';
 
 export type Attachment = {
   id: string;
@@ -872,6 +894,9 @@ export type Attachment = {
   r2ObjectKey: string | null;
   url: string | null;
   fileType: AttachmentType;
+  provider: AttachmentVideoProvider;
+  externalId: string | null;
+  liveSessionId: string | null;
   fileSizeBytes: number | null;
   mimeType: string | null;
   createdAt: string;
@@ -975,7 +1000,10 @@ export type StudentLessonView = {
   title: string;
   content: string | null;
   completed: boolean;
-  attachments: Array<Pick<Attachment, 'id' | 'title' | 'fileType' | 'mimeType' | 'url'>>;
+  attachments: Array<
+    Pick<Attachment, 'id' | 'title' | 'fileType' | 'mimeType' | 'url'> &
+      Partial<Pick<Attachment, 'provider' | 'externalId' | 'liveSessionId'>>
+  >;
   hasQuiz: boolean;
 };
 
@@ -1122,9 +1150,13 @@ export type TeacherCurriculum = {
 };
 
 export type PacingLesson = Lesson & {
+  groupId: string | null;
+  moduleId: string;
+  moduleTitle: string;
   unlocked: boolean;
   overridden: boolean;
   hidden: boolean;
+  attachments?: Attachment[];
 };
 
 export type PacingQuiz = Quiz & {
@@ -1135,8 +1167,21 @@ export type PacingQuiz = Quiz & {
 
 export type TeacherPacing = {
   group: Group;
+  modules: Array<{ id: string; title: string; displayOrder: number }>;
   lessons: PacingLesson[];
   quizzes: PacingQuiz[];
+};
+
+export type CreateGroupLessonDto = {
+  title: string;
+  content?: string | null;
+  moduleId?: string | null;
+};
+
+export type UpdateGroupLessonDto = {
+  title?: string;
+  content?: string | null;
+  moduleId?: string;
 };
 
 export type TeacherGroupStats = {
@@ -1614,10 +1659,34 @@ export interface CompleteProfileDto {
 }
 
 // ==========================================
-// LIVE SESSIONS (GOOGLE MEET V1)
+// LIVE SESSIONS (GOOGLE MEET V1 & V2)
 // ==========================================
 
 export type LiveSessionSource = 'manual' | 'google_calendar';
+export type LiveSessionCohostStatus = 'NOT_APPLICABLE' | 'ASSIGNED' | 'MANUAL_REQUIRED' | 'FAILED';
+export type RecordingSyncStatus = 'NOT_APPLICABLE' | 'PENDING' | 'SYNCED' | 'NOT_FOUND' | 'FAILED';
+export type GoogleAccountTier = 'WORKSPACE' | 'PERSONAL' | 'UNKNOWN';
+export type PlatformGoogleConnectionStatus = 'CONNECTED' | 'NEEDS_RECONNECT' | 'DISCONNECTED';
+
+export interface AdminGoogleIntegrationStatus {
+  oauthConfigured: boolean;
+  connected: boolean;
+  email: string | null;
+  accountTier: GoogleAccountTier;
+  meetApiSupported: boolean | null;
+  scopes: string[];
+  status: PlatformGoogleConnectionStatus;
+  lastError: string | null;
+  connectedAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface NextLiveSessionSlotResponse {
+  startsAt: string;
+  endsAt: string;
+  teacherTimezone: string;
+  matchedSchedule: boolean;
+}
 
 export interface LiveSessionDto {
   id: string;
@@ -1632,6 +1701,15 @@ export interface LiveSessionDto {
   title: string;
   meetingUrl: string;
   source: LiveSessionSource;
+  googleEventId?: string | null;
+  googleSpaceName?: string | null;
+  googleMeetCode?: string | null;
+  cohostStatus: LiveSessionCohostStatus;
+  recordingSyncStatus: RecordingSyncStatus;
+  recordingSyncAttempts: number;
+  recordingSyncNextAt: string | null;
+  recordingLastError: string | null;
+  recordingSyncedAt: string | null;
   startsAt: string;
   endsAt: string;
   teacherTimezone: string;
@@ -1643,8 +1721,11 @@ export interface LiveSessionDto {
 
 export interface CreateLiveSessionDto {
   title: string;
-  meetingUrl: string;
+  meetingUrl?: string;
+  createGoogleMeet?: boolean;
   lessonId?: string | null;
+  createLessonTitle?: string;
+  moduleId?: string | null;
   startsAt: string;
   endsAt: string;
   teacherTimezone?: string;
@@ -2089,6 +2170,7 @@ export type NotificationEventType =
   | 'NEW_LECTURE'
   | 'NEW_HOMEWORK'
   | 'LIVE_SESSION_SCHEDULED'
+  | 'LIVE_RECORDING_READY'
   | 'ABSENT_ALERT'
   | 'HOMEWORK_GRADED'
   | 'CERTIFICATE_ISSUED'

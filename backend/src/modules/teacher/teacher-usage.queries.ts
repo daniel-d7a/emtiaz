@@ -54,6 +54,7 @@ export async function sumTeacherStorageBytes(
         JOIN courses c ON c.id = m.course_id
         WHERE c.teacher_id = ${teacherId}
           AND c.deleted_at IS NULL
+          AND la.provider = 'R2'
       ), 0)
       +
       coalesce((
@@ -83,6 +84,38 @@ export async function countTeacherActiveGroups(
       AND c.deleted_at IS NULL
       AND g.deleted_at IS NULL
       AND g.is_active = true
+  `);
+  return Number(result.rows[0]?.count ?? 0);
+}
+
+/** Count of automated Google Meet sessions created by a teacher in the current UTC calendar month (deletion-proof via usage_events). */
+export async function countTeacherMonthlyGoogleMeetSessions(
+  teacherId: string,
+  txOrDb: DbLike = db,
+): Promise<number> {
+  const now = new Date();
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const result = await txOrDb.execute<{ count: number }>(sql`
+    SELECT COUNT(DISTINCT session_id)::int AS count
+    FROM (
+      SELECT id::text AS session_id
+      FROM live_sessions
+      WHERE teacher_id = ${teacherId}
+        AND source = 'google_calendar'
+        AND created_at >= ${monthStart}
+        AND created_at < ${nextMonthStart}
+
+      UNION
+
+      SELECT entity_id AS session_id
+      FROM usage_events
+      WHERE user_id = ${teacherId}
+        AND event = 'teacher.google_meet_session.created'
+        AND entity_id IS NOT NULL
+        AND created_at >= ${monthStart}
+        AND created_at < ${nextMonthStart}
+    ) s
   `);
   return Number(result.rows[0]?.count ?? 0);
 }

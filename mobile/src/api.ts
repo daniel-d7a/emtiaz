@@ -27,6 +27,7 @@ import type {
   TeacherUpgradeOption,
   PlanLimitType,
   PlanLimitReachedResponse,
+  FeatureLockedResponse,
   UpgradeGateLockedResponse,
   RedeemCodeDto,
   RedeemCodeResponse,
@@ -77,6 +78,24 @@ import type {
   TeacherQuizSubmissions,
   HomeworkColumn,
   HomeworkCell,
+  AttachmentVideoProvider,
+  PacingLesson,
+  CreateGroupLessonDto,
+  UpdateGroupLessonDto,
+  LiveSessionSource,
+  LiveSessionCohostStatus,
+  RecordingSyncStatus,
+  GoogleAccountTier,
+  PlatformGoogleConnectionStatus,
+  AdminGoogleIntegrationStatus,
+  NextLiveSessionSlotResponse,
+  LiveSessionDto,
+  CreateLiveSessionDto,
+  UpdateLiveSessionDto,
+  LiveSessionJoinDto,
+  LiveSessionJoinsResponse,
+  StudentLiveSessionDto,
+  JoinLiveSessionResponse,
   PublicTeacherReview,
   TeacherReviewItem,
   SubmitStudentReviewDto,
@@ -136,6 +155,7 @@ export type {
   TeacherUpgradeOption,
   PlanLimitType,
   PlanLimitReachedResponse,
+  FeatureLockedResponse,
   UpgradeGateLockedResponse,
   RedeemCodeDto,
   RedeemCodeResponse,
@@ -172,6 +192,24 @@ export type {
   TeacherQuizSubmissions,
   HomeworkColumn,
   HomeworkCell,
+  AttachmentVideoProvider,
+  PacingLesson,
+  CreateGroupLessonDto,
+  UpdateGroupLessonDto,
+  LiveSessionSource,
+  LiveSessionCohostStatus,
+  RecordingSyncStatus,
+  GoogleAccountTier,
+  PlatformGoogleConnectionStatus,
+  AdminGoogleIntegrationStatus,
+  NextLiveSessionSlotResponse,
+  LiveSessionDto,
+  CreateLiveSessionDto,
+  UpdateLiveSessionDto,
+  LiveSessionJoinDto,
+  LiveSessionJoinsResponse,
+  StudentLiveSessionDto,
+  JoinLiveSessionResponse,
   PublicTeacherReview,
   TeacherReviewItem,
   SubmitStudentReviewDto,
@@ -247,7 +285,10 @@ export async function api<T = any>(
       res.status,
       data,
     );
-    if (res.status === 402 && (data as any)?.error === 'PLAN_LIMIT_REACHED') {
+    if (
+      (res.status === 402 || res.status === 403) &&
+      (data as any)?.error === 'PLAN_LIMIT_REACHED'
+    ) {
       triggerPlanLimitReached(data as PlanLimitReachedResponse);
     }
     throw error;
@@ -346,6 +387,12 @@ export const teacherApi = {
     api<DeleteGiftResponse>(`/api/teacher/entitlements/gifts/${giftId}`, { method: 'DELETE' }),
   createHomework: (lessonId: string, dto: CreateHomeworkDto) =>
     api<HomeworkDto>(`/api/teacher/lessons/${lessonId}/homework`, { body: dto }),
+  createGroupLesson: (groupId: string, dto: CreateGroupLessonDto) =>
+    api<PacingLesson>(`/api/teacher/groups/${groupId}/lessons`, { method: 'POST', body: dto }),
+  updateGroupLesson: (groupId: string, lessonId: string, dto: UpdateGroupLessonDto) =>
+    api<PacingLesson>(`/api/teacher/groups/${groupId}/lessons/${lessonId}`, { method: 'PATCH', body: dto }),
+  deleteGroupLesson: (groupId: string, lessonId: string) =>
+    api<{ ok: true }>(`/api/teacher/groups/${groupId}/lessons/${lessonId}`, { method: 'DELETE' }),
   getLessonHomework: (lessonId: string, groupId?: string) =>
     api<HomeworkDto[]>(`/api/teacher/lessons/${lessonId}/homework${groupId ? `?groupId=${groupId}` : ''}`),
   updateHomework: (id: string, dto: UpdateHomeworkDto) =>
@@ -512,6 +559,53 @@ export const notificationsDispatcherApi = {
     }),
   disconnectTelegramTarget: (id: string) =>
     api<{ ok: true }>(`/api/teacher/notifications/telegram/targets/${id}`, { method: 'DELETE' }),
+};
+
+export const liveSessionsApi = {
+  getNextSlot: (groupId: string, teacherTimezone?: string) => {
+    const qs = new URLSearchParams();
+    if (teacherTimezone?.trim()) qs.set('teacherTimezone', teacherTimezone.trim());
+    const q = qs.toString();
+    return api<NextLiveSessionSlotResponse>(
+      `/api/teacher/groups/${groupId}/live-sessions/next-slot${q ? `?${q}` : ''}`,
+    );
+  },
+  listGroupSessions: (groupId: string) =>
+    api<LiveSessionDto[]>(`/api/teacher/groups/${groupId}/live-sessions`),
+  createSession: (groupId: string, dto: CreateLiveSessionDto) =>
+    api<LiveSessionDto>(`/api/teacher/groups/${groupId}/live-sessions`, {
+      method: 'POST',
+      body: dto,
+    }),
+  updateSession: (sessionId: string, dto: UpdateLiveSessionDto) =>
+    api<LiveSessionDto>(`/api/teacher/live-sessions/${sessionId}`, {
+      method: 'PATCH',
+      body: dto,
+    }),
+  deleteSession: (sessionId: string) =>
+    api<{ ok: boolean }>(`/api/teacher/live-sessions/${sessionId}`, {
+      method: 'DELETE',
+    }),
+  getSessionJoins: (sessionId: string) =>
+    api<LiveSessionJoinsResponse>(`/api/teacher/live-sessions/${sessionId}/joins`),
+  listStudentSessions: (groupId?: string) =>
+    api<StudentLiveSessionDto[]>(
+      `/api/student/live-sessions${groupId ? `?groupId=${encodeURIComponent(groupId)}` : ''}`,
+    ),
+  joinSession: (sessionId: string) =>
+    api<JoinLiveSessionResponse>(`/api/student/live-sessions/${sessionId}/join`, {
+      method: 'POST',
+    }),
+};
+
+export const googleIntegrationApi = {
+  getStatus: () => api<AdminGoogleIntegrationStatus>('/api/admin/integrations/google'),
+  connect: () =>
+    api<{ authUrl: string }>('/api/admin/integrations/google/connect', { method: 'POST' }),
+  probe: () =>
+    api<AdminGoogleIntegrationStatus>('/api/admin/integrations/google/probe', { method: 'POST' }),
+  disconnect: () =>
+    api<AdminGoogleIntegrationStatus>('/api/admin/integrations/google', { method: 'DELETE' }),
 };
 
 export const changelogApi = {

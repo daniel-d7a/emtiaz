@@ -1,5 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { courses, groups, homework, lessons, modules, quizzes } from '../../db/schema';
 
@@ -70,14 +70,116 @@ export async function assertOwnsHomework(user: TeacherActor, homeworkId: string)
   return row;
 }
 
-export async function assertLessonInCourse(courseId: string, lessonId: string) {
+export async function assertLessonInCourse(courseId: string, lessonId: string, groupId?: string) {
   const [row] = await db
-    .select({ id: lessons.id, title: lessons.title })
+    .select({ id: lessons.id, title: lessons.title, groupId: lessons.groupId })
     .from(lessons)
     .innerJoin(modules, eq(lessons.moduleId, modules.id))
     .where(and(eq(lessons.id, lessonId), eq(modules.courseId, courseId)));
   if (!row) throw new NotFoundException('Lesson not found');
+  if (groupId !== undefined && row.groupId !== null && row.groupId !== groupId) {
+    throw new ForbiddenException('Lesson belongs to another group');
+  }
   return row;
+}
+
+export async function assertLessonAccessibleForGroup(
+  courseId: string,
+  groupId: string,
+  lessonId: string,
+) {
+  return assertLessonInCourse(courseId, lessonId, groupId);
+}
+
+type ExtraLessonDb = Pick<typeof db, 'select' | 'insert' | 'execute'>;
+
+export async function createGroupExtraLesson(
+  params: {
+    courseId: string;
+    groupId: string;
+    title: string;
+    content?: string | null;
+    moduleId?: string | null;
+  },
+  txOrDb?: ExtraLessonDb,
+): Promise<{
+  lesson: typeof lessons.$inferSelect;
+  module: typeof modules.$inferSelect;
+  autoCreatedModule: boolean;
+}> {
+  const run = async (client: ExtraLessonDb) => {
+    let targetModule: typeof modules.$inferSelect | undefined;
+    let autoCreatedModule = false;
+
+    if (params.moduleId) {
+      const [mod] = await client
+        .select()
+        .from(modules)
+        .where(eq(modules.id, params.moduleId))
+        .limit(1);
+      if (!mod) throw new NotFoundException('Module not found');
+      if (mod.courseId !== params.courseId) {
+        throw new ForbiddenException('Module does not belong to this course');
+      }
+      targetModule = mod;
+    } else {
+      await client.execute(sql`SELECT id FROM courses WHERE id = ${params.courseId} FOR UPDATE`);
+      const [latest] = await client
+        .select()
+        .from(modules)
+        .where(eq(modules.courseId, params.courseId))
+        .orderBy(desc(modules.displayOrder), desc(modules.id))
+        .limit(1);
+      if (latest) {
+        targetModule = latest;
+      } else {
+        const [createdMod] = await client
+          .insert(modules)
+          .values({
+            courseId: params.courseId,
+            title: 'الدروس الإضافية',
+            displayOrder: 0,
+          })
+          .returning();
+        targetModule = createdMod;
+        autoCreatedModule = true;
+      }
+    }
+
+    const [existingLessons, existingModuleQuizzes] = await Promise.all([
+      client
+        .select({ displayOrder: lessons.displayOrder })
+        .from(lessons)
+        .where(eq(lessons.moduleId, targetModule.id)),
+      client
+        .select({ displayOrder: quizzes.displayOrder })
+        .from(quizzes)
+        .where(eq(quizzes.moduleId, targetModule.id)),
+    ]);
+
+    const displayOrder =
+      Math.max(
+        -1,
+        ...existingLessons.map((l) => l.displayOrder),
+        ...existingModuleQuizzes.map((q) => q.displayOrder),
+      ) + 1;
+
+    const [lesson] = await client
+      .insert(lessons)
+      .values({
+        moduleId: targetModule.id,
+        groupId: params.groupId,
+        title: params.title.trim(),
+        content: params.content?.trim() || null,
+        displayOrder,
+      })
+      .returning();
+
+    return { lesson, module: targetModule, autoCreatedModule };
+  };
+
+  if (txOrDb) return run(txOrDb);
+  return db.transaction((tx) => run(tx));
 }
 
 export async function resolveQuizCourseId(quiz: typeof quizzes.$inferSelect): Promise<string | null> {

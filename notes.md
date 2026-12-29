@@ -2,7 +2,7 @@
 
 The backlog and UI audit that lived here are now tracked elsewhere:
 
-- Work items: [`.scratch/lms-upgrade-2026/issues/`](.scratch/lms-upgrade-2026/issues/), [`.scratch/lms-overhaul/issues/`](.scratch/lms-overhaul/issues/), [`.scratch/group-entry-codes/issues/`](.scratch/group-entry-codes/issues/), [`.scratch/top-teacher/issues/`](.scratch/top-teacher/issues/), [`.scratch/teacher-plans/issues/`](.scratch/teacher-plans/issues/), [`.scratch/onboarding-and-guidance/issues/`](.scratch/onboarding-and-guidance/issues/), [`.scratch/homework/issues/`](.scratch/homework/issues/), [`.scratch/platform-ops/issues/`](.scratch/platform-ops/issues/), [`.scratch/security-audit/issues/`](.scratch/security-audit/issues/), [`.scratch/logic-and-adr-audit/issues/`](.scratch/logic-and-adr-audit/issues/)
+- Work items: [`.scratch/google-meet-v2/issues/`](.scratch/google-meet-v2/issues/), [`.scratch/lms-upgrade-2026/issues/`](.scratch/lms-upgrade-2026/issues/), [`.scratch/lms-overhaul/issues/`](.scratch/lms-overhaul/issues/), [`.scratch/group-entry-codes/issues/`](.scratch/group-entry-codes/issues/), [`.scratch/top-teacher/issues/`](.scratch/top-teacher/issues/), [`.scratch/teacher-plans/issues/`](.scratch/teacher-plans/issues/), [`.scratch/onboarding-and-guidance/issues/`](.scratch/onboarding-and-guidance/issues/), [`.scratch/homework/issues/`](.scratch/homework/issues/), [`.scratch/platform-ops/issues/`](.scratch/platform-ops/issues/), [`.scratch/security-audit/issues/`](.scratch/security-audit/issues/), [`.scratch/logic-and-adr-audit/issues/`](.scratch/logic-and-adr-audit/issues/)
 - Decisions: [`docs/adr/`](docs/adr/)
 - Architecture: [`docs/architecture.md`](docs/architecture.md)
 - Access rules: [`docs/security.md`](docs/security.md)
@@ -13,11 +13,12 @@ checklist here.
 
 ## To test
 
-New features from the Dec 16 update (test on `http://localhost:8088`):
+New features from the Dec 29 Google Meet v2 update (test on `http://localhost:8088`):
 
-- **Live Sessions (Google Meet v1)**
-  - Teacher: inside a group's `live-sessions` tab — schedule a session with a Google Meet URL, start/end time, timezone handling (default `Asia/Muscat`), optional lesson link, and auto-mark attendance toggle
-  - Student: check the live sessions card in local timezone, click join, and verify attendance is auto-marked when enabled
+- **Live Sessions (Google Meet v2 — complete)**
+  - Admin: connect the single platform Google host account under Settings → Google Meet, run capability probe (`WORKSPACE` vs `PERSONAL`), and toggle `googleMeetEnabled` / `maxMonthlyLiveSessions` per plan
+  - Teacher: inside a group's Pacing or Live Sessions tab — add group-only extra lessons (movable across modules), schedule automated Google Meet sessions with smart slot suggestions and teacher-only calendar invites, verify `ASSIGNED` or `MANUAL_REQUIRED` co-host status, and verify automatic recording sync (`+30m` → `+12h`) attaches recordings to the lesson
+  - Student: watch synced Google Drive recordings in-platform via the sandboxed `/preview` iframe (with pop-out blocker and no download button) and confirm Group B students cannot access Group A's extra lessons or recordings
 - **Admin MCP & Teacher Claim-Account Flow**
   - Verify local stdio MCP server (`mcp-admin/`) against the backend `admin-mcp` endpoints
   - Test `/claim-account` with a generated teacher claim token (valid, expired, and already-used states)
@@ -30,7 +31,9 @@ New features from the Dec 16 update (test on `http://localhost:8088`):
 
 ## Backlog / follow-ups
 
-- Google Meet v2 (later): Google Calendar OAuth (`teacher_integrations` with encrypted tokens) for 1-click auto-created Meet links once Google OAuth consent screen verification is complete
+- **Google Meet v2 follow-ups:**
+  - **Bunny Stream migration:** implement `BunnyStreamVideoProvider` alongside `GoogleDriveVideoProvider` behind the `VideoProvider` interface and add background ingestion moving recordings from Drive (`provider = 'GOOGLE_DRIVE'`) to Bunny Stream (`provider = 'BUNNY_STREAM'`, `iframe.mediadelivery.net`)
+  - **Mobile live sessions UI:** the `mobile/` API client (`liveSessionsApi`, `googleIntegrationApi`) and Google Drive recording playback in the Lesson screen already exist; still to build are mobile screens for teacher live-session scheduling, group extra lessons, and student live-session join (deferred from `google-meet-v2`)
 
 ### Production Readiness & Infrastructure
 

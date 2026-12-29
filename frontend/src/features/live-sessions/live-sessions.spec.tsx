@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { LanguageProvider } from '../../lib/i18n';
 import * as apiModule from '../../lib/api';
@@ -16,7 +16,59 @@ import {
   localInputToUtcIso,
   toDateTimeLocalInput,
 } from './index';
-import type { LiveSessionDto, StudentLiveSessionDto } from '../../../../shared/api';
+import type {
+  LiveSessionDto,
+  StudentLiveSessionDto,
+  TeacherEntitlementsResponse,
+} from '../../../../shared/api';
+
+function makeEntitlements(
+  overrides?: Partial<{
+    googleMeetEnabled: boolean;
+    maxMonthlyLiveSessions: number | null;
+    monthlyGoogleMeetSessionsCount: number;
+  }>,
+): TeacherEntitlementsResponse {
+  return {
+    country: 'OM',
+    currency: 'OMR',
+    supportWhatsapp: '+96890000000',
+    isLockedOut: false,
+    activePlan: {
+      slug: 'pro',
+      nameAr: 'الباقة المتقدمة',
+      nameEn: 'Pro Plan',
+      tierRank: 2,
+      maxStudents: 100,
+      maxStorageBytes: 5 * 1024 * 1024 * 1024,
+      maxGroups: 10,
+      googleMeetEnabled: overrides?.googleMeetEnabled ?? true,
+      maxMonthlyLiveSessions:
+        overrides?.maxMonthlyLiveSessions !== undefined
+          ? overrides.maxMonthlyLiveSessions
+          : 10,
+      startsAt: null,
+      endsAt: null,
+      source: 'SUBSCRIPTION',
+      status: 'ACTIVE',
+    },
+    usage: {
+      activeStudentCount: 5,
+      usedStorageBytes: 1024,
+      activeGroupCount: 1,
+      monthlyGoogleMeetSessionsCount: overrides?.monthlyGoogleMeetSessionsCount ?? 3,
+    },
+    upgradeOptions: [],
+    customPlanPrompt: null,
+    savedGifts: [],
+    referral: {
+      referralCode: 'REF',
+      usedCount: 0,
+      maxReferrals: 5,
+      referrals: [],
+    },
+  };
+}
 
 afterEach(cleanup);
 
@@ -214,6 +266,12 @@ describe('TeacherLiveSessionsTab', () => {
       title: 'حصة مراجعة أولى',
       meetingUrl: 'https://meet.google.com/aaa-bbbb-ccc',
       source: 'manual',
+      cohostStatus: 'NOT_APPLICABLE',
+      recordingSyncStatus: 'NOT_APPLICABLE',
+      recordingSyncAttempts: 0,
+      recordingSyncNextAt: null,
+      recordingLastError: null,
+      recordingSyncedAt: null,
       startsAt: futureStart,
       endsAt: futureEnd,
       teacherTimezone: 'Asia/Muscat',
@@ -225,8 +283,17 @@ describe('TeacherLiveSessionsTab', () => {
 
     vi.spyOn(apiModule, 'api').mockResolvedValue({
       group: { id: 'g-1', name: 'مجموعة أ' },
-      lessons: [{ id: 'l-1', title: 'الدرس الأول' }],
+      lessons: [{ id: 'l-1', title: 'الدرس الأول', groupId: null }],
       quizzes: [],
+    });
+    vi.spyOn(apiModule.teacherApi, 'getEntitlements').mockResolvedValue(
+      makeEntitlements({ googleMeetEnabled: true, maxMonthlyLiveSessions: 10, monthlyGoogleMeetSessionsCount: 3 }),
+    );
+    vi.spyOn(apiModule.liveSessionsApi, 'getNextSlot').mockResolvedValue({
+      startsAt: '2026-12-30T14:00:00.000Z',
+      endsAt: '2026-12-30T15:00:00.000Z',
+      teacherTimezone: 'Asia/Muscat',
+      matchedSchedule: true,
     });
     vi.spyOn(apiModule.liveSessionsApi, 'listGroupSessions').mockResolvedValue([existingSession]);
     const createSpy = vi.spyOn(apiModule.liveSessionsApi, 'createSession').mockResolvedValue({
@@ -252,6 +319,8 @@ describe('TeacherLiveSessionsTab', () => {
     renderWithProviders(<TeacherLiveSessionsTab groupId="g-1" />);
 
     expect(await screen.findByText('حصة مراجعة أولى')).toBeTruthy();
+    expect(await screen.findByTestId('live-sessions-quota-badge')).toBeTruthy();
+    expect(screen.getByTestId('live-sessions-quota-badge').textContent).toBe('3 / 10');
 
     // Open join log sheet
     fireEvent.click(screen.getByRole('button', { name: /2.*انضم/ }));
@@ -260,8 +329,18 @@ describe('TeacherLiveSessionsTab', () => {
     });
     expect(await screen.findByText('خالد البلوشي')).toBeTruthy();
 
-    // Open schedule dialog and create session
+    // Open schedule dialog, switch to manual link mode, and create session
     fireEvent.click(screen.getByTestId('schedule-live-session-btn'));
+
+    // Auto Google Meet mode should be selected by default for entitled teachers
+    const autoBtn = await screen.findByTestId('mode-auto-google-meet');
+    await waitFor(() => {
+      expect(autoBtn.getAttribute('aria-checked')).toBe('true');
+    });
+    expect(apiModule.liveSessionsApi.getNextSlot).toHaveBeenCalledWith('g-1', expect.any(String));
+
+    // Switch to manual mode
+    fireEvent.click(screen.getByTestId('mode-manual-link'));
 
     const titleInput = screen.getByPlaceholderText(/مثال: مراجعة الوحدة/);
     const urlInput = screen.getByPlaceholderText('https://meet.google.com/abc-defg-hij');
@@ -281,5 +360,258 @@ describe('TeacherLiveSessionsTab', () => {
     expect(calledDto.startsAt).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
     expect(calledDto.endsAt).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
     expect(calledDto.teacherTimezone).toBeTruthy();
+  });
+
+  it('defaults to automated Google Meet, prefills next slot, and submits createGoogleMeet', async () => {
+    const slotStart = '2026-12-31T14:00:00.000Z';
+    const slotEnd = '2026-12-31T15:00:00.000Z';
+
+    vi.spyOn(apiModule, 'api').mockResolvedValue({
+      group: { id: 'g-1', name: 'مجموعة أ' },
+      lessons: [
+        { id: 'l-1', title: 'الدرس الأول', groupId: null },
+        { id: 'l-extra', title: 'مراجعة خاصة', groupId: 'g-1' },
+      ],
+      quizzes: [],
+    });
+    vi.spyOn(apiModule.teacherApi, 'getEntitlements').mockResolvedValue(
+      makeEntitlements({ googleMeetEnabled: true, maxMonthlyLiveSessions: 10, monthlyGoogleMeetSessionsCount: 2 }),
+    );
+    const slotSpy = vi.spyOn(apiModule.liveSessionsApi, 'getNextSlot').mockResolvedValue({
+      startsAt: slotStart,
+      endsAt: slotEnd,
+      teacherTimezone: 'Asia/Muscat',
+      matchedSchedule: true,
+    });
+    vi.spyOn(apiModule.liveSessionsApi, 'listGroupSessions').mockResolvedValue([]);
+    const createSpy = vi.spyOn(apiModule.liveSessionsApi, 'createSession').mockResolvedValue({
+      id: 'ls-auto-1',
+      groupId: 'g-1',
+      teacherId: 't-1',
+      lessonId: 'l-auto',
+      lessonTitle: 'محاضرة تلقائية',
+      title: 'محاضرة تلقائية',
+      meetingUrl: 'https://meet.google.com/auto-meet-123',
+      source: 'google_calendar',
+      cohostStatus: 'MANUAL_REQUIRED',
+      recordingSyncStatus: 'PENDING',
+      recordingSyncAttempts: 0,
+      recordingSyncNextAt: '2026-12-31T15:30:00.000Z',
+      recordingLastError: null,
+      recordingSyncedAt: null,
+      startsAt: slotStart,
+      endsAt: slotEnd,
+      teacherTimezone: 'Asia/Muscat',
+      autoMarkAttendance: true,
+      joinCount: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    renderWithProviders(<TeacherLiveSessionsTab groupId="g-1" />);
+    fireEvent.click(await screen.findByTestId('schedule-live-session-btn'));
+
+    await waitFor(() => {
+      expect(slotSpy).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('mode-auto-google-meet').getAttribute('aria-checked')).toBe('true');
+    });
+
+    expect(screen.getByTestId('google-meet-quota-indicator').textContent).toBe('2 / 10');
+
+    // Prefilled dates match slot response in local datetime-local format
+    const expectedStart = toDateTimeLocalInput(slotStart);
+    const expectedEnd = toDateTimeLocalInput(slotEnd);
+    await waitFor(() => {
+      const inputs = Array.from(document.querySelectorAll('input[type="datetime-local"]')) as HTMLInputElement[];
+      expect(inputs[0].value).toBe(expectedStart);
+      expect(inputs[1].value).toBe(expectedEnd);
+    });
+
+    fireEvent.change(screen.getByPlaceholderText(/مثال: مراجعة الوحدة/), {
+      target: { value: 'محاضرة تلقائية' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(createSpy.mock.calls[0][1]).toMatchObject({
+      title: 'محاضرة تلقائية',
+      createGoogleMeet: true,
+      lessonId: null,
+      startsAt: slotStart,
+      endsAt: slotEnd,
+    });
+  });
+
+  it('shows inline plan-gate lock UX when googleMeetEnabled is false or quota is reached', async () => {
+    vi.spyOn(apiModule, 'api').mockResolvedValue({
+      group: { id: 'g-1', name: 'مجموعة أ' },
+      lessons: [],
+      quizzes: [],
+    });
+    vi.spyOn(apiModule.teacherApi, 'getEntitlements').mockResolvedValue(
+      makeEntitlements({ googleMeetEnabled: false, maxMonthlyLiveSessions: null, monthlyGoogleMeetSessionsCount: 0 }),
+    );
+    vi.spyOn(apiModule.liveSessionsApi, 'getNextSlot').mockResolvedValue({
+      startsAt: '2026-12-31T14:00:00.000Z',
+      endsAt: '2026-12-31T15:00:00.000Z',
+      teacherTimezone: 'Asia/Muscat',
+      matchedSchedule: false,
+    });
+    vi.spyOn(apiModule.liveSessionsApi, 'listGroupSessions').mockResolvedValue([]);
+
+    renderWithProviders(<TeacherLiveSessionsTab groupId="g-1" />);
+    fireEvent.click(await screen.findByTestId('schedule-live-session-btn'));
+
+    // Click automated mode to see the inline locked state
+    fireEvent.click(await screen.findByTestId('mode-auto-google-meet'));
+    expect(await screen.findByTestId('google-meet-plan-lock')).toBeTruthy();
+    expect(screen.getByTestId('google-meet-upgrade-btn')).toBeTruthy();
+    // Save button should be blocked while locked auto mode is selected
+    expect((screen.getByRole('button', { name: 'حفظ' }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Switching back to manual link keeps manual mode one click away
+    fireEvent.click(screen.getByTestId('mode-manual-link'));
+    expect(screen.queryByTestId('google-meet-plan-lock')).toBeNull();
+    expect((screen.getByRole('button', { name: 'حفظ' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('renders read-only co-host and recording sync statuses with NO Sync now button', async () => {
+    const baseTime = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    const endTime = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const nextCheck = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+
+    const makeSession = (id: string, overrides: Partial<LiveSessionDto>): LiveSessionDto => ({
+      id,
+      groupId: 'g-1',
+      teacherId: 't-1',
+      lessonId: 'l-1',
+      lessonTitle: 'الدرس الأول',
+      title: `جلسة ${id}`,
+      meetingUrl: 'https://meet.google.com/aaa-bbbb-ccc',
+      source: 'google_calendar',
+      cohostStatus: 'ASSIGNED',
+      recordingSyncStatus: 'PENDING',
+      recordingSyncAttempts: 1,
+      recordingSyncNextAt: nextCheck,
+      recordingLastError: null,
+      recordingSyncedAt: null,
+      startsAt: baseTime,
+      endsAt: endTime,
+      teacherTimezone: 'Asia/Muscat',
+      autoMarkAttendance: true,
+      joinCount: 0,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+      ...overrides,
+    });
+
+    vi.spyOn(apiModule, 'api').mockResolvedValue({
+      group: { id: 'g-1', name: 'مجموعة أ' },
+      lessons: [],
+      quizzes: [],
+    });
+    vi.spyOn(apiModule.teacherApi, 'getEntitlements').mockResolvedValue(
+      makeEntitlements({ googleMeetEnabled: true, maxMonthlyLiveSessions: null }),
+    );
+    vi.spyOn(apiModule.liveSessionsApi, 'listGroupSessions').mockResolvedValue([
+      makeSession('s-pending', { cohostStatus: 'MANUAL_REQUIRED', recordingSyncStatus: 'PENDING' }),
+      makeSession('s-synced', { cohostStatus: 'ASSIGNED', recordingSyncStatus: 'SYNCED', recordingSyncNextAt: null }),
+      makeSession('s-notfound', { cohostStatus: 'FAILED', recordingSyncStatus: 'NOT_FOUND', recordingSyncNextAt: null }),
+      makeSession('s-failed', { cohostStatus: 'ASSIGNED', recordingSyncStatus: 'FAILED', recordingSyncNextAt: null }),
+    ]);
+
+    renderWithProviders(<TeacherLiveSessionsTab groupId="g-1" />);
+
+    expect(await screen.findByTestId('cohost-status-s-pending')).toBeTruthy();
+    expect(screen.getByTestId('cohost-status-s-pending').textContent).toContain('يتطلب إدارة/تسجيل يدوي');
+    expect(screen.getByTestId('cohost-status-s-synced').textContent).toContain('مضيف مساعد مفعّل');
+    expect(screen.getByTestId('cohost-status-s-notfound').textContent).toContain('تعذر تعيين المضيف المساعد');
+
+    expect(screen.getByTestId('recording-status-s-pending').textContent).toContain('بانتظار التسجيل');
+    expect(screen.getByTestId('recording-status-s-pending').textContent).toContain('الفحص القادم');
+    expect(screen.getByTestId('recording-status-s-synced').textContent).toContain('تم إرفاق التسجيل');
+    expect(screen.getByTestId('recording-status-s-notfound').textContent).toContain('لم يُعثر على تسجيل');
+    expect(screen.getByTestId('recording-status-s-failed').textContent).toContain('فشلت مزامنة التسجيل');
+
+    // Explicit exclusion: NO manual "Sync now" button anywhere
+    expect(screen.queryByRole('button', { name: /مزامنة الآن|Sync now/i })).toBeNull();
+  });
+
+  it('omits empty lesson option when editing an automated Google Meet session with a linked lesson and resets stale save errors on reopen', async () => {
+    const futureStart = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const futureEnd = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+
+    const autoSession: LiveSessionDto = {
+      id: 'ls-auto-edit',
+      groupId: 'g-1',
+      teacherId: 't-1',
+      lessonId: 'l-1',
+      lessonTitle: 'الدرس الأول',
+      title: 'حصة آلية',
+      meetingUrl: 'https://meet.google.com/auto-edit-123',
+      source: 'google_calendar',
+      cohostStatus: 'ASSIGNED',
+      recordingSyncStatus: 'PENDING',
+      recordingSyncAttempts: 0,
+      recordingSyncNextAt: null,
+      recordingLastError: null,
+      recordingSyncedAt: null,
+      startsAt: futureStart,
+      endsAt: futureEnd,
+      teacherTimezone: 'Asia/Muscat',
+      autoMarkAttendance: true,
+      joinCount: 0,
+      createdAt: futureStart,
+      updatedAt: futureStart,
+    };
+
+    vi.spyOn(apiModule, 'api').mockResolvedValue({
+      group: { id: 'g-1', name: 'مجموعة أ' },
+      lessons: [
+        { id: 'l-1', title: 'الدرس الأول', groupId: null },
+        { id: 'l-2', title: 'الدرس الثاني', groupId: 'g-1' },
+      ],
+      quizzes: [],
+    });
+    vi.spyOn(apiModule.teacherApi, 'getEntitlements').mockResolvedValue(
+      makeEntitlements({ googleMeetEnabled: true }),
+    );
+    vi.spyOn(apiModule.liveSessionsApi, 'listGroupSessions').mockResolvedValue([autoSession]);
+    vi.spyOn(apiModule.liveSessionsApi, 'updateSession').mockRejectedValue(
+      new Error('فشل التحديث'),
+    );
+
+    renderWithProviders(<TeacherLiveSessionsTab groupId="g-1" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'تعديل' }));
+
+    const dialog = await waitFor(() => {
+      const el = document.querySelector('dialog[open]') as HTMLElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
+
+    const lessonSelect = within(dialog).getByRole('combobox') as HTMLSelectElement;
+    const optionValues = Array.from(lessonSelect.options).map((o) => o.value);
+    expect(optionValues).not.toContain('');
+    expect(optionValues).toEqual(['l-1', 'l-2']);
+
+    // Trigger save failure to render ErrorBox
+    fireEvent.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    expect(await within(dialog).findByRole('alert')).toBeTruthy();
+
+    // Close and reopen: stale ErrorBox must be cleared
+    fireEvent.click(within(dialog).getByRole('button', { name: 'إلغاء' }));
+    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
+
+    await waitFor(() => {
+      const reopened = document.querySelector('dialog[open]') as HTMLElement | null;
+      expect(reopened).toBeTruthy();
+      expect(within(reopened!).queryByRole('alert')).toBeNull();
+    });
   });
 });

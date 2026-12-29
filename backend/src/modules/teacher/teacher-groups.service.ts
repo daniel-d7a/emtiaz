@@ -15,7 +15,7 @@ import { auth } from '../../auth/auth';
 import { logger } from '../../lib/logger';
 import { buildSyntheticEmail } from '../../lib/synthetic-email';
 import { ENTRY_ALPHABET, genJoinCode, generateUniqueMonitoringCode } from '../../lib/group-join';
-import { serializeGroup, serializeLesson, serializeQuiz } from '../../lib/serializers';
+import { serializeAttachment, serializeGroup, serializeLesson, serializeQuiz } from '../../lib/serializers';
 import type {
   PaginatedEntryCodeUsages,
   SentResponse,
@@ -38,6 +38,7 @@ import {
   groupQuizAccess,
   groupStudents,
   groups,
+  lessonAttachments,
   lessonCompletions,
   lessons,
   modules,
@@ -45,7 +46,14 @@ import {
   quizzes,
   users,
 } from '../../db/schema';
-import { assertCourseAccess, assertOwnsGroup, type TeacherActor } from './teacher-access';
+import {
+  assertCourseAccess,
+  assertOwnsGroup,
+  createGroupExtraLesson,
+  type TeacherActor,
+} from './teacher-access';
+
+export { createGroupExtraLesson };
 
 const genEntryCode = () =>
   Array.from({ length: 8 }, () => ENTRY_ALPHABET[randomInt(ENTRY_ALPHABET.length)]).join('');
@@ -380,8 +388,13 @@ export class TeacherGroupsService implements OnModuleInit {
       ? await db
           .select()
           .from(lessons)
-          .where(inArray(lessons.moduleId, mods.map((m) => m.id)))
-          .orderBy(asc(lessons.displayOrder))
+          .where(
+            and(
+              inArray(lessons.moduleId, mods.map((m) => m.id)),
+              or(isNull(lessons.groupId), eq(lessons.groupId, groupId)),
+            ),
+          )
+          .orderBy(asc(lessons.displayOrder), asc(lessons.createdAt), asc(lessons.id))
       : [];
     const accessRows = await db
       .select()
@@ -435,15 +448,44 @@ export class TeacherGroupsService implements OnModuleInit {
           );
       }
     }
+    const extraLessonIds = allLessons
+      .filter((lesson) => lesson.groupId === groupId)
+      .map((lesson) => lesson.id);
+    const extraAttachments = extraLessonIds.length
+      ? await db
+          .select()
+          .from(lessonAttachments)
+          .where(
+            and(
+              inArray(lessonAttachments.lessonId, extraLessonIds),
+              or(isNull(lessonAttachments.groupId), eq(lessonAttachments.groupId, groupId)),
+            ),
+          )
+          .orderBy(asc(lessonAttachments.createdAt))
+      : [];
+    const attachmentsByLessonId = new Map<string, ReturnType<typeof serializeAttachment>[]>();
+    for (const att of extraAttachments) {
+      const list = attachmentsByLessonId.get(att.lessonId) ?? [];
+      list.push(serializeAttachment(att));
+      attachmentsByLessonId.set(att.lessonId, list);
+    }
+    const modTitleById = new Map(mods.map((m) => [m.id, m.title]));
     return {
       group: serializeGroup(group),
+      modules: mods.map((m) => ({ id: m.id, title: m.title, displayOrder: m.displayOrder })),
       lessons: allLessons.map((lesson) => {
         const row = accessRows.find((access) => access.lessonId === lesson.id);
         return {
           ...serializeLesson(lesson),
+          groupId: lesson.groupId ?? null,
+          moduleId: lesson.moduleId,
+          moduleTitle: modTitleById.get(lesson.moduleId) ?? '',
           unlocked: row ? row.isUnlocked : group.unlockAllByDefault,
           overridden: !!row,
           hidden: row?.isHidden ?? false,
+          ...(lesson.groupId === groupId
+            ? { attachments: attachmentsByLessonId.get(lesson.id) ?? [] }
+            : {}),
         };
       }),
       quizzes: orderedQuizzes.map(({ quiz, scope, contextTitle }) => ({
@@ -454,6 +496,150 @@ export class TeacherGroupsService implements OnModuleInit {
           quizAccessRows.find((access) => access.quizId === quiz.id)?.isHidden ?? false,
       })),
     };
+  }
+
+  async createGroupLesson(
+    user: TeacherActor,
+    groupId: string,
+    dto: { title: string; content?: string | null; moduleId?: string | null },
+  ) {
+    const { course, group } = await assertOwnsGroup(user, groupId);
+    const { lesson, module: mod, autoCreatedModule } = await createGroupExtraLesson({
+      courseId: course.id,
+      groupId,
+      title: dto.title,
+      content: dto.content,
+      moduleId: dto.moduleId,
+    });
+    await this.admin.audit(user.id, 'lesson.create', 'lesson', lesson.id, {
+      groupId,
+      moduleId: mod.id,
+      title: lesson.title,
+      isGroupExtra: true,
+      autoCreatedModule,
+    });
+    return {
+      ...serializeLesson(lesson),
+      groupId: lesson.groupId ?? null,
+      moduleId: lesson.moduleId,
+      moduleTitle: mod.title,
+      unlocked: group.unlockAllByDefault,
+      overridden: false,
+      hidden: false,
+    };
+  }
+
+  async updateGroupLesson(
+    user: TeacherActor,
+    groupId: string,
+    lessonId: string,
+    dto: { title?: string; content?: string | null; moduleId?: string },
+  ) {
+    const { course, group } = await assertOwnsGroup(user, groupId);
+    const [lesson] = await db.select().from(lessons).where(eq(lessons.id, lessonId));
+    if (!lesson) throw new NotFoundException('Lesson not found');
+    const [currentMod] = await db.select().from(modules).where(eq(modules.id, lesson.moduleId));
+    if (!currentMod || currentMod.courseId !== course.id) {
+      throw new ForbiddenException('Lesson not in this course');
+    }
+    if (lesson.groupId === null) {
+      throw new ForbiddenException('Cannot modify master course lesson from a group endpoint');
+    }
+    if (lesson.groupId !== groupId) {
+      throw new ForbiddenException('Lesson belongs to another group');
+    }
+
+    const { updated, targetMod } = await db.transaction(async (tx) => {
+      let nextMod = currentMod;
+      const patch: Partial<typeof lessons.$inferInsert> = {};
+      if (dto.title !== undefined) patch.title = dto.title.trim();
+      if (dto.content !== undefined) patch.content = dto.content?.trim() || null;
+
+      if (dto.moduleId !== undefined && dto.moduleId !== lesson.moduleId) {
+        const [foundMod] = await tx
+          .select()
+          .from(modules)
+          .where(eq(modules.id, dto.moduleId))
+          .limit(1);
+        if (!foundMod) throw new NotFoundException('Module not found');
+        if (foundMod.courseId !== course.id) {
+          throw new ForbiddenException('Module does not belong to this course');
+        }
+        nextMod = foundMod;
+        const [existingLessons, existingQuizzes] = await Promise.all([
+          tx
+            .select({ displayOrder: lessons.displayOrder })
+            .from(lessons)
+            .where(eq(lessons.moduleId, nextMod.id)),
+          tx
+            .select({ displayOrder: quizzes.displayOrder })
+            .from(quizzes)
+            .where(eq(quizzes.moduleId, nextMod.id)),
+        ]);
+        patch.moduleId = nextMod.id;
+        patch.displayOrder =
+          Math.max(
+            -1,
+            ...existingLessons.map((l) => l.displayOrder),
+            ...existingQuizzes.map((q) => q.displayOrder),
+          ) + 1;
+      }
+
+      const [row] = Object.keys(patch).length
+        ? await tx.update(lessons).set(patch).where(eq(lessons.id, lessonId)).returning()
+        : [lesson];
+      return { updated: row, targetMod: nextMod };
+    });
+
+    const [accessRow] = await db
+      .select()
+      .from(groupLessonAccess)
+      .where(
+        and(eq(groupLessonAccess.groupId, groupId), eq(groupLessonAccess.lessonId, lessonId)),
+      )
+      .limit(1);
+
+    await this.admin.audit(user.id, 'lesson.update', 'lesson', lessonId, {
+      groupId,
+      moduleId: targetMod.id,
+      title: updated.title,
+      isGroupExtra: true,
+    });
+
+    return {
+      ...serializeLesson(updated),
+      groupId: updated.groupId ?? null,
+      moduleId: updated.moduleId,
+      moduleTitle: targetMod.title,
+      unlocked: accessRow ? accessRow.isUnlocked : group.unlockAllByDefault,
+      overridden: !!accessRow,
+      hidden: accessRow?.isHidden ?? false,
+    };
+  }
+
+  async deleteGroupLesson(user: TeacherActor, groupId: string, lessonId: string) {
+    const { course } = await assertOwnsGroup(user, groupId);
+    const [lesson] = await db.select().from(lessons).where(eq(lessons.id, lessonId));
+    if (!lesson) throw new NotFoundException('Lesson not found');
+    const [mod] = await db.select().from(modules).where(eq(modules.id, lesson.moduleId));
+    if (!mod || mod.courseId !== course.id) {
+      throw new ForbiddenException('Lesson not in this course');
+    }
+    if (lesson.groupId === null) {
+      throw new ForbiddenException('Cannot delete master course lesson from a group endpoint');
+    }
+    if (lesson.groupId !== groupId) {
+      throw new ForbiddenException('Lesson belongs to another group');
+    }
+    await db.delete(lessons).where(eq(lessons.id, lessonId));
+    await this.entitlementsService.invalidateCache(course.teacherId);
+    await this.admin.audit(user.id, 'lesson.delete', 'lesson', lessonId, {
+      groupId,
+      moduleId: mod.id,
+      title: lesson.title,
+      isGroupExtra: true,
+    });
+    return { ok: true };
   }
 
   async setLessonAccess(
@@ -468,6 +654,9 @@ export class TeacherGroupsService implements OnModuleInit {
     const [mod] = await db.select().from(modules).where(eq(modules.id, lesson.moduleId));
     if (mod.courseId !== course.id) {
       throw new ForbiddenException('Lesson not in this course');
+    }
+    if (lesson.groupId !== null && lesson.groupId !== groupId) {
+      throw new ForbiddenException('Lesson belongs to another group');
     }
     const [existing] = await db
       .select()
@@ -520,7 +709,7 @@ export class TeacherGroupsService implements OnModuleInit {
       courseId = mod?.courseId ?? null;
     } else if (quiz.lessonId) {
       const [lesson] = await db
-        .select({ moduleId: lessons.moduleId })
+        .select({ moduleId: lessons.moduleId, groupId: lessons.groupId })
         .from(lessons)
         .where(eq(lessons.id, quiz.lessonId));
       const [mod] = lesson
@@ -530,6 +719,9 @@ export class TeacherGroupsService implements OnModuleInit {
             .where(eq(modules.id, lesson.moduleId))
         : [];
       courseId = mod?.courseId ?? null;
+      if (courseId === course.id && lesson && lesson.groupId !== null && lesson.groupId !== groupId) {
+        throw new ForbiddenException('Quiz belongs to another group');
+      }
     }
     if (courseId !== course.id) throw new ForbiddenException('Quiz not in this course');
     await db
@@ -560,7 +752,12 @@ export class TeacherGroupsService implements OnModuleInit {
       ? await db
           .select({ id: lessons.id })
           .from(lessons)
-          .where(inArray(lessons.moduleId, mods.map((m) => m.id)))
+          .where(
+            and(
+              inArray(lessons.moduleId, mods.map((m) => m.id)),
+              or(isNull(lessons.groupId), eq(lessons.groupId, groupId)),
+            ),
+          )
       : [];
     const access = courseLessons.length
       ? await db

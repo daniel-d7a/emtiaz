@@ -159,6 +159,29 @@ export const CompleteProfileDto = z
 export const UpdateMeDto = z
   .object({
     name: safeText(120).optional(),
+    googleCalendarEmail: z.preprocess(
+      (val) => (typeof val === 'string' ? val.trim() : val),
+      z
+        .union([
+          z
+            .string()
+            .email('Must be a valid email')
+            .max(200)
+            .refine(
+              (email) => {
+                const lower = email.toLowerCase();
+                return (
+                  !lower.endsWith('@phone.emtyazapp.com') && !lower.endsWith('@phone.emtiaz.om')
+                );
+              },
+              { message: 'Must be a valid email' },
+            ),
+          z.literal(''),
+          z.null(),
+        ])
+        .optional()
+        .transform((v) => (v === '' ? null : v)),
+    ),
     country: z.enum(COUNTRY_CODES).optional(),
     phoneNumber: z
       .string()
@@ -876,6 +899,8 @@ export const AdminCreatePlanDto = z.object({
   maxStudents: z.number().int().positive().nullish(),
   maxStorageBytes: z.number().int().positive().nullish(),
   maxGroups: z.number().int().positive().nullish(),
+  googleMeetEnabled: z.boolean().default(false),
+  maxMonthlyLiveSessions: z.number().int().positive().max(2_147_483_647).nullish(),
   trialDays: z.number().int().min(0).default(0),
   isPublic: z.boolean().default(false),
   isDefault: z.boolean().default(false),
@@ -898,6 +923,8 @@ export const AdminUpdatePlanDto = z
     maxStudents: z.number().int().positive().nullish(),
     maxStorageBytes: z.number().int().positive().nullish(),
     maxGroups: z.number().int().positive().nullish(),
+    googleMeetEnabled: z.boolean().optional(),
+    maxMonthlyLiveSessions: z.number().int().positive().max(2_147_483_647).nullish(),
     trialDays: z.number().int().min(0).optional(),
     isPublic: z.boolean().optional(),
     isDefault: z.boolean().optional(),
@@ -1003,20 +1030,51 @@ export const ianaTimezone = z
 
 const isoDateTimeOffset = z.iso.datetime({ offset: true });
 
+export const CreateGroupLessonDto = z.object({
+  title: safeText(200),
+  content: z.string().trim().max(5000).nullable().optional(),
+  moduleId: uuid.nullable().optional(),
+});
+
+export const UpdateGroupLessonDto = z
+  .object({
+    title: safeText(200).optional(),
+    content: z.string().trim().max(5000).nullable().optional(),
+    moduleId: uuid.optional(),
+  })
+  .refine((dto) => Object.keys(dto).length > 0, {
+    message: 'At least one field to update is required',
+  });
+
 export const CreateLiveSessionDto = z
   .object({
     title: safeText(200),
-    meetingUrl: safeHttpsUrl,
+    meetingUrl: safeHttpsUrl.optional(),
+    createGoogleMeet: z.boolean().optional(),
     lessonId: uuid.nullable().optional(),
+    createLessonTitle: optText(200),
+    moduleId: uuid.nullable().optional(),
     startsAt: isoDateTimeOffset,
     endsAt: isoDateTimeOffset,
     teacherTimezone: ianaTimezone.optional(),
     autoMarkAttendance: z.boolean().optional(),
   })
-  .refine(
-    (dto) => new Date(dto.endsAt).getTime() > new Date(dto.startsAt).getTime(),
-    { message: 'endsAt must be after startsAt', path: ['endsAt'] },
-  );
+  .superRefine((dto, ctx) => {
+    if (!dto.createGoogleMeet && !dto.meetingUrl) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'meetingUrl is required when createGoogleMeet is not enabled',
+        path: ['meetingUrl'],
+      });
+    }
+    if (new Date(dto.endsAt).getTime() <= new Date(dto.startsAt).getTime()) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'endsAt must be after startsAt',
+        path: ['endsAt'],
+      });
+    }
+  });
 
 export const UpdateLiveSessionDto = z
   .object({
@@ -1208,6 +1266,7 @@ export const NOTIFICATION_EVENT_TYPES = [
   'NEW_LECTURE',
   'NEW_HOMEWORK',
   'LIVE_SESSION_SCHEDULED',
+  'LIVE_RECORDING_READY',
   'ABSENT_ALERT',
   'HOMEWORK_GRADED',
   'CERTIFICATE_ISSUED',

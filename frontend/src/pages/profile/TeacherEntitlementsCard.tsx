@@ -99,6 +99,12 @@ export function TeacherEntitlementsCard({
     ? Math.min(100, Math.round((usage.usedStorageBytes / activePlan.maxStorageBytes) * 100))
     : 0;
 
+  const meetUsed = usage.monthlyGoogleMeetSessionsCount ?? 0;
+  const meetLimit = activePlan.maxMonthlyLiveSessions;
+  const meetPct = meetLimit
+    ? Math.min(100, Math.round((meetUsed / meetLimit) * 100))
+    : 0;
+
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
@@ -136,7 +142,11 @@ export function TeacherEntitlementsCard({
         </Button>
       </div>
 
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <div
+        className={`mt-4 grid gap-4 ${
+          activePlan.googleMeetEnabled ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+        }`}
+      >
         <div className="rounded-xl border border-line bg-background p-4">
           <div className="mb-2 flex items-center justify-between text-sm">
             <span className="font-semibold text-ink-soft">{t('activeStudentsUsage')}</span>
@@ -156,6 +166,18 @@ export function TeacherEntitlementsCard({
           </div>
           <Progress value={storagePct} />
         </div>
+
+        {activePlan.googleMeetEnabled && (
+          <div className="rounded-xl border border-line bg-background p-4">
+            <div className="mb-2 flex items-center justify-between text-sm">
+              <span className="font-semibold text-ink-soft">{t('entitlementsGoogleMeetUsage')}</span>
+              <span className="font-bold">
+                {meetUsed} / {meetLimit ?? t('unlimited')}
+              </span>
+            </div>
+            <Progress value={meetPct} />
+          </div>
+        )}
       </div>
 
       <div className="mt-6 border-t border-line pt-4">

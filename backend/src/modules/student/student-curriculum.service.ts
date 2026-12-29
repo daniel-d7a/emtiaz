@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { db } from '../../db';
 import {
   groupLessonAccess,
@@ -85,8 +85,13 @@ export class StudentCurriculumService {
       ? await db
           .select()
           .from(lessons)
-          .where(inArray(lessons.moduleId, mods.map((m) => m.id)))
-          .orderBy(asc(lessons.displayOrder))
+          .where(
+            and(
+              inArray(lessons.moduleId, mods.map((m) => m.id)),
+              or(isNull(lessons.groupId), eq(lessons.groupId, groupId)),
+            ),
+          )
+          .orderBy(asc(lessons.displayOrder), asc(lessons.createdAt), asc(lessons.id))
       : [];
 
     const hiddenQuizIds = new Set(hiddenQuizRows.map((row) => row.quizId));
@@ -104,7 +109,7 @@ export class StudentCurriculumService {
       ...(lessonIds.length ? [inArray(quizzes.lessonId, lessonIds)] : []),
     ];
 
-    const [attachments, completions, quizRows, bannerUrl, avatarUrl] = await Promise.all([
+    const [attachments, completions, quizRows, otherGroupExtraModRows, bannerUrl, avatarUrl] = await Promise.all([
       lessonIds.length
         ? db
             .select()
@@ -123,9 +128,22 @@ export class StudentCurriculumService {
             )
         : Promise.resolve([]),
       db.select().from(quizzes).where(or(...quizTargets)),
+      mods.length
+        ? db
+            .selectDistinct({ moduleId: lessons.moduleId })
+            .from(lessons)
+            .where(
+              and(
+                inArray(lessons.moduleId, mods.map((m) => m.id)),
+                isNotNull(lessons.groupId),
+                ne(lessons.groupId, groupId),
+              ),
+            )
+        : Promise.resolve([]),
       this.signedUrl(teacher?.banner ?? null),
       this.signedUrl(teacher?.avatar ?? null),
     ]);
+    const otherGroupExtraModIds = new Set(otherGroupExtraModRows.map((r) => r.moduleId));
 
     const isUnlocked = (lessonId: string) => {
       const row = accessRows.find((a) => a.lessonId === lessonId);
@@ -169,35 +187,42 @@ export class StudentCurriculumService {
       quizzes: visibleQuizzes
         .filter((q) => q.courseId === group.courseId)
         .map(withAttempt),
-      modules: mods.map((m) => ({
-        ...serializeModule(m),
-        quizzes: visibleQuizzes
-          .filter((q) => q.moduleId === m.id)
-          .map(withAttempt),
-        lessons: visibleLessons
-          .filter((l) => l.moduleId === m.id)
-          .map((l) => {
-            const lessonQuizzes = visibleQuizzes.filter((q) => q.lessonId === l.id);
-            return {
-              ...serializeLesson(l),
-              unlocked: isUnlocked(l.id),
-              completed: completions.some((c) => c.lessonId === l.id),
-              hasQuiz: lessonQuizzes.length > 0,
-              bestAttempt: lessonQuizzes.length ? bestFor(lessonQuizzes[0].id) : null,
-              quizzes: lessonQuizzes.map(withAttempt),
-              attachments: attachments
-                .filter(
-                  (a) => a.lessonId === l.id && (!a.groupId || a.groupId === groupId),
-                )
-                .map(serializeStudentAttachment),
-            };
-          }),
-      })),
+      modules: mods
+        .map((m) => ({
+          ...serializeModule(m),
+          quizzes: visibleQuizzes
+            .filter((q) => q.moduleId === m.id)
+            .map(withAttempt),
+          lessons: visibleLessons
+            .filter((l) => l.moduleId === m.id)
+            .map((l) => {
+              const lessonQuizzes = visibleQuizzes.filter((q) => q.lessonId === l.id);
+              return {
+                ...serializeLesson(l),
+                unlocked: isUnlocked(l.id),
+                completed: completions.some((c) => c.lessonId === l.id),
+                hasQuiz: lessonQuizzes.length > 0,
+                bestAttempt: lessonQuizzes.length ? bestFor(lessonQuizzes[0].id) : null,
+                quizzes: lessonQuizzes.map(withAttempt),
+                attachments: attachments
+                  .filter(
+                    (a) => a.lessonId === l.id && (!a.groupId || a.groupId === groupId),
+                  )
+                  .map(serializeStudentAttachment),
+              };
+            }),
+        }))
+        .filter(
+          (m) =>
+            m.lessons.length > 0 ||
+            m.quizzes.length > 0 ||
+            !otherGroupExtraModIds.has(m.id),
+        ),
     };
   }
 
   async markComplete(studentId: string, lessonId: string, groupId?: string) {
-    const { enrollments } = await lessonEnrollments(studentId, lessonId);
+    const { enrollments } = await lessonEnrollments(studentId, lessonId, groupId);
     const relevant = groupId ? enrollments.filter((e) => e.group.id === groupId) : enrollments;
     if (groupId && !relevant.length) {
       throw new ForbiddenException('Not enrolled in this group');
@@ -223,7 +248,7 @@ export class StudentCurriculumService {
   }
 
   async unmarkComplete(studentId: string, lessonId: string, groupId?: string) {
-    const { enrollments } = await lessonEnrollments(studentId, lessonId);
+    const { enrollments } = await lessonEnrollments(studentId, lessonId, groupId);
     const relevant = groupId ? enrollments.filter((e) => e.group.id === groupId) : enrollments;
     if (groupId && !relevant.length) {
       throw new ForbiddenException('Not enrolled in this group');
@@ -247,7 +272,7 @@ export class StudentCurriculumService {
     lessonId: string,
     groupId?: string,
   ): Promise<StudentLessonView> {
-    const { lesson, enrollments } = await lessonEnrollments(studentId, lessonId);
+    const { lesson, enrollments } = await lessonEnrollments(studentId, lessonId, groupId);
     if (!(await lessonUnlocked(enrollments, lessonId, groupId))) {
       throw new ForbiddenException('Lesson is locked for your group');
     }
@@ -312,6 +337,9 @@ export class StudentCurriculumService {
           fileType: a.fileType,
           mimeType: a.mimeType,
           url: a.url,
+          provider: a.provider,
+          externalId: a.externalId ?? null,
+          liveSessionId: a.liveSessionId ?? null,
         })),
       hasQuiz: !!quizRows.length,
     };

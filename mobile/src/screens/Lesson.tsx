@@ -28,7 +28,28 @@ function mediaHtml(src: string, tag: 'video' | 'audio') {
 </body></html>`;
 }
 
+const DRIVE_FILE_ID_RE = /^[A-Za-z0-9_-]{10,128}$/;
+
+function googleDrivePreviewUrl(attachment: LessonAttachment, src?: string): string | null {
+  if (attachment.provider !== 'GOOGLE_DRIVE') return null;
+  if (attachment.externalId && DRIVE_FILE_ID_RE.test(attachment.externalId)) {
+    return `https://drive.google.com/file/d/${attachment.externalId}/preview`;
+  }
+  const candidate = attachment.url || src;
+  if (candidate) {
+    const embed = embedUrl(candidate);
+    if (embed && embed.startsWith('https://drive.google.com/file/d/')) {
+      return embed;
+    }
+  }
+  return null;
+}
+
 function viewerSource(attachment: LessonAttachment, src: string) {
+  if (attachment.provider === 'GOOGLE_DRIVE') {
+    const driveUrl = googleDrivePreviewUrl(attachment, src);
+    if (driveUrl) return { uri: driveUrl };
+  }
   if (attachment.fileType === 'PDF' && Platform.OS === 'android') {
     return { uri: `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(src)}` };
   }
@@ -468,22 +489,44 @@ export default function LessonView({ lessonId, groupId, onBack, onOpenQuiz }: { 
             <Text style={{ flex: 1, fontWeight: '700', fontSize: 18 }} numberOfLines={2}>{selected?.attachment.title}</Text>
             <Btn label="إغلاق" variant="ghost" onPress={() => setSelected(null)} />
           </View>
-          {selected && (
-            <View style={{ flex: 1, marginTop: 12, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: c.line }}>
-              {selected.attachment.fileType === 'IMAGE' ? (
-                <Image source={{ uri: selected.src }} resizeMode="contain" style={{ flex: 1, backgroundColor: c.line }} />
-              ) : (
-                <WebView
-                  source={viewerSource(selected.attachment, selected.src)}
-                  originWhitelist={['*']}
-                  allowsInlineMediaPlayback
-                  mediaPlaybackRequiresUserAction={false}
-                  startInLoadingState
-                  style={{ flex: 1 }}
-                />
-              )}
-            </View>
-          )}
+          {selected && (() => {
+            const isDrive = selected.attachment.provider === 'GOOGLE_DRIVE';
+            const drivePreviewUrl = isDrive
+              ? googleDrivePreviewUrl(selected.attachment, selected.src)
+              : null;
+
+            return (
+              <View style={{ flex: 1, marginTop: 12, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: c.line }}>
+                {selected.attachment.fileType === 'IMAGE' ? (
+                  <Image source={{ uri: selected.src }} resizeMode="contain" style={{ flex: 1, backgroundColor: c.line }} />
+                ) : isDrive && !drivePreviewUrl ? (
+                  <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+                    <Empty text="تعذّر عرض تسجيل المحاضرة حالياً. يرجى المحاولة لاحقاً أو التواصل مع المعلم." />
+                  </View>
+                ) : (
+                  <WebView
+                    source={viewerSource(selected.attachment, selected.src)}
+                    originWhitelist={['*']}
+                    allowsInlineMediaPlayback
+                    mediaPlaybackRequiresUserAction={false}
+                    startInLoadingState
+                    setSupportMultipleWindows={false}
+                    onShouldStartLoadWithRequest={
+                      drivePreviewUrl
+                        ? (request) => {
+                            const reqUrl = (request.url ?? '').trim();
+                            if (!reqUrl || reqUrl === 'about:blank') return true;
+                            if (request.isTopFrame === false) return true;
+                            return reqUrl === drivePreviewUrl;
+                          }
+                        : undefined
+                    }
+                    style={{ flex: 1 }}
+                  />
+                )}
+              </View>
+            );
+          })()}
           {selected && !selected.attachment.url && (
             <Btn
               label="تنزيل"

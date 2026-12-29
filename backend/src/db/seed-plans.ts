@@ -18,6 +18,8 @@ export const SEED_PLANS = [
     maxStudents: 10,
     maxStorageBytes: 1073741824, // 1 GB
     maxGroups: null,
+    googleMeetEnabled: false,
+    maxMonthlyLiveSessions: null,
     trialDays: 0,
     isPublic: true,
     isDefault: true,
@@ -39,6 +41,8 @@ export const SEED_PLANS = [
     maxStudents: 500,
     maxStorageBytes: 107374182400, // 100 GB
     maxGroups: null,
+    googleMeetEnabled: true,
+    maxMonthlyLiveSessions: null,
     trialDays: 30,
     isPublic: true,
     isDefault: false,
@@ -60,6 +64,8 @@ export const SEED_PLANS = [
     maxStudents: 50,
     maxStorageBytes: 10737418240, // 10 GB
     maxGroups: null,
+    googleMeetEnabled: true,
+    maxMonthlyLiveSessions: 40,
     trialDays: 0,
     isPublic: false,
     isDefault: false,
@@ -81,6 +87,8 @@ export const SEED_PLANS = [
     maxStudents: 200,
     maxStorageBytes: 53687091200, // 50 GB
     maxGroups: null,
+    googleMeetEnabled: true,
+    maxMonthlyLiveSessions: null,
     trialDays: 0,
     isPublic: false,
     isDefault: false,
@@ -110,6 +118,8 @@ export async function seedPlans(database: any) {
           maxStudents: plan.maxStudents,
           maxStorageBytes: plan.maxStorageBytes,
           maxGroups: plan.maxGroups,
+          googleMeetEnabled: plan.googleMeetEnabled,
+          maxMonthlyLiveSessions: plan.maxMonthlyLiveSessions,
           trialDays: plan.trialDays,
           isPublic: plan.isPublic,
           isDefault: plan.isDefault,

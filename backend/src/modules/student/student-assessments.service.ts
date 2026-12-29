@@ -93,7 +93,7 @@ export class StudentAssessmentsService {
       throw new BadRequestException('Group is inactive');
     }
 
-    const { enrollments } = await lessonEnrollments(studentId, lessonId);
+    const { enrollments } = await lessonEnrollments(studentId, lessonId, groupId);
     if (!(await lessonUnlocked(enrollments, lessonId, groupId))) {
       throw new ForbiddenException('Lesson is locked for your group');
     }
@@ -194,7 +194,7 @@ export class StudentAssessmentsService {
       throw new ForbiddenException('Homework not available for this group');
     }
 
-    const { enrollments } = await lessonEnrollments(studentId, hw.lessonId);
+    const { enrollments } = await lessonEnrollments(studentId, hw.lessonId, groupId);
     if (!(await lessonUnlocked(enrollments, hw.lessonId, groupId))) {
       throw new ForbiddenException('Lesson is locked for your group');
     }
@@ -333,7 +333,7 @@ export class StudentAssessmentsService {
   // ---------- Quizzes ----------
 
   async getQuizByLesson(studentId: string, lessonId: string, groupId?: string) {
-    const { enrollments } = await lessonEnrollments(studentId, lessonId);
+    const { enrollments } = await lessonEnrollments(studentId, lessonId, groupId);
     if (!(await lessonUnlocked(enrollments, lessonId, groupId))) {
       throw new ForbiddenException('Lesson is locked for your group');
     }
@@ -348,12 +348,6 @@ export class StudentAssessmentsService {
     const enrollments = await assertQuizAccess(studentId, quiz, groupId);
     if (await quizHidden(quizId, enrollments, groupId)) {
       throw new ForbiddenException('Quiz is hidden for your group');
-    }
-    if (quiz.lessonId) {
-      const { enrollments: lessonEnr } = await lessonEnrollments(studentId, quiz.lessonId);
-      if (!(await lessonUnlocked(lessonEnr, quiz.lessonId, groupId))) {
-        throw new ForbiddenException('Lesson is locked for your group');
-      }
     }
     const questions = await db
       .select()
@@ -699,12 +693,6 @@ export class StudentAssessmentsService {
     if (await quizHidden(quizId, enrollments, groupId)) {
       throw new ForbiddenException('Quiz is hidden for your group');
     }
-    if (quiz.lessonId) {
-      const { enrollments: lessonEnr } = await lessonEnrollments(studentId, quiz.lessonId);
-      if (!(await lessonUnlocked(lessonEnr, quiz.lessonId, groupId))) {
-        throw new ForbiddenException('Lesson is locked for your group');
-      }
-    }
 
     const now = new Date();
     const [attempt, usage, rawQuestions] = await Promise.all([
@@ -919,7 +907,12 @@ export class StudentAssessmentsService {
       ? await db
           .select()
           .from(lessons)
-          .where(inArray(lessons.moduleId, mods.map((m) => m.id)))
+          .where(
+            and(
+              inArray(lessons.moduleId, mods.map((m) => m.id)),
+              or(isNull(lessons.groupId), eq(lessons.groupId, groupId)),
+            ),
+          )
       : [];
     const hiddenLessonRows = rawLessons.length
       ? await db

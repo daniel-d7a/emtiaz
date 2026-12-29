@@ -1,10 +1,18 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { Queue, QueueEvents, Worker, type Job, type JobsOptions } from 'bullmq';
+import { DelayedError, Queue, QueueEvents, Worker, type Job, type JobsOptions } from 'bullmq';
 import { RedisService } from '../redis/redis.service';
 
 export const EMTIAZ_JOBS_QUEUE = 'emtiaz-jobs';
 
-export type JobHandler<TData = any, TResult = any> = (data: TData) => Promise<TResult>;
+export interface JobContext<TData = any> {
+  jobId?: string;
+  reschedule?: (nextData: TData, delayMs: number) => Promise<never>;
+}
+
+export type JobHandler<TData = any, TResult = any> = (
+  data: TData,
+  ctx?: JobContext<TData>,
+) => Promise<TResult>;
 
 @Injectable()
 export class JobsService implements OnModuleInit, OnModuleDestroy {
@@ -32,12 +40,24 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     this.queueEvents = new QueueEvents(EMTIAZ_JOBS_QUEUE, { connection });
     this.worker = new Worker(
       EMTIAZ_JOBS_QUEUE,
-      async (job: Job) => {
+      async (job: Job, token?: string) => {
         const handler = this.handlers.get(job.name);
         if (!handler) {
           throw new Error(`No handler registered for job "${job.name}"`);
         }
-        return handler(job.data);
+        const ctx: JobContext = {
+          jobId: job.id,
+          ...(token
+            ? {
+                reschedule: async (nextData: unknown, delayMs: number): Promise<never> => {
+                  await job.updateData(nextData);
+                  await job.moveToDelayed(Date.now() + Math.max(0, delayMs), token);
+                  throw new DelayedError();
+                },
+              }
+            : {}),
+        };
+        return handler(job.data, ctx);
       },
       { connection, concurrency: 5 },
     );
@@ -108,6 +128,14 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       throw new Error(`No handler registered for job "${name}"`);
     }
     return (await handler(data)) as TResult;
+  }
+
+  async removeJob(jobId: string): Promise<boolean> {
+    if (!this.queue) return false;
+    const job = await this.queue.getJob(jobId);
+    if (!job) return false;
+    await job.remove();
+    return true;
   }
 
   async onModuleDestroy(): Promise<void> {

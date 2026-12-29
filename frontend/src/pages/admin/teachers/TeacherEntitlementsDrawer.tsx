@@ -201,6 +201,34 @@ export function TeacherEntitlementsDrawer({
               />
             </div>
 
+            <div>
+              <div className="mb-1 flex justify-between text-xs font-semibold">
+                <span>{t('monthlyGoogleMeetUsage')}</span>
+                {entitlements.data.activePlan.googleMeetEnabled ? (
+                  <span className="tabular-nums">
+                    {entitlements.data.usage.monthlyGoogleMeetSessionsCount ?? 0} /{' '}
+                    {entitlements.data.activePlan.maxMonthlyLiveSessions ?? t('unlimited')}
+                  </span>
+                ) : (
+                  <span className="text-ink-soft">{t('googleMeetDisabled')}</span>
+                )}
+              </div>
+              {entitlements.data.activePlan.googleMeetEnabled && (
+                <Progress
+                  value={
+                    entitlements.data.activePlan.maxMonthlyLiveSessions
+                      ? Math.min(
+                          100,
+                          ((entitlements.data.usage.monthlyGoogleMeetSessionsCount ?? 0) /
+                            entitlements.data.activePlan.maxMonthlyLiveSessions) *
+                            100,
+                        )
+                      : 0
+                  }
+                />
+              )}
+            </div>
+
             <div className="text-xs text-ink-soft">
               {t('groups')}:{' '}
               <span className="font-semibold text-ink">

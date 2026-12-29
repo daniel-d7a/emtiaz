@@ -114,6 +114,7 @@ or parent ownership rights. Anonymous attempts to access `/admin/*` route guards
 | Manage private question bank & import into own quizzes | no | owner | no | no |
 | Create groups, pacing, roster, announcements, gradebook | no* | owner | no | no |
 | Read/write lesson attendance | no | owner | no | no |
+| Manage platform Google Meet OAuth integration (`/api/admin/integrations/google*`) | `settings` permission | no | no | no |
 | Schedule/edit/delete live sessions & view join logs | no | owner | no | no |
 | Read/join upcoming & live sessions | no | no | enrolled | no |
 | Read group statistics | no* | owner | no | no |
@@ -176,12 +177,40 @@ name into the taxonomy; editing or deleting taxonomy entries stays admin-only.
 - Live sessions (`live_sessions`, `live_session_joins`) enforce group/course
   ownership for teachers (and reject `lessonId` outside the group's course,
   non-`https://` URLs, invalid IANA timezones, and `endsAt <= startsAt`).
-  Student reads and joins require active enrollment in a non-deleted group and
-  course owned by an active, non-deleted teacher; joins also require
-  `groups.is_active = true`. Auto-attendance only inserts `is_present = true`
-  when `auto_mark_attendance = true`, `lesson_id` is set, and `now` falls in
+  Automated Google Meet creation (`createGoogleMeet: true`) additionally
+  enforces teacher plan entitlements (`googleMeetEnabled = true` and
+  `maxMonthlyLiveSessions` via `TeacherEntitlementsService.assertCanCreateGoogleMeetSession`,
+  returning `403` `FEATURE_LOCKED` or `PLAN_LIMIT_REACHED`). Manual HTTPS links
+  remain available on all plans. Editing/deleting an automated session syncs
+  the Google Calendar event (`sendUpdates=all`) and reschedules/cancels its
+  BullMQ recording-sync job; there is no manual recording-sync HTTP endpoint.
+  Google Calendar invites include **only** the teacher
+  (`user.googleCalendarEmail ?? user.email`), never students. Student reads and
+  joins require active enrollment in a non-deleted group and course owned by an
+  active, non-deleted teacher; joins also require `groups.is_active = true`.
+  Auto-attendance only inserts `is_present = true` when
+  `auto_mark_attendance = true`, `lesson_id` is set, and `now` falls in
   `[starts_at - 15m, ends_at + 30m]` UTC, using `ON CONFLICT DO NOTHING` so
   existing manual teacher marks are never overwritten.
+- Group-scoped extra lessons (`lessons.group_id IS NOT NULL`) are isolated to
+  their owning group: master course and public outline queries filter
+  `isNull(lessons.groupId)`, while group queries filter
+  `or(isNull(lessons.groupId), eq(lessons.groupId, groupId))`. A student
+  enrolled in Group B cannot view, complete, submit homework/quizzes for, or
+  access attachments/recordings of Group A's extra lesson (even by guessing
+  UUIDs); `lessonEnrollments`, `assertQuizAccess`, `assertStudentCanAccessQuiz`,
+  and `StorageController` all enforce `lessons.groupId` membership.
+- Recorded lecture playback (Google Drive): `GoogleDriveVideoProvider` sets
+  `copyRequiresWriterPermission: true` and unlisted link-only viewer access on
+  discovered Drive recordings. All embed URLs are strictly validated via
+  `shared/embed.ts` (HTTPS only, exact host `drive.google.com`, valid file ID
+  regex, rejecting arbitrary hosts, `javascript:`, `http://`, and spoofed
+  subdomains such as `drive.google.com.evil.com`). The web player renders Drive
+  recordings in a sandboxed `/preview` `<iframe>`
+  (`sandbox="allow-scripts allow-same-origin allow-presentation"`, omitting
+  `allow-popups` and `allow-top-navigation`, `referrerPolicy="no-referrer"`)
+  with a top-right pop-out blocker overlay, hides download/open-in-new-tab
+  actions, and never falls back to a raw `<video>` tag if embed validation fails.
 - Lesson completion is an upsert only after the enrollment + unlock check.
   Uncompleting is allowed for the student's own completion row.
 - Direct quiz reads resolve the quiz's course (lesson, module, or course quiz),
@@ -306,7 +335,9 @@ formula-injection sanitization:
 
 ## Secrets and configuration
 
-- `BETTER_AUTH_SECRET`, `ADMIN_MCP_API_KEY`, database credentials, and R2 credentials are
+- **Platform Google Meet OAuth (`GET /api/admin/integrations/google/callback`):** Stores refresh/access tokens in `platform_google_connections` encrypted at rest with AES-256-GCM (`v1:<iv>:<tag>:<ciphertext>`) keyed by `GOOGLE_OAUTH_ENCRYPTION_KEY` (required in production; dev/test derives a deterministic key from `BETTER_AUTH_SECRET`). Encrypted and plaintext tokens are never returned by API endpoints, error responses, Pino logs, or `audit_logs` (sanitized error helpers redact `ya29.*`, `1//*`, and `Bearer` strings; Pino and `AuditInterceptor` redact token fields). The callback enforces CSRF protection using a 24-byte random single-use `state` token stored in Redis (`GETDEL`, 600s TTL; in-memory fallback when Redis is unset) and strictly rejects missing, expired, replayed, malformed, or non-string `state` values. HTTP request logging in `main.ts` strips `code`, `state`, `token`, `access_token`, and `refresh_token` query parameters so OAuth callback secrets never reach Pino logs.
+- Teacher `googleCalendarEmail` (the only attendee on automated Meet invites) must be a valid email and may not be a synthetic phone-login address (`@phone.emtyazapp.com`, `@phone.emtiaz.om`); automated Meet creation falls back to the account email and rejects synthetic ones.
+- `BETTER_AUTH_SECRET`, `ADMIN_MCP_API_KEY`, `GOOGLE_OAUTH_ENCRYPTION_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, database credentials, and R2 credentials are
   environment variables, never committed. `ADMIN_MCP_API_KEY` (and optional `ADMIN_MCP_ACTOR_EMAIL`)
   is backend-only and must never be referenced or bundled in `frontend/`.
 - `FRONTEND_URL` controls CORS and trusted origins; `BETTER_AUTH_URL` must match

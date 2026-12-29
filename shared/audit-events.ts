@@ -452,6 +452,34 @@ export const AUDIT_EVENTS: Record<string, AuditEventDefinition> = {
     nameEn: 'Update Global Settings',
     targetType: 'settings',
   },
+  'settings.google.connect': {
+    action: 'settings.google.connect',
+    category: 'SETTINGS',
+    nameAr: 'بدء ربط حساب Google',
+    nameEn: 'Start Google Account Connection',
+    targetType: 'integration',
+  },
+  'settings.google.connect.complete': {
+    action: 'settings.google.connect.complete',
+    category: 'SETTINGS',
+    nameAr: 'اكتمال ربط حساب Google',
+    nameEn: 'Complete Google Account Connection',
+    targetType: 'integration',
+  },
+  'settings.google.probe': {
+    action: 'settings.google.probe',
+    category: 'SETTINGS',
+    nameAr: 'فحص قدرات حساب Google',
+    nameEn: 'Probe Google Account Capabilities',
+    targetType: 'integration',
+  },
+  'settings.google.disconnect': {
+    action: 'settings.google.disconnect',
+    category: 'SETTINGS',
+    nameAr: 'فصل حساب Google',
+    nameEn: 'Disconnect Google Account',
+    targetType: 'integration',
+  },
 };
 
 export function getAuditActionDefinition(action: string): AuditEventDefinition | undefined {

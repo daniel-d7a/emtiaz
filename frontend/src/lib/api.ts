@@ -24,6 +24,7 @@ import type {
   TeacherUpgradeOption,
   PlanLimitType,
   PlanLimitReachedResponse,
+  FeatureLockedResponse,
   UpgradeGateLockedResponse,
   RedeemCodeDto,
   RedeemCodeResponse,
@@ -79,6 +80,7 @@ import type {
   UpdateLiveSessionDto,
   LiveSessionJoinDto,
   LiveSessionJoinsResponse,
+  NextLiveSessionSlotResponse,
   StudentLiveSessionDto,
   JoinLiveSessionResponse,
   ClaimAccountDto,
@@ -100,6 +102,9 @@ import type {
   TeacherQuiz,
   TeacherQuizQuestion,
   TeacherQuizSubmissions,
+  PacingLesson,
+  CreateGroupLessonDto,
+  UpdateGroupLessonDto,
   CertificateStatus,
   CertificateDto,
   IssueCertificatesDto,
@@ -129,6 +134,7 @@ import type {
   TelegramTargetDto,
   CreateTelegramChannelLinkDto,
   TelegramChannelLinkResponse,
+  AdminGoogleIntegrationStatus,
 } from '../../../shared/api';
 import { normalizePhone } from './phone';
 import { localizeError } from './errors';
@@ -195,6 +201,7 @@ export type {
   TeacherUpgradeOption,
   PlanLimitType,
   PlanLimitReachedResponse,
+  FeatureLockedResponse,
   UpgradeGateLockedResponse,
   RedeemCodeDto,
   RedeemCodeResponse,
@@ -236,6 +243,7 @@ export type {
   UpdateLiveSessionDto,
   LiveSessionJoinDto,
   LiveSessionJoinsResponse,
+  NextLiveSessionSlotResponse,
   StudentLiveSessionDto,
   JoinLiveSessionResponse,
   ClaimAccountDto,
@@ -257,6 +265,9 @@ export type {
   TeacherQuiz,
   TeacherQuizQuestion,
   TeacherQuizSubmissions,
+  PacingLesson,
+  CreateGroupLessonDto,
+  UpdateGroupLessonDto,
   CertificateStatus,
   CertificateDto,
   IssueCertificatesDto,
@@ -286,6 +297,7 @@ export type {
   TelegramTargetDto,
   CreateTelegramChannelLinkDto,
   TelegramChannelLinkResponse,
+  AdminGoogleIntegrationStatus,
 } from '../../../shared/api';
 
 const BASE = import.meta.env.VITE_API_URL ?? '';
@@ -334,7 +346,10 @@ export async function api<T = any>(
       res.ok ? 502 : res.status,
       data,
     );
-    if (res.status === 402 && (data as any)?.error === 'PLAN_LIMIT_REACHED') {
+    if (
+      (res.status === 402 || res.status === 403) &&
+      (data as any)?.error === 'PLAN_LIMIT_REACHED'
+    ) {
       triggerPlanLimitReached(data as PlanLimitReachedResponse);
     }
     throw error;
@@ -485,6 +500,12 @@ export const teacherApi = {
     api<DeleteGiftResponse>(`/api/teacher/entitlements/gifts/${giftId}`, { method: 'DELETE' }),
   createHomework: (lessonId: string, dto: CreateHomeworkDto) =>
     api<HomeworkDto>(`/api/teacher/lessons/${lessonId}/homework`, { body: dto }),
+  createGroupLesson: (groupId: string, dto: CreateGroupLessonDto) =>
+    api<PacingLesson>(`/api/teacher/groups/${groupId}/lessons`, { method: 'POST', body: dto }),
+  updateGroupLesson: (groupId: string, lessonId: string, dto: UpdateGroupLessonDto) =>
+    api<PacingLesson>(`/api/teacher/groups/${groupId}/lessons/${lessonId}`, { method: 'PATCH', body: dto }),
+  deleteGroupLesson: (groupId: string, lessonId: string) =>
+    api<{ ok: true }>(`/api/teacher/groups/${groupId}/lessons/${lessonId}`, { method: 'DELETE' }),
   getLessonHomework: (lessonId: string, groupId?: string) =>
     api<HomeworkDto[]>(`/api/teacher/lessons/${lessonId}/homework${groupId ? `?groupId=${groupId}` : ''}`),
   updateHomework: (id: string, dto: UpdateHomeworkDto) =>
@@ -581,6 +602,14 @@ export const parentApi = {
 };
 
 export const liveSessionsApi = {
+  getNextSlot: (groupId: string, teacherTimezone?: string) => {
+    const qs = new URLSearchParams();
+    if (teacherTimezone?.trim()) qs.set('teacherTimezone', teacherTimezone.trim());
+    const q = qs.toString();
+    return api<NextLiveSessionSlotResponse>(
+      `/api/teacher/groups/${groupId}/live-sessions/next-slot${q ? `?${q}` : ''}`,
+    );
+  },
   listGroupSessions: (groupId: string) =>
     api<LiveSessionDto[]>(`/api/teacher/groups/${groupId}/live-sessions`),
   createSession: (groupId: string, dto: CreateLiveSessionDto) =>
@@ -812,6 +841,15 @@ export const changelogApi = {
 export const publicAnalyticsApi = {
   recordLandingVisit: (body: LandingVisitDto) =>
     api<{ ok: true }>('/api/public/analytics/visit', { method: 'POST', body }),
+};
+
+export const googleIntegrationApi = {
+  getStatus: () => api<AdminGoogleIntegrationStatus>('/api/admin/integrations/google'),
+  connect: () =>
+    api<{ authUrl: string }>('/api/admin/integrations/google/connect', { method: 'POST' }),
+  probe: () => api<AdminGoogleIntegrationStatus>('/api/admin/integrations/google/probe', { method: 'POST' }),
+  disconnect: () =>
+    api<AdminGoogleIntegrationStatus>('/api/admin/integrations/google', { method: 'DELETE' }),
 };
 
 export * from '../../../shared/audit-events';

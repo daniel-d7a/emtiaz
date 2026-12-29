@@ -29,6 +29,7 @@ const GROUP_BROADCAST_EVENTS = new Set<NotificationEventType>([
   'NEW_LECTURE',
   'NEW_HOMEWORK',
   'LIVE_SESSION_SCHEDULED',
+  'LIVE_RECORDING_READY',
 ]);
 
 export interface DispatchNotificationPayload {

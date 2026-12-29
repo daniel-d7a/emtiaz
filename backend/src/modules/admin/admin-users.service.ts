@@ -587,10 +587,17 @@ export class AdminUsersService {
     const groupIds = [...new Set(groupRows.map((row) => row.groupId))];
     const lessonRows = courseIds.length
       ? await db
-          .select({ id: lessons.id, courseId: modules.courseId })
+          .select({ id: lessons.id, courseId: modules.courseId, groupId: lessons.groupId })
           .from(lessons)
           .innerJoin(modules, eq(lessons.moduleId, modules.id))
-          .where(inArray(modules.courseId, courseIds))
+          .where(
+            and(
+              inArray(modules.courseId, courseIds),
+              groupIds.length
+                ? or(isNull(lessons.groupId), inArray(lessons.groupId, groupIds))
+                : isNull(lessons.groupId),
+            ),
+          )
       : [];
 
     const [hiddenLessonRows, attendanceRecords, [quiz]] = await Promise.all([
@@ -651,6 +658,7 @@ export class AdminUsersService {
         const visibleLessons = lessonRows.filter(
           (lesson) =>
             lesson.courseId === group.courseId &&
+            (lesson.groupId === null || lesson.groupId === group.groupId) &&
             !hiddenByGroup.has(`${group.groupId}:${lesson.id}`),
         );
         let marked = 0;

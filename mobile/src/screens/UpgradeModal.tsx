@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { View, Modal, Linking, ScrollView, TouchableOpacity } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { api, onPlanLimitReached, type PlanLimitReachedResponse } from '../api';
+import { api, onPlanLimitReached, publicApi, type PlanLimitReachedResponse, type PublicPlan } from '../api';
 import { Btn, Card, Text, c } from '../ui';
 import type { MeResponse } from '../../../shared/api';
 
@@ -18,6 +18,13 @@ export default function UpgradeModal() {
     queryKey: ['teacher-entitlements'],
     queryFn: () => api('/api/teacher/entitlements'),
     enabled: me?.user?.role === 'TEACHER',
+  });
+
+  const { data: plansData } = useQuery({
+    queryKey: ['public-plans'],
+    queryFn: () => publicApi.plans(),
+    staleTime: 60_000,
+    enabled: visible,
   });
 
   useEffect(() => {
@@ -39,6 +46,13 @@ export default function UpgradeModal() {
     const gb = bytes / (1024 * 1024 * 1024);
     if (gb >= 1) return `${gb.toFixed(0)} GB`;
     return `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
+  };
+
+  const formatGoogleMeetOption = (plan?: PublicPlan) => {
+    if (!plan) return null;
+    if (!plan.googleMeetEnabled) return 'روابط يدوية فقط (بدون Google Meet تلقائي)';
+    if (plan.maxMonthlyLiveSessions == null) return 'محاضرات Google Meet غير محدودة';
+    return `حتى ${plan.maxMonthlyLiveSessions} محاضرة شهرياً`;
   };
 
   const openWhatsapp = (opt: PlanLimitReachedResponse['upgradeOptions'][number]) => {
@@ -85,13 +99,17 @@ export default function UpgradeModal() {
         >
           <ScrollView showsVerticalScrollIndicator={false}>
             <Text style={{ fontSize: 18, fontWeight: '800', color: c.ink, marginBottom: 8 }}>
-              تم الوصول للحد الأقصى للخطة
+              {data.limitType === 'GOOGLE_MEET_SESSIONS'
+                ? 'وصلت إلى الحد الشهري لمحاضرات Google Meet'
+                : 'تم الوصول للحد الأقصى للخطة'}
             </Text>
 
             <Text style={{ fontSize: 13, color: c.inkSoft, lineHeight: 20, marginBottom: 16 }}>
               {data.limitType === 'STUDENTS'
                 ? `لقد وصلت إلى الحد الأقصى لعدد الطلاب المتاح في خطتك (${data.currentUsage} / ${data.limit} طالب). يُرجى الترقية للسماح بالمزيد.`
-                : `لقد استهلكت مساحة التخزين المتاحة لملفات الدروس (${formatStorage(data.currentUsage)} / ${formatStorage(data.limit)}). يُرجى الترقية لمتابعة الرفع.`}
+                : data.limitType === 'GOOGLE_MEET_SESSIONS'
+                  ? `استخدمت ${data.currentUsage} من أصل ${data.limit} محاضرة Google Meet تلقائية هذا الشهر. يمكنك الترقية لزيادة الحد الشهري أو إضافة رابط اجتماع يدوي.`
+                  : `لقد استهلكت مساحة التخزين المتاحة لملفات الدروس (${formatStorage(data.currentUsage)} / ${formatStorage(data.limit)}). يُرجى الترقية لمتابعة الرفع.`}
             </Text>
 
             {data.upgradeOptions && data.upgradeOptions.length > 0 && (
@@ -102,6 +120,10 @@ export default function UpgradeModal() {
                 {data.upgradeOptions.map((opt) => {
                   const hasDiscount =
                     opt.firstMonthDiscountEligible && opt.firstMonthDiscountPrice != null;
+                  const matchedPlan = plansData?.plans.find(
+                    (p) => p.slug === opt.slug || p.id === opt.id,
+                  );
+                  const googleMeetLabel = formatGoogleMeetOption(matchedPlan);
 
                   return (
                     <View
@@ -136,6 +158,7 @@ export default function UpgradeModal() {
 
                       <Text style={{ fontSize: 12, color: c.inkSoft, marginTop: 4 }}>
                         {opt.maxStudents ? `حتى ${opt.maxStudents} طالب` : 'غير محدود'} • {formatStorage(opt.maxStorageBytes)}
+                        {googleMeetLabel ? ` • ${googleMeetLabel}` : ''}
                       </Text>
 
                       <View style={{ flexDirection: 'row', alignItems: 'baseline', marginTop: 8, gap: 6 }}>

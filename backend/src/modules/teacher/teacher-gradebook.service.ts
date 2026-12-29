@@ -54,7 +54,7 @@ export class TeacherGradebookService {
     lessonId: string,
   ): Promise<TeacherAttendance> {
     const { course } = await assertOwnsGroup(user, groupId);
-    const lesson = await assertLessonInCourse(course.id, lessonId);
+    const lesson = await assertLessonInCourse(course.id, lessonId, groupId);
     const roster = await db
       .select({ studentId: users.id, name: users.name })
       .from(groupStudents)
@@ -96,7 +96,7 @@ export class TeacherGradebookService {
     records: Array<{ studentId: string; isPresent: boolean }>,
   ): Promise<TeacherAttendance> {
     const { course, group } = await assertOwnsGroup(user, groupId);
-    const lesson = await assertLessonInCourse(course.id, lessonId);
+    const lesson = await assertLessonInCourse(course.id, lessonId, groupId);
     const roster = await db
       .select({ studentId: groupStudents.studentId, name: users.name })
       .from(groupStudents)
@@ -157,7 +157,12 @@ export class TeacherGradebookService {
       ? await db
           .select()
           .from(lessons)
-          .where(inArray(lessons.moduleId, mods.map((m) => m.id)))
+          .where(
+            and(
+              inArray(lessons.moduleId, mods.map((m) => m.id)),
+              or(isNull(lessons.groupId), eq(lessons.groupId, groupId)),
+            ),
+          )
           .orderBy(asc(lessons.displayOrder))
       : [];
     const hiddenLessonRows = rawCourseLessons.length
@@ -495,7 +500,12 @@ export class TeacherGradebookService {
       ? await db
           .select()
           .from(lessons)
-          .where(inArray(lessons.moduleId, mods.map((m) => m.id)))
+          .where(
+            and(
+              inArray(lessons.moduleId, mods.map((m) => m.id)),
+              or(isNull(lessons.groupId), eq(lessons.groupId, groupId)),
+            ),
+          )
       : [];
     const hiddenLessonRows = rawLessons.length
       ? await db

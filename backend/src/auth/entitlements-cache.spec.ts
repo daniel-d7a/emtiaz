@@ -15,6 +15,8 @@ function sampleEntitlements(endsAt: string | null = null): TeacherEntitlementsRe
       maxStudents: 10,
       maxStorageBytes: 1024,
       maxGroups: null,
+      googleMeetEnabled: Boolean(endsAt),
+      maxMonthlyLiveSessions: null,
       startsAt: null,
       endsAt,
       source: endsAt ? 'ADMIN_PAID' : 'FREE',
@@ -104,6 +106,24 @@ describe('EntitlementsCache', () => {
     const ttl = redis.store.get('entitlements:t1')?.ttl ?? 0;
     expect(ttl).toBeGreaterThanOrEqual(1);
     expect(ttl).toBeLessThanOrEqual(16);
+  });
+
+  it('clamps TTL to UTC month boundary so monthly usage does not cross into next UTC month', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-04-30T23:59:40.000Z'));
+      const redis = fakeRedis();
+      const cache = new EntitlementsCache({ redis });
+
+      await cache.set('t1', sampleEntitlements());
+      expect(redis.store.get('entitlements:t1')?.ttl).toBe(20);
+
+      jest.setSystemTime(new Date('2026-04-30T23:59:59.500Z'));
+      await cache.set('t2', sampleEntitlements());
+      expect(redis.store.has('entitlements:t2')).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('clears all cached entries via invalidateAll', async () => {

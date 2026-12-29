@@ -67,6 +67,10 @@ export class TeacherEntitlementsService {
     return this.usageService.calculateActiveGroupCount(teacherId);
   }
 
+  calculateMonthlyGoogleMeetSessionsCount(teacherId: string): Promise<number> {
+    return this.usageService.calculateMonthlyGoogleMeetSessionsCount(teacherId);
+  }
+
   /** Resolves active entitlements and limits for a teacher. */
   async getEntitlements(teacherId: string): Promise<TeacherEntitlementsResponse> {
     const cached = await this.cache.get(teacherId);
@@ -74,21 +78,34 @@ export class TeacherEntitlementsService {
       return cached;
     }
 
-    const [{ country, currency }, hasPaid, activeStudentCount, usedStorageBytes, activeGroupCount, settings] =
-      await Promise.all([
-        this.usageService.getTeacherCountryCurrency(teacherId),
-        this.usageService.hasPaidSubscription(teacherId),
-        this.usageService.calculateActiveStudentCount(teacherId),
-        this.usageService.calculateUsedStorageBytes(teacherId),
-        this.usageService.calculateActiveGroupCount(teacherId),
-        this.notificationSettings.get(),
-      ]);
+    const [
+      { country, currency },
+      hasPaid,
+      activeStudentCount,
+      usedStorageBytes,
+      activeGroupCount,
+      monthlyGoogleMeetSessionsCount,
+      settings,
+    ] = await Promise.all([
+      this.usageService.getTeacherCountryCurrency(teacherId),
+      this.usageService.hasPaidSubscription(teacherId),
+      this.usageService.calculateActiveStudentCount(teacherId),
+      this.usageService.calculateUsedStorageBytes(teacherId),
+      this.usageService.calculateActiveGroupCount(teacherId),
+      this.usageService.calculateMonthlyGoogleMeetSessionsCount(teacherId),
+      this.notificationSettings.get(),
+    ]);
 
     const referralCode = hasPaid
       ? await this.rewardsService.ensureTeacherReferralCode(teacherId)
       : null;
 
-    const usage = { activeStudentCount, usedStorageBytes, activeGroupCount };
+    const usage = {
+      activeStudentCount,
+      usedStorageBytes,
+      activeGroupCount,
+      monthlyGoogleMeetSessionsCount,
+    };
     const { activePlan, isLockedOut } = await this.plansService.resolveActivePlan(teacherId, usage);
 
     const [savedGifts, { upgradeOptions, customPlanPrompt }, referral] = await Promise.all([
@@ -162,6 +179,25 @@ export class TeacherEntitlementsService {
   async assertCanUploadStorage(teacherId: string, fileSizeBytes: number): Promise<void> {
     const entitlements = await this.getEntitlements(teacherId);
     return this.plansService.assertCanUploadStorage(teacherId, fileSizeBytes, entitlements);
+  }
+
+  async assertCanCreateGoogleMeetSession(teacherId: string): Promise<void> {
+    const entitlements = await this.getEntitlements(teacherId);
+    return this.plansService.assertCanCreateGoogleMeetSession(teacherId, entitlements);
+  }
+
+  async assertCanCreateGoogleMeetSessionWithCount(
+    teacherId: string,
+    currentCount: number,
+  ): Promise<void> {
+    const entitlements = await this.getEntitlements(teacherId);
+    return this.plansService.assertCanCreateGoogleMeetSession(teacherId, {
+      ...entitlements,
+      usage: {
+        ...entitlements.usage,
+        monthlyGoogleMeetSessionsCount: currentCount,
+      },
+    });
   }
 
   async redeemCode(teacherId: string, rawCode: string): Promise<RedeemCodeResponse> {

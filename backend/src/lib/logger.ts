@@ -4,6 +4,27 @@ import { config } from '../config/env';
 
 const errorFile = config.env.ERROR_LOG_FILE;
 
+const REDACTED_SECRET_FIELDS = [
+  'accessToken',
+  'refreshToken',
+  'idToken',
+  'access_token',
+  'refresh_token',
+  'id_token',
+  'clientSecret',
+  'client_secret',
+  'encryptedAccessToken',
+  'encryptedRefreshToken',
+  'encrypted_access_token',
+  'encrypted_refresh_token',
+] as const;
+
+const REDACTED_SECRET_PATHS = REDACTED_SECRET_FIELDS.flatMap((field) => [
+  field,
+  `*.${field}`,
+  `*.*.${field}`,
+]);
+
 export const logger = pino(
   {
     level: config.logLevel,
@@ -15,6 +36,7 @@ export const logger = pino(
         '*.password',
         '*.token',
         '*.secret',
+        ...REDACTED_SECRET_PATHS,
       ],
       censor: '[redacted]',
     },

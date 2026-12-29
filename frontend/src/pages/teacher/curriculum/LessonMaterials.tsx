@@ -8,7 +8,15 @@ import { useLang } from '../../../lib/i18n';
 import { Button, ConfirmDialog, Dialog, ErrorBox, Input, Select } from '../../../components/ui';
 import type { Attachment, TeacherCurriculum as Curriculum } from '../../../../../shared/api';
 
-export function LessonMaterials({ lesson, courseId }: { lesson: Curriculum['modules'][0]['lessons'][0]; courseId: string }) {
+export function LessonMaterials({
+  lesson,
+  courseId,
+  groupId,
+}: {
+  lesson: Curriculum['modules'][0]['lessons'][0];
+  courseId: string;
+  groupId?: string;
+}) {
   const { t } = useLang();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -19,7 +27,10 @@ export function LessonMaterials({ lesson, courseId }: { lesson: Curriculum['modu
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Error | null>(null);
   const [removing, setRemoving] = useState<Attachment | null>(null);
-  const invalidate = () => void qc.invalidateQueries({ queryKey: ['teacher-curriculum', courseId] });
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: ['teacher-curriculum', courseId] });
+    if (groupId) void qc.invalidateQueries({ queryKey: ['pacing', groupId] });
+  };
 
   const reset = () => {
     setMode('file');
@@ -66,11 +77,17 @@ export function LessonMaterials({ lesson, courseId }: { lesson: Curriculum['modu
             objectKey: up.objectKey,
             mimeType: file!.type || undefined,
             fileSizeBytes: file!.size,
+            ...(groupId ? { groupId } : {}),
           },
         });
       } else {
         await api('/api/storage/attachments', {
-          body: { lessonId: lesson.id, title: materialTitle, url: url.trim() },
+          body: {
+            lessonId: lesson.id,
+            title: materialTitle,
+            url: url.trim(),
+            ...(groupId ? { groupId } : {}),
+          },
         });
       }
       toast.success(t('saved'));

@@ -44,9 +44,43 @@ const DAY_ALIASES: Record<string, WeekdayKey> = {
   سبت: 'Sat',
 };
 
+const ARABIC_DAY_STEMS = [
+  'الأحد',
+  'الاحد',
+  'أحد',
+  'احد',
+  'الاثنين',
+  'الإثنين',
+  'اثنين',
+  'إثنين',
+  'الثلاثاء',
+  'ثلاثاء',
+  'الأربعاء',
+  'الاربعاء',
+  'أربعاء',
+  'اربعاء',
+  'الخميس',
+  'خميس',
+  'الجمعة',
+  'جمعة',
+  'الجمعه',
+  'جمعه',
+  'السبت',
+  'سبت',
+].join('|');
+
+const DAYS_SPLIT_RE = new RegExp(
+  `[,،/]+|\\s+و\\s+|\\s+(?=و(?:يوم\\s+)?(?:${ARABIC_DAY_STEMS})(?:\\s|$))`,
+);
+
 function resolveWeekday(token: string): WeekdayKey | null {
   const cleaned = token.trim().replace(/^يوم\s+/, '').toLowerCase();
-  return DAY_ALIASES[cleaned] ?? null;
+  if (DAY_ALIASES[cleaned]) return DAY_ALIASES[cleaned];
+  if (cleaned.startsWith('و')) {
+    const withoutWaw = cleaned.slice(1).replace(/^يوم\s+/, '').trim();
+    if (DAY_ALIASES[withoutWaw]) return DAY_ALIASES[withoutWaw];
+  }
+  return null;
 }
 
 export function normalizeDays(raw: string | null | undefined): string | null {
@@ -54,7 +88,7 @@ export function normalizeDays(raw: string | null | undefined): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const tokens = trimmed
-    .split(/[,،/]+|\s+و\s+/)
+    .split(DAYS_SPLIT_RE)
     .map((t) => t.trim())
     .filter(Boolean);
   if (tokens.length === 0) return null;

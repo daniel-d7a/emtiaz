@@ -6,6 +6,7 @@ import type {
   CertificateDto,
   Course,
   CourseCatalogue,
+  CreateGroupLessonDto,
   CreateHomeworkDto,
   CreateLiveSessionDto,
   CreateQuestionBankItemDto,
@@ -20,12 +21,16 @@ import type {
   ImportFromQuestionBankDto,
   ImportFromQuestionBankResponse,
   IssueCertificatesDto,
+  Lesson,
   LiveSessionDto,
   LiveSessionJoinDto,
   ManualGrade,
   MeResponse,
+  Module,
+  NextLiveSessionSlotResponse,
   NotificationChannel,
   NotificationEventType,
+  PacingLesson,
   PaginatedEntryCodeUsages,
   PaginatedTeacherReviews,
   ParentChild,
@@ -81,6 +86,7 @@ import type {
   TelegramConnectionStatus,
   TelegramConnectLinkResponse,
   TelegramTargetDto,
+  UpdateGroupLessonDto,
   UpdateHomeworkDto,
   UpdateLiveSessionDto,
   UpdateQuestionBankItemDto,
@@ -159,15 +165,79 @@ function parseRequest(path: string, opts: { method?: string; body?: any } = {}) 
   return { pathname, search, method, body: opts.body };
 }
 
-function getCourseLessonsOrdered(state: DemoState, courseId: string) {
+function getCourseLessonsOrdered(state: DemoState, courseId: string, groupId?: string) {
   const mods = state.modules
     .filter((m) => m.courseId === courseId)
     .sort((a, b) => a.displayOrder - b.displayOrder);
   return mods.flatMap((m) =>
     state.lessons
-      .filter((l) => l.moduleId === m.id)
+      .filter(
+        (l) =>
+          l.moduleId === m.id &&
+          ((l.groupId ?? null) === null || (groupId !== undefined && l.groupId === groupId)),
+      )
       .sort((a, b) => a.displayOrder - b.displayOrder),
   );
+}
+
+function createDemoGroupExtraLesson(
+  state: DemoState,
+  group: Group,
+  opts: { title: string; content?: string | null; moduleId?: string | null },
+): PacingLesson {
+  let targetMod: Module | undefined;
+  if (opts.moduleId) {
+    targetMod = state.modules.find((m) => m.id === opts.moduleId);
+    if (!targetMod) notFound('Module not found');
+    if (targetMod.courseId !== group.courseId) {
+      forbidden('Module does not belong to this course');
+    }
+  } else {
+    const courseMods = state.modules
+      .filter((m) => m.courseId === group.courseId)
+      .sort((a, b) => b.displayOrder - a.displayOrder || b.id.localeCompare(a.id));
+    if (courseMods.length > 0) {
+      targetMod = courseMods[0];
+    } else {
+      targetMod = {
+        id: demoId('mod'),
+        courseId: group.courseId,
+        title: 'الدروس الإضافية',
+        displayOrder: 0,
+      };
+      state.modules.push(targetMod);
+    }
+  }
+
+  const existingLessons = state.lessons.filter((l) => l.moduleId === targetMod!.id);
+  const existingQuizzes = state.quizzes.filter((q) => q.moduleId === targetMod!.id);
+  const displayOrder =
+    Math.max(
+      -1,
+      ...existingLessons.map((l) => l.displayOrder),
+      ...existingQuizzes.map((q) => q.displayOrder),
+    ) + 1;
+
+  const lesson: Lesson = {
+    id: demoId('lesson'),
+    moduleId: targetMod.id,
+    groupId: group.id,
+    title: opts.title.trim() || 'درس إضافي',
+    content: opts.content?.trim() || null,
+    displayOrder,
+    createdAt: new Date().toISOString(),
+  };
+  state.lessons.push(lesson);
+
+  return {
+    ...lesson,
+    groupId: group.id,
+    moduleId: targetMod.id,
+    moduleTitle: targetMod.title,
+    unlocked: group.unlockAllByDefault,
+    overridden: false,
+    hidden: false,
+  };
 }
 
 function getCourseQuizzes(state: DemoState, courseId: string): DemoQuiz[] {
@@ -338,7 +408,9 @@ function buildStudentGrades(state: DemoState, studentId: string, groupId: string
       };
     });
 
-  const courseLessonIds = new Set(getCourseLessonsOrdered(state, group.courseId).map((l) => l.id));
+  const courseLessonIds = new Set(
+    getCourseLessonsOrdered(state, group.courseId, groupId).map((l) => l.id),
+  );
   const homeworkCols: HomeworkColumn[] = [];
   const homework: StudentHomeworkGrade[] = [];
 
@@ -409,7 +481,7 @@ function buildStudentGroupDto(state: DemoState, group: Group, studentId: string)
   const enrollment = state.enrollments.find(
     (e) => e.groupId === group.id && e.studentId === studentId,
   );
-  const lessons = getCourseLessonsOrdered(state, course.id).filter(
+  const lessons = getCourseLessonsOrdered(state, course.id, group.id).filter(
     (l) => !isLessonHidden(state, group.id, l.id),
   );
   const completedSet = new Set(
@@ -547,7 +619,9 @@ function buildTeacherGradebook(state: DemoState, groupId: string): TeacherGradeb
   const manualColIds = new Set(manualColumns.map((c) => c.id));
   const manualCells = state.manualCells.filter((c) => manualColIds.has(c.columnId));
 
-  const courseLessonIds = new Set(getCourseLessonsOrdered(state, group.courseId).map((l) => l.id));
+  const courseLessonIds = new Set(
+    getCourseLessonsOrdered(state, group.courseId, groupId).map((l) => l.id),
+  );
   const groupHws = state.homeworks.filter(
     (h) => courseLessonIds.has(h.lessonId) && (!h.groupId || h.groupId === groupId),
   );
@@ -626,6 +700,8 @@ function buildPublicPlans(): PublicPlansResponse {
         maxStudents: 10,
         maxStorageBytes: 1073741824,
         maxGroups: 2,
+        googleMeetEnabled: false,
+        maxMonthlyLiveSessions: null,
         trialDays: 0,
         displayOrder: 0,
       },
@@ -646,6 +722,8 @@ function buildPublicPlans(): PublicPlansResponse {
         maxStudents: 500,
         maxStorageBytes: 107374182400,
         maxGroups: null,
+        googleMeetEnabled: true,
+        maxMonthlyLiveSessions: null,
         trialDays: 30,
         displayOrder: 1,
       },
@@ -660,6 +738,7 @@ const DEMO_NOTIFICATION_EVENTS: readonly NotificationEventType[] = [
   'NEW_LECTURE',
   'NEW_HOMEWORK',
   'LIVE_SESSION_SCHEDULED',
+  'LIVE_RECORDING_READY',
   'ABSENT_ALERT',
   'HOMEWORK_GRADED',
   'CERTIFICATE_ISSUED',
@@ -677,6 +756,7 @@ const DEMO_BROADCAST_EVENTS = new Set<NotificationEventType>([
   'NEW_LECTURE',
   'NEW_HOMEWORK',
   'LIVE_SESSION_SCHEDULED',
+  'LIVE_RECORDING_READY',
 ]);
 
 function buildDemoNotificationRules(state: DemoState): TeacherNotificationRulesResponse {
@@ -882,7 +962,7 @@ export function demoPublicRead(path: string): unknown | null {
         id: m.id,
         title: m.title,
         lessons: state.lessons
-          .filter((l) => l.moduleId === m.id)
+          .filter((l) => l.moduleId === m.id && (l.groupId ?? null) === null)
           .sort((a, b) => a.displayOrder - b.displayOrder)
           .map((l) => l.title),
       }));
@@ -956,6 +1036,11 @@ function addNotification(state: DemoState, userId: string, type: string, message
 
 function buildTeacherEntitlements(state: DemoState): TeacherEntitlementsResponse {
   const uniqueStudents = new Set(state.enrollments.map((e) => e.studentId)).size;
+  const now = new Date();
+  const monthStartMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  const monthlyGoogleMeetSessionsCount = state.liveSessions.filter(
+    (s) => s.source === 'google_calendar' && new Date(s.createdAt).getTime() >= monthStartMs,
+  ).length;
   return {
     activePlan: {
       slug: 'early-bird',
@@ -965,6 +1050,8 @@ function buildTeacherEntitlements(state: DemoState): TeacherEntitlementsResponse
       maxStudents: 500,
       maxStorageBytes: 107374182400,
       maxGroups: null,
+      googleMeetEnabled: true,
+      maxMonthlyLiveSessions: null,
       startsAt: state.teacher.createdAt,
       endsAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
       source: 'DEMO',
@@ -975,6 +1062,7 @@ function buildTeacherEntitlements(state: DemoState): TeacherEntitlementsResponse
       activeStudentCount: uniqueStudents,
       usedStorageBytes: 12 * 1024 * 1024,
       activeGroupCount: state.groups.length,
+      monthlyGoogleMeetSessionsCount,
     },
     country: state.teacher.country,
     currency: countryCurrency(state.teacher.country),
@@ -1074,6 +1162,12 @@ export async function demoApi<T = any>(
       if (typeof body?.name === 'string' && body.name.trim()) state.teacher.name = body.name.trim();
       if (isCountryCode(body?.country)) state.teacher.country = body.country;
       if (typeof body?.phoneNumber === 'string') state.teacher.phoneNumber = body.phoneNumber;
+      if (body?.googleCalendarEmail !== undefined) {
+        state.teacher.googleCalendarEmail =
+          typeof body.googleCalendarEmail === 'string' && body.googleCalendarEmail.trim()
+            ? body.googleCalendarEmail.trim().toLowerCase()
+            : null;
+      }
       if (body?.courseFocus === 'ACADEMIC' || body?.courseFocus === 'GENERAL') {
         state.teacher.courseFocus = body.courseFocus;
       }
@@ -1526,7 +1620,7 @@ export async function demoApi<T = any>(
           .sort((a, b) => a.displayOrder - b.displayOrder)
           .map(toTeacherQuiz),
         lessons: state.lessons
-          .filter((l) => l.moduleId === m.id)
+          .filter((l) => l.moduleId === m.id && (l.groupId ?? null) === null)
           .sort((a, b) => a.displayOrder - b.displayOrder)
           .map((l) => ({
             ...l,
@@ -1577,6 +1671,9 @@ export async function demoApi<T = any>(
   }
   if (moduleMatch && method === 'DELETE') {
     const modId = moduleMatch[1];
+    if (state.lessons.some((l) => l.moduleId === modId && (l.groupId ?? null) !== null)) {
+      badRequest('Cannot delete module containing group extra lessons. Move or delete them first.');
+    }
     const removedLessonIds = new Set(state.lessons.filter((l) => l.moduleId === modId).map((l) => l.id));
     state.modules = state.modules.filter((m) => m.id !== modId);
     state.lessons = state.lessons.filter((l) => l.moduleId !== modId);
@@ -1664,6 +1761,9 @@ export async function demoApi<T = any>(
       r2ObjectKey: null,
       url: String(body.url).trim(),
       fileType: 'LINK',
+      provider: 'R2',
+      externalId: null,
+      liveSessionId: null,
       fileSizeBytes: null,
       mimeType: null,
       createdAt: new Date().toISOString(),
@@ -1844,15 +1944,25 @@ export async function demoApi<T = any>(
     const groupId = pacingMatch[1];
     const group = state.groups.find((g) => g.id === groupId);
     if (!group) notFound('Group not found');
-    const lessons = getCourseLessonsOrdered(state, group.courseId).map((l) => {
-      const acc = state.lessonAccess.find((a) => a.groupId === groupId && a.lessonId === l.id);
-      return {
-        ...l,
-        unlocked: acc ? acc.unlocked : group.unlockAllByDefault,
-        overridden: acc ? acc.overridden : false,
-        hidden: acc ? acc.hidden : false,
-      };
-    });
+    const courseModules = state.modules
+      .filter((m) => m.courseId === group.courseId)
+      .sort((a, b) => a.displayOrder - b.displayOrder)
+      .map((m) => ({ id: m.id, title: m.title, displayOrder: m.displayOrder }));
+    const modTitleMap = new Map(courseModules.map((m) => [m.id, m.title]));
+    const lessons = getCourseLessonsOrdered(state, group.courseId, groupId)
+      .filter((l) => (l.groupId ?? null) === null || l.groupId === groupId)
+      .map((l) => {
+        const acc = state.lessonAccess.find((a) => a.groupId === groupId && a.lessonId === l.id);
+        return {
+          ...l,
+          groupId: l.groupId ?? null,
+          moduleId: l.moduleId,
+          moduleTitle: modTitleMap.get(l.moduleId) ?? '',
+          unlocked: acc ? acc.unlocked : group.unlockAllByDefault,
+          overridden: acc ? acc.overridden : false,
+          hidden: acc ? acc.hidden : false,
+        };
+      });
     const quizzes = getCourseQuizzes(state, group.courseId).map((q) => {
       const scope: 'course' | 'module' | 'lesson' = q.lessonId
         ? 'lesson'
@@ -1876,8 +1986,108 @@ export async function demoApi<T = any>(
         contextTitle,
       };
     });
-    const res: TeacherPacing = { group, lessons, quizzes };
+    const res: TeacherPacing = { group, modules: courseModules, lessons, quizzes };
     return res as T;
+  }
+
+  const groupLessonsCreateMatch = pathname.match(/^\/api\/teacher\/groups\/([^/]+)\/lessons$/);
+  if (groupLessonsCreateMatch && method === 'POST') {
+    const groupId = groupLessonsCreateMatch[1];
+    const group = state.groups.find((g) => g.id === groupId);
+    if (!group) notFound('Group not found');
+    const dto = (body ?? {}) as CreateGroupLessonDto;
+    const created = createDemoGroupExtraLesson(state, group, {
+      title: String(dto.title ?? ''),
+      content: dto.content,
+      moduleId: dto.moduleId ?? null,
+    });
+    saveDemoState(state);
+    return created as T;
+  }
+
+  const groupLessonItemMatch = pathname.match(/^\/api\/teacher\/groups\/([^/]+)\/lessons\/([^/]+)$/);
+  if (groupLessonItemMatch && method === 'PATCH') {
+    const [, groupId, lessonId] = groupLessonItemMatch;
+    const group = state.groups.find((g) => g.id === groupId);
+    if (!group) notFound('Group not found');
+    const lesson = state.lessons.find((l) => l.id === lessonId);
+    if (!lesson) notFound('Lesson not found');
+    const currentMod = state.modules.find((m) => m.id === lesson.moduleId);
+    if (!currentMod || currentMod.courseId !== group.courseId) {
+      forbidden('Lesson not in this course');
+    }
+    if ((lesson.groupId ?? null) === null) {
+      forbidden('Cannot modify master course lesson from a group endpoint');
+    }
+    if (lesson.groupId !== groupId) {
+      forbidden('Lesson belongs to another group');
+    }
+    const dto = (body ?? {}) as UpdateGroupLessonDto;
+    if (dto.title !== undefined && dto.title.trim()) {
+      lesson.title = dto.title.trim();
+    }
+    if (dto.content !== undefined) {
+      lesson.content = dto.content?.trim() || null;
+    }
+    let targetMod = currentMod;
+    if (dto.moduleId !== undefined && dto.moduleId !== lesson.moduleId) {
+      const foundMod = state.modules.find((m) => m.id === dto.moduleId);
+      if (!foundMod) notFound('Module not found');
+      if (foundMod.courseId !== group.courseId) {
+        forbidden('Module does not belong to this course');
+      }
+      targetMod = foundMod;
+      const existingLessons = state.lessons.filter((l) => l.moduleId === targetMod.id);
+      const existingQuizzes = state.quizzes.filter((q) => q.moduleId === targetMod.id);
+      lesson.moduleId = targetMod.id;
+      lesson.displayOrder =
+        Math.max(
+          -1,
+          ...existingLessons.map((l) => l.displayOrder),
+          ...existingQuizzes.map((q) => q.displayOrder),
+        ) + 1;
+    }
+    const acc = state.lessonAccess.find((a) => a.groupId === groupId && a.lessonId === lessonId);
+    saveDemoState(state);
+    const res: PacingLesson = {
+      ...lesson,
+      groupId: lesson.groupId ?? null,
+      moduleId: lesson.moduleId,
+      moduleTitle: targetMod.title,
+      unlocked: acc ? acc.unlocked : group.unlockAllByDefault,
+      overridden: acc ? acc.overridden : false,
+      hidden: acc ? acc.hidden : false,
+    };
+    return res as T;
+  }
+  if (groupLessonItemMatch && method === 'DELETE') {
+    const [, groupId, lessonId] = groupLessonItemMatch;
+    const group = state.groups.find((g) => g.id === groupId);
+    if (!group) notFound('Group not found');
+    const lesson = state.lessons.find((l) => l.id === lessonId);
+    if (!lesson) notFound('Lesson not found');
+    const currentMod = state.modules.find((m) => m.id === lesson.moduleId);
+    if (!currentMod || currentMod.courseId !== group.courseId) {
+      forbidden('Lesson not in this course');
+    }
+    if ((lesson.groupId ?? null) === null) {
+      forbidden('Cannot delete master course lesson from a group endpoint');
+    }
+    if (lesson.groupId !== groupId) {
+      forbidden('Lesson belongs to another group');
+    }
+    state.lessons = state.lessons.filter((l) => l.id !== lessonId);
+    state.lessonAccess = state.lessonAccess.filter((a) => a.lessonId !== lessonId);
+    state.quizzes = state.quizzes.filter((q) => q.lessonId !== lessonId);
+    state.attachments = state.attachments.filter((a) => a.lessonId !== lessonId);
+    for (const s of state.liveSessions) {
+      if (s.lessonId === lessonId) {
+        s.lessonId = null;
+        s.lessonTitle = null;
+      }
+    }
+    saveDemoState(state);
+    return { ok: true } as T;
   }
 
   const lessonAccessMatch = pathname.match(/^\/api\/teacher\/groups\/([^/]+)\/lessons\/([^/]+)\/access$/);
@@ -2091,7 +2301,7 @@ export async function demoApi<T = any>(
     const groupId = rosterMatch[1];
     const group = state.groups.find((g) => g.id === groupId);
     if (!group) notFound('Group not found');
-    const courseLessons = getCourseLessonsOrdered(state, group.courseId);
+    const courseLessons = getCourseLessonsOrdered(state, group.courseId, groupId);
     const totalLessons = courseLessons.length;
     const students = state.enrollments
       .filter((e) => e.groupId === groupId)
@@ -2161,7 +2371,7 @@ export async function demoApi<T = any>(
     const mods = state.modules
       .filter((m) => m.courseId === group.courseId)
       .sort((a, b) => a.displayOrder - b.displayOrder);
-    const courseLessons = getCourseLessonsOrdered(state, group.courseId);
+    const courseLessons = getCourseLessonsOrdered(state, group.courseId, groupId);
     const takenLessons = courseLessons.filter((l) => isLessonUnlocked(state, group, l.id));
     const takenUnits = mods.filter((m) =>
       state.lessons
@@ -2679,6 +2889,41 @@ export async function demoApi<T = any>(
   }
 
   // Teacher Live Sessions
+  const teacherLiveNextSlotMatch = pathname.match(
+    /^\/api\/teacher\/groups\/([^/]+)\/live-sessions\/next-slot$/,
+  );
+  if (teacherLiveNextSlotMatch && method === 'GET') {
+    const groupId = teacherLiveNextSlotMatch[1];
+    const group = state.groups.find((g) => g.id === groupId);
+    if (!group) notFound('Group not found');
+    const teacherTimezone = search.get('teacherTimezone')?.trim() || 'Asia/Muscat';
+    const hasSchedule = Boolean(group.days?.trim() && group.time?.trim());
+    const now = new Date();
+    let startsAtDate: Date;
+    if (hasSchedule && group.time) {
+      const timeMatch = group.time.trim().match(/^(\d{1,2}):(\d{2})/);
+      const hour = timeMatch ? Math.min(23, Math.max(0, Number(timeMatch[1]))) : 18;
+      const minute = timeMatch ? Math.min(59, Math.max(0, Number(timeMatch[2]))) : 0;
+      startsAtDate = new Date(now.getTime() + 24 * 60 * 60_000);
+      startsAtDate.setUTCHours(hour, minute, 0, 0);
+      if (startsAtDate.getTime() <= now.getTime()) {
+        startsAtDate = new Date(startsAtDate.getTime() + 24 * 60 * 60_000);
+      }
+    } else {
+      startsAtDate = new Date(now.getTime());
+      startsAtDate.setUTCMinutes(0, 0, 0);
+      startsAtDate.setUTCHours(startsAtDate.getUTCHours() + 1);
+    }
+    const endsAtDate = new Date(startsAtDate.getTime() + 60 * 60_000);
+    const res: NextLiveSessionSlotResponse = {
+      startsAt: startsAtDate.toISOString(),
+      endsAt: endsAtDate.toISOString(),
+      teacherTimezone,
+      matchedSchedule: hasSchedule,
+    };
+    return res as T;
+  }
+
   const teacherLiveListMatch = pathname.match(/^\/api\/teacher\/groups\/([^/]+)\/live-sessions$/);
   if (teacherLiveListMatch && method === 'GET') {
     const groupId = teacherLiveListMatch[1];
@@ -2696,21 +2941,43 @@ export async function demoApi<T = any>(
     if (!group) notFound('Group not found');
     const course = state.courses.find((c) => c.id === group.courseId);
     const dto = body as CreateLiveSessionDto;
-    const lesson = dto.lessonId ? state.lessons.find((l) => l.id === dto.lessonId) : null;
+    let resolvedLessonId: string | null = dto.lessonId ?? null;
+    let resolvedLessonTitle: string | null = null;
+    if (resolvedLessonId) {
+      const lesson = state.lessons.find((l) => l.id === resolvedLessonId);
+      if (!lesson) notFound('Lesson not found');
+      if ((lesson.groupId ?? null) !== null && lesson.groupId !== groupId) {
+        forbidden('Lesson belongs to another group');
+      }
+      resolvedLessonTitle = lesson.title;
+    } else {
+      const extra = createDemoGroupExtraLesson(state, group, {
+        title: dto.createLessonTitle?.trim() || dto.title,
+        moduleId: dto.moduleId ?? null,
+      });
+      resolvedLessonId = extra.id;
+      resolvedLessonTitle = extra.title;
+    }
     const nowIso = new Date().toISOString();
     const session: LiveSessionDto = {
       id: demoId('live'),
       groupId,
       teacherId: state.teacher.id,
-      lessonId: dto.lessonId ?? null,
-      lessonTitle: lesson?.title ?? null,
+      lessonId: resolvedLessonId,
+      lessonTitle: resolvedLessonTitle,
       groupName: group.name,
       courseId: group.courseId,
       courseTitle: course?.title,
       teacherName: state.teacher.name,
       title: dto.title.trim(),
-      meetingUrl: dto.meetingUrl.trim(),
-      source: 'manual',
+      meetingUrl: (dto.meetingUrl ?? 'https://meet.google.com/demo-auto-meet').trim(),
+      source: dto.createGoogleMeet ? 'google_calendar' : 'manual',
+      cohostStatus: dto.createGoogleMeet ? 'MANUAL_REQUIRED' : 'NOT_APPLICABLE',
+      recordingSyncStatus: dto.createGoogleMeet ? 'PENDING' : 'NOT_APPLICABLE',
+      recordingSyncAttempts: 0,
+      recordingSyncNextAt: null,
+      recordingLastError: null,
+      recordingSyncedAt: null,
       startsAt: dto.startsAt,
       endsAt: dto.endsAt,
       teacherTimezone: dto.teacherTimezone ?? 'UTC',
@@ -2866,7 +3133,12 @@ export async function demoApi<T = any>(
           .sort((a, b) => a.displayOrder - b.displayOrder)
           .map((q) => getQuizWithAttempt(state, q, studentId, groupId)),
         lessons: state.lessons
-          .filter((l) => l.moduleId === m.id && !isLessonHidden(state, groupId, l.id))
+          .filter(
+            (l) =>
+              l.moduleId === m.id &&
+              ((l.groupId ?? null) === null || l.groupId === groupId) &&
+              !isLessonHidden(state, groupId, l.id),
+          )
           .sort((a, b) => a.displayOrder - b.displayOrder)
           .map((l) => {
             const lessonQuizzes = state.quizzes
@@ -2918,6 +3190,9 @@ export async function demoApi<T = any>(
           fileType: a.fileType,
           mimeType: a.mimeType,
           url: a.url,
+          provider: a.provider ?? 'R2',
+          externalId: a.externalId ?? null,
+          liveSessionId: a.liveSessionId ?? null,
         })),
       hasQuiz,
     };
@@ -3450,7 +3725,9 @@ export async function demoApi<T = any>(
     for (const gid of enrolledGroupIds) {
       const group = state.groups.find((g) => g.id === gid);
       if (!group) continue;
-      const lessonIds = new Set(getCourseLessonsOrdered(state, group.courseId).map((l) => l.id));
+      const lessonIds = new Set(
+        getCourseLessonsOrdered(state, group.courseId, gid).map((l) => l.id),
+      );
       for (const hw of state.homeworks) {
         if (!lessonIds.has(hw.lessonId)) continue;
         if (hw.groupId && hw.groupId !== gid) continue;

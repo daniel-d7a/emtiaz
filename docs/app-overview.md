@@ -16,7 +16,8 @@ The product is pre-launch. Billing and a full tutor marketplace are not built.
 - **Course**: The master curriculum that a teacher writes once.
 - **Group**: A cohort of students that studies one course. A course can have many groups.
 - **Module**: A unit inside a course.
-- **Lesson**: A study item inside a module.
+- **Lesson**: A study item inside a module (shared master course lesson or a group-only extra lesson).
+- **Live session**: A scheduled group lecture (automated Google Meet with teacher-only calendar invite and auto-synced Drive recordings, or a manual HTTPS link) linked to a lesson with join logs and UTC auto-attendance.
 - **Material**: A file, external link, or YouTube link attached to a lesson.
 - **Quiz**: A set of questions attached to a lesson, module, or course.
 - **Gradebook**: The teacher view of quiz scores and manual grades for a group.
@@ -157,7 +158,10 @@ Current limits:
 - Select `ACADEMIC` or `GENERAL` course type.
 - Select grade, semester, or skill category.
 - Add, edit, reorder, and delete modules.
-- Add, edit, reorder, and delete lessons.
+- Add, edit, reorder, and delete lessons (including group-only extra lessons that can be moved across modules).
+- Schedule live sessions (automated Google Meet on eligible plans with smart slot suggestions and auto-synced Drive recordings, or manual HTTPS links) with join logs and UTC auto-attendance.
+- Set an optional Google Calendar email in the profile; automated Meet invites go only to this address (or the account email), never to students.
+- Synced Drive recordings play inside the lesson on web (sandboxed iframe) and mobile (locked WebView) without a download button.
 - Add materials as files, external links, or YouTube links.
 - Limit a material to one group.
 - Delete materials and their stored files.
@@ -228,7 +232,8 @@ Parents are read-only. They cannot change lessons, quizzes, grades, attendance, 
 - Manage skill categories.
 - Create admin roles and set permissions.
 - Assign an admin role to an admin.
-- Read and change notification settings.
+- Manage platform Google Meet OAuth connection and capability probe.
+- Set notification settings.
 - Send the monthly parent summary.
 - Read the audit log.
 - Read the error log tail.

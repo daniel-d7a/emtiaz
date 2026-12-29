@@ -90,6 +90,7 @@ export const users = pgTable('user', {
   name: text('name').notNull(),
   email: text('email').notNull(),
   emailVerified: boolean('email_verified').notNull().default(false),
+  googleCalendarEmail: text('google_calendar_email'),
   phoneNumber: text('phone_number'), // For phone login / WhatsApp matching
   phoneNumberVerified: boolean('phone_number_verified').default(false),
   image: text('image'),
@@ -244,11 +245,15 @@ export const lessons = pgTable('lessons', {
   moduleId: uuid('module_id')
     .notNull()
     .references(() => modules.id, { onDelete: 'cascade' }),
+  groupId: uuid('group_id').references(() => groups.id, { onDelete: 'cascade' }), // Null = Master Course Lesson; Populated = Group-specific extra lesson
   title: text('title').notNull(),
   content: text('content'), // Teacher notes / instructions
   displayOrder: integer('display_order').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index('lesson_module_idx').on(t.moduleId)]);
+}, (t) => [
+  index('lesson_module_idx').on(t.moduleId),
+  index('lesson_group_idx').on(t.groupId),
+]);
 
 // ==========================================
 // 5. GROUPS (COHORTS) & ENROLLMENTS
@@ -390,12 +395,24 @@ export const lessonAttachments = pgTable('lesson_attachments', {
   r2ObjectKey: text('r2_object_key'),
   url: text('url'),
   fileType: attachmentTypeEnum('file_type').notNull().default('PDF'),
+  provider: text('provider')
+    .$type<'R2' | 'GOOGLE_DRIVE' | 'BUNNY_STREAM'>()
+    .notNull()
+    .default('R2'),
+  externalId: text('external_id'), // e.g. Google Drive file ID or future Bunny Stream video GUID
+  liveSessionId: uuid('live_session_id').references(() => liveSessions.id, {
+    onDelete: 'set null',
+  }),
   fileSizeBytes: integer('file_size_bytes'),
   mimeType: text('mime_type'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index('attachment_lesson_idx').on(t.lessonId),
   index('attachment_group_idx').on(t.groupId),
+  index('attachment_live_session_idx').on(t.liveSessionId),
+  uniqueIndex('attachment_session_external_unique_idx')
+    .on(t.liveSessionId, t.externalId)
+    .where(sql`${t.liveSessionId} IS NOT NULL AND ${t.externalId} IS NOT NULL`),
 ]);
 
 // ==========================================
@@ -801,6 +818,8 @@ export const plans = pgTable(
     maxStudents: integer('max_students'),
     maxStorageBytes: bigint('max_storage_bytes', { mode: 'number' }),
     maxGroups: integer('max_groups'),
+    googleMeetEnabled: boolean('google_meet_enabled').notNull().default(false),
+    maxMonthlyLiveSessions: integer('max_monthly_live_sessions'),
     trialDays: integer('trial_days').notNull().default(0),
     isPublic: boolean('is_public').notNull().default(false),
     isDefault: boolean('is_default').notNull().default(false),
@@ -831,6 +850,8 @@ export const teacherSubscriptions = pgTable(
     maxStudents: integer('max_students'),
     maxStorageBytes: bigint('max_storage_bytes', { mode: 'number' }),
     maxGroups: integer('max_groups'),
+    googleMeetEnabled: boolean('google_meet_enabled').notNull().default(false),
+    maxMonthlyLiveSessions: integer('max_monthly_live_sessions'),
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull().defaultNow(),
     endsAt: timestamp('ends_at', { withTimezone: true }),
     source: text('source').notNull().default('ADMIN_PAID'), // ADMIN_PAID | EARLY_BIRD_TRIAL | ADMIN_TRIAL | PROMO | REFERRAL
@@ -1014,8 +1035,35 @@ export const teacherFollowups = pgTable('teacher_followups', {
 });
 
 // ==========================================
-// 9. LIVE SESSIONS (GOOGLE MEET V1)
+// 9. LIVE SESSIONS (GOOGLE MEET V1 & V2)
 // ==========================================
+export const platformGoogleConnections = pgTable('platform_google_connections', {
+  id: text('id').primaryKey().default('global'),
+  email: text('email').notNull(),
+  encryptedRefreshToken: text('encrypted_refresh_token'),
+  encryptedAccessToken: text('encrypted_access_token'),
+  accessTokenExpiresAt: timestamp('access_token_expires_at', { withTimezone: true }),
+  scopes: jsonb('scopes').$type<string[]>().notNull().default([]),
+  accountTier: text('account_tier')
+    .$type<'WORKSPACE' | 'PERSONAL' | 'UNKNOWN'>()
+    .notNull()
+    .default('UNKNOWN'),
+  meetApiSupported: boolean('meet_api_supported'),
+  status: text('status')
+    .$type<'CONNECTED' | 'NEEDS_RECONNECT' | 'DISCONNECTED'>()
+    .notNull()
+    .default('CONNECTED'),
+  lastError: text('last_error'),
+  connectedByAdminId: text('connected_by_admin_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  connectedAt: timestamp('connected_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type PlatformGoogleConnection = typeof platformGoogleConnections.$inferSelect;
+export type NewPlatformGoogleConnection = typeof platformGoogleConnections.$inferInsert;
+
 export const liveSessions = pgTable(
   'live_sessions',
   {
@@ -1033,6 +1081,21 @@ export const liveSessions = pgTable(
       .$type<'manual' | 'google_calendar'>()
       .notNull()
       .default('manual'),
+    googleEventId: text('google_event_id'),
+    googleSpaceName: text('google_space_name'),
+    googleMeetCode: text('google_meet_code'),
+    cohostStatus: text('cohost_status')
+      .$type<'NOT_APPLICABLE' | 'ASSIGNED' | 'MANUAL_REQUIRED' | 'FAILED'>()
+      .notNull()
+      .default('NOT_APPLICABLE'),
+    recordingSyncStatus: text('recording_sync_status')
+      .$type<'NOT_APPLICABLE' | 'PENDING' | 'SYNCED' | 'NOT_FOUND' | 'FAILED'>()
+      .notNull()
+      .default('NOT_APPLICABLE'),
+    recordingSyncAttempts: integer('recording_sync_attempts').notNull().default(0),
+    recordingSyncNextAt: timestamp('recording_sync_next_at', { withTimezone: true }),
+    recordingLastError: text('recording_last_error'),
+    recordingSyncedAt: timestamp('recording_synced_at', { withTimezone: true }),
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
     endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
     teacherTimezone: text('teacher_timezone').notNull().default('Asia/Muscat'),
@@ -1044,6 +1107,7 @@ export const liveSessions = pgTable(
     index('live_sessions_group_idx').on(t.groupId),
     index('live_sessions_teacher_idx').on(t.teacherId),
     index('live_sessions_starts_at_idx').on(t.startsAt),
+    index('live_sessions_recording_sync_idx').on(t.recordingSyncStatus, t.recordingSyncNextAt),
   ],
 );
 
