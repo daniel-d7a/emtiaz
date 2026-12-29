@@ -1,6 +1,12 @@
 import { maybeRewriteSeoResponse, resolveStaticAssetRewrite } from './worker-seo.js';
 
 const DEFAULT_API_ORIGIN = 'https://api.emtyazapp.com';
+const IMMUTABLE_ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+
+function isHtmlContentType(contentType) {
+  const normalized = (contentType || '').toLowerCase();
+  return normalized.includes('text/html') || normalized.includes('application/xhtml+xml');
+}
 
 function resolveApiOrigin(env) {
   const raw = (env?.API_ORIGIN || env?.BACKEND_URL || env?.VITE_API_URL || DEFAULT_API_ORIGIN).trim();
@@ -89,8 +95,48 @@ export default {
     }
 
     const assetResponse = await fetchAssetForRequest(request, env, url);
+    if (url.pathname.startsWith('/assets/')) {
+      if (isHtmlContentType(assetResponse.headers.get('content-type'))) {
+        await assetResponse.body?.cancel?.();
+        return new Response(request.method === 'HEAD' ? null : 'Not Found', {
+          status: 404,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
+      if (assetResponse.status === 404) {
+        const headers = new Headers(assetResponse.headers);
+        headers.set('Cache-Control', 'no-store');
+        if (request.method === 'HEAD') {
+          await assetResponse.body?.cancel?.();
+        }
+        return new Response(request.method === 'HEAD' ? null : assetResponse.body, {
+          status: assetResponse.status,
+          statusText: assetResponse.statusText,
+          headers,
+        });
+      }
+      if (assetResponse.ok || assetResponse.status === 304) {
+        const existingCacheControl = (assetResponse.headers.get('cache-control') || '').toLowerCase();
+        if (!existingCacheControl || (!existingCacheControl.includes('immutable') && !existingCacheControl.includes('no-store'))) {
+          const headers = new Headers(assetResponse.headers);
+          headers.set('Cache-Control', IMMUTABLE_ASSET_CACHE_CONTROL);
+          if (assetResponse.status === 304) {
+            await assetResponse.body?.cancel?.();
+          }
+          return new Response(assetResponse.status === 304 ? null : assetResponse.body, {
+            status: assetResponse.status,
+            statusText: assetResponse.statusText,
+            headers,
+          });
+        }
+      }
+      return assetResponse;
+    }
     const response = await maybeRewriteSeoResponse(request, assetResponse, url.pathname, apiOrigin);
-    if ((response.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
+    if (isHtmlContentType(response.headers.get('content-type'))) {
       const headers = new Headers(response.headers);
       headers.set('Cache-Control', 'no-cache');
       return new Response(response.body, {

@@ -9,6 +9,7 @@
     "run_worker_first": [
       "/api/*",
       "/version.json",
+      "/assets/*",
       "/sitemap.xml",
       "/robots.txt",
       "/",

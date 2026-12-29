@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createVersionChecker, isChunkLoadError } from './versionCheck';
+import {
+  createVersionChecker,
+  installStylesheetRecovery,
+  isAppStylesheetLink,
+  isChunkLoadError,
+} from './versionCheck';
 
 function setVisibility(state: DocumentVisibilityState) {
   Object.defineProperty(document, 'visibilityState', {
@@ -239,5 +244,392 @@ describe('createVersionChecker', () => {
     expect(listener).toHaveBeenCalledTimes(1);
 
     checker.stop();
+  });
+
+  it('triggers on same-origin /assets/*.css stylesheet error events and ignores external stylesheets', () => {
+    const checker = createVersionChecker({
+      currentVersion: 'build-1',
+      enabled: false,
+    });
+    checker.start();
+
+    const externalLink = document.createElement('link');
+    externalLink.rel = 'stylesheet';
+    externalLink.href = 'https://fonts.googleapis.com/css2?family=Cairo';
+    document.head.appendChild(externalLink);
+    externalLink.dispatchEvent(new Event('error'));
+    expect(checker.getSnapshot()).toBe(false);
+
+    const appLink = document.createElement('link');
+    appLink.rel = 'stylesheet';
+    appLink.setAttribute('href', '/assets/index-old.css');
+    document.head.appendChild(appLink);
+    appLink.dispatchEvent(new Event('error'));
+    expect(checker.getSnapshot()).toBe(true);
+
+    externalLink.remove();
+    appLink.remove();
+    checker.stop();
+  });
+});
+
+describe('isAppStylesheetLink & installStylesheetRecovery', () => {
+  afterEach(() => {
+    setOnline(true);
+    document.head.querySelectorAll('link[data-test-css]').forEach((el) => el.remove());
+  });
+
+  it('matches only same-origin /assets/*.css stylesheet links', () => {
+    const origin = 'https://emtyazapp.com';
+
+    const appCss = document.createElement('link');
+    appCss.rel = 'stylesheet';
+    appCss.setAttribute('href', '/assets/index-abc123.css');
+    expect(isAppStylesheetLink(appCss, origin)).toBe(true);
+
+    const landingCss = document.createElement('link');
+    landingCss.rel = 'stylesheet';
+    landingCss.setAttribute('href', '/landing/styles.css');
+    expect(isAppStylesheetLink(landingCss, origin)).toBe(false);
+
+    const googleFonts = document.createElement('link');
+    googleFonts.rel = 'stylesheet';
+    googleFonts.setAttribute('href', 'https://fonts.googleapis.com/css2?family=Cairo');
+    expect(isAppStylesheetLink(googleFonts, origin)).toBe(false);
+
+    const preload = document.createElement('link');
+    preload.rel = 'modulepreload';
+    preload.setAttribute('href', '/assets/index-abc123.js');
+    expect(isAppStylesheetLink(preload, origin)).toBe(false);
+  });
+
+  it('reloads once on stylesheet error and falls back without looping on a second failure', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+
+    const reload = vi.fn();
+    const onFallback = vi.fn();
+    const stop1 = installStylesheetRecovery({
+      reload,
+      onFallback,
+      storage,
+      origin: window.location.origin,
+    });
+
+    const link = document.createElement('link');
+    link.dataset.testCss = '1';
+    link.rel = 'stylesheet';
+    link.setAttribute('href', '/assets/index-stale.css');
+    document.head.appendChild(link);
+
+    link.dispatchEvent(new Event('error'));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onFallback).not.toHaveBeenCalled();
+    stop1();
+
+    // Simulate a second page load where the same href still fails: must NOT reload again
+    const stop2 = installStylesheetRecovery({
+      reload,
+      onFallback,
+      storage,
+      origin: window.location.origin,
+    });
+    link.dispatchEvent(new Event('error'));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onFallback).toHaveBeenCalledTimes(1);
+    stop2();
+  });
+
+  it('detects already-failed /assets/*.css links (sheet === null) after load', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+
+    const link = document.createElement('link');
+    link.dataset.testCss = '1';
+    link.rel = 'stylesheet';
+    link.setAttribute('href', '/assets/index-missing.css');
+    Object.defineProperty(link, 'sheet', { configurable: true, value: null });
+    document.head.appendChild(link);
+
+    const reload = vi.fn();
+    const onFallback = vi.fn();
+    const stop = installStylesheetRecovery({
+      reload,
+      onFallback,
+      storage,
+      origin: window.location.origin,
+    });
+
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(onFallback).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('falls back instead of reloading when offline', () => {
+    setOnline(false);
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+    const reload = vi.fn();
+    const onFallback = vi.fn();
+    const stop = installStylesheetRecovery({
+      reload,
+      onFallback,
+      storage,
+      origin: window.location.origin,
+    });
+
+    const link = document.createElement('link');
+    link.dataset.testCss = '1';
+    link.rel = 'stylesheet';
+    link.setAttribute('href', '/assets/index-offline.css');
+    document.head.appendChild(link);
+    link.dispatchEvent(new Event('error'));
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(onFallback).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('awaits beforeReload before calling reload and still reloads if beforeReload rejects', async () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+    const events: string[] = [];
+    let finishCleanup!: () => void;
+    const beforeReload = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          events.push('cleanup-start');
+          finishCleanup = () => {
+            events.push('cleanup-end');
+            resolve();
+          };
+        }),
+    );
+    const reload = vi.fn(() => {
+      events.push('reload');
+    });
+
+    const stop = installStylesheetRecovery({
+      reload,
+      beforeReload,
+      storage,
+      origin: window.location.origin,
+    });
+
+    const link = document.createElement('link');
+    link.dataset.testCss = '1';
+    link.rel = 'stylesheet';
+    link.setAttribute('href', '/assets/index-await.css');
+    document.head.appendChild(link);
+    link.dispatchEvent(new Event('error'));
+
+    await Promise.resolve();
+    expect(beforeReload).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+
+    finishCleanup();
+    await vi.waitFor(() => {
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+    expect(events).toEqual(['cleanup-start', 'cleanup-end', 'reload']);
+    stop();
+    link.remove();
+
+    // Rejection in beforeReload should still proceed to reload via error event
+    const reloadOnReject = vi.fn();
+    const stop2 = installStylesheetRecovery({
+      reload: reloadOnReject,
+      beforeReload: () => Promise.reject(new Error('cleanup failed')),
+      storage: {
+        getItem: () => null,
+        setItem: () => {},
+      },
+      origin: window.location.origin,
+    });
+    const rejectedLink = document.createElement('link');
+    rejectedLink.dataset.testCss = '1';
+    rejectedLink.rel = 'stylesheet';
+    rejectedLink.setAttribute('href', '/assets/index-reject.css');
+    document.head.appendChild(rejectedLink);
+    expect(reloadOnReject).not.toHaveBeenCalled();
+
+    rejectedLink.dispatchEvent(new Event('error'));
+    await vi.waitFor(() => {
+      expect(reloadOnReject).toHaveBeenCalledTimes(1);
+    });
+    stop2();
+  });
+
+  it('triggers reload after timeout if beforeReload hangs and cancels if stopped', async () => {
+    vi.useFakeTimers();
+    try {
+      const reloadOnHang = vi.fn();
+      const stop1 = installStylesheetRecovery({
+        reload: reloadOnHang,
+        beforeReload: () => new Promise<void>(() => {}),
+        beforeReloadTimeoutMs: 500,
+        storage: {
+          getItem: () => null,
+          setItem: () => {},
+        },
+        origin: window.location.origin,
+      });
+
+      const link = document.createElement('link');
+      link.dataset.testCss = '1';
+      link.rel = 'stylesheet';
+      link.setAttribute('href', '/assets/index-hang.css');
+      document.head.appendChild(link);
+      link.dispatchEvent(new Event('error'));
+
+      await vi.advanceTimersByTimeAsync(499);
+      expect(reloadOnHang).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(reloadOnHang).toHaveBeenCalledTimes(1);
+      stop1();
+      link.remove();
+
+      // Calling stop() while beforeReload is pending cancels the reload
+      let resolvePending!: () => void;
+      const reloadAfterStop = vi.fn();
+      const stop2 = installStylesheetRecovery({
+        reload: reloadAfterStop,
+        beforeReload: () =>
+          new Promise<void>((resolve) => {
+            resolvePending = resolve;
+          }),
+        beforeReloadTimeoutMs: 500,
+        storage: {
+          getItem: () => null,
+          setItem: () => {},
+        },
+        origin: window.location.origin,
+      });
+
+      const link2 = document.createElement('link');
+      link2.dataset.testCss = '1';
+      link2.rel = 'stylesheet';
+      link2.setAttribute('href', '/assets/index-stop.css');
+      document.head.appendChild(link2);
+      link2.dispatchEvent(new Event('error'));
+
+      await Promise.resolve();
+      stop2();
+      resolvePending();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(reloadAfterStop).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits for window load when document.readyState is loading', () => {
+    const originalReadyState = Object.getOwnPropertyDescriptor(document, 'readyState');
+    Object.defineProperty(document, 'readyState', {
+      configurable: true,
+      value: 'loading',
+    });
+
+    try {
+      const store = new Map<string, string>();
+      const storage = {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+      };
+      const link = document.createElement('link');
+      link.dataset.testCss = '1';
+      link.rel = 'stylesheet';
+      link.setAttribute('href', '/assets/index-loading.css');
+      Object.defineProperty(link, 'sheet', { configurable: true, value: null });
+      document.head.appendChild(link);
+
+      const reload = vi.fn();
+      const stop = installStylesheetRecovery({
+        reload,
+        storage,
+        origin: window.location.origin,
+      });
+
+      expect(reload).not.toHaveBeenCalled();
+      window.dispatchEvent(new Event('load'));
+      expect(reload).toHaveBeenCalledTimes(1);
+      stop();
+    } finally {
+      if (originalReadyState) {
+        Object.defineProperty(document, 'readyState', originalReadyState);
+      } else {
+        Object.defineProperty(document, 'readyState', {
+          configurable: true,
+          value: 'complete',
+        });
+      }
+    }
+  });
+
+  it('clears reload guard on healthy initial CSS and uses fallback for later mid-session CSS errors', () => {
+    const store = new Map<string, string>([['emtiaz:css-reload-href', '/assets/index-old.css']]);
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    };
+
+    const healthyLink = document.createElement('link');
+    healthyLink.dataset.testCss = '1';
+    healthyLink.rel = 'stylesheet';
+    healthyLink.setAttribute('href', '/assets/index-healthy.css');
+    Object.defineProperty(healthyLink, 'sheet', { configurable: true, value: {} });
+    document.head.appendChild(healthyLink);
+
+    const reload = vi.fn();
+    const onFallback = vi.fn();
+    const stop = installStylesheetRecovery({
+      reload,
+      onFallback,
+      storage,
+      origin: window.location.origin,
+    });
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(store.has('emtiaz:css-reload-href')).toBe(false);
+
+    // Mid-session lazy CSS failure should fall back to UpdateBanner instead of hard-reloading
+    const lazyLink = document.createElement('link');
+    lazyLink.dataset.testCss = '1';
+    lazyLink.rel = 'stylesheet';
+    lazyLink.setAttribute('href', '/assets/LazyRoute-old.css');
+    document.head.appendChild(lazyLink);
+    lazyLink.dispatchEvent(new Event('error'));
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(onFallback).toHaveBeenCalledTimes(1);
+    stop();
   });
 });

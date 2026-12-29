@@ -3,6 +3,8 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
 const DEFAULT_FOCUS_THROTTLE_MS = 15_000;
 const DEFAULT_MANIFEST_PATH = '/version.json';
+const DEFAULT_BEFORE_RELOAD_TIMEOUT_MS = 1_500;
+const STYLESHEET_RELOAD_STORAGE_KEY = 'emtiaz:css-reload-href';
 
 const CHUNK_ERROR_PATTERNS = [
   'chunkloaderror',
@@ -31,6 +33,170 @@ export function isChunkLoadError(error: unknown): boolean {
   const haystack = extractErrorStrings(error).join(' ').toLowerCase();
   if (!haystack) return false;
   return CHUNK_ERROR_PATTERNS.some((pattern) => haystack.includes(pattern));
+}
+
+export function isAppStylesheetLink(
+  target: EventTarget | null,
+  origin?: string,
+): target is HTMLLinkElement {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as Partial<HTMLLinkElement>;
+  if (el.tagName !== 'LINK') return false;
+  const rel = (typeof el.rel === 'string' ? el.rel : el.getAttribute?.('rel') ?? '').toLowerCase();
+  if (!rel.split(/\s+/).includes('stylesheet')) return false;
+  const rawHref = (typeof el.getAttribute === 'function' ? el.getAttribute('href') : null) || el.href;
+  if (!rawHref) return false;
+
+  const baseOrigin = origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
+  if (!baseOrigin) return false;
+
+  try {
+    const parsed = new URL(rawHref, baseOrigin);
+    return (
+      parsed.origin === baseOrigin &&
+      parsed.pathname.startsWith('/assets/') &&
+      parsed.pathname.toLowerCase().endsWith('.css')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export interface StylesheetRecoveryOptions {
+  reload?: () => void;
+  beforeReload?: () => Promise<void> | void;
+  beforeReloadTimeoutMs?: number;
+  onFallback?: () => void;
+  storage?: (Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem'>>) | null;
+  origin?: string;
+}
+
+export function installStylesheetRecovery(options: StylesheetRecoveryOptions = {}): () => void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return () => {};
+  }
+
+  let handled = false;
+  let stopped = false;
+  let initialStylesheetsHealthy = false;
+  let reloadTriggered = false;
+  let beforeReloadTimer: ReturnType<typeof setTimeout> | null = null;
+  const beforeReloadTimeoutMs = options.beforeReloadTimeoutMs ?? DEFAULT_BEFORE_RELOAD_TIMEOUT_MS;
+
+  const resolveStorage = (): (Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem'>>) | null => {
+    if (options.storage !== undefined) return options.storage;
+    try {
+      return window.sessionStorage;
+    } catch {
+      return null;
+    }
+  };
+
+  const triggerReload = () => {
+    if (stopped || reloadTriggered) return;
+    reloadTriggered = true;
+    if (beforeReloadTimer !== null) {
+      clearTimeout(beforeReloadTimer);
+      beforeReloadTimer = null;
+    }
+    if (options.reload) {
+      options.reload();
+    } else {
+      window.location.reload();
+    }
+  };
+
+  const handleFailedStylesheet = (href: string) => {
+    if (handled) return;
+    handled = true;
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      options.onFallback?.();
+      return;
+    }
+
+    const storage = resolveStorage();
+    if (!storage) {
+      options.onFallback?.();
+      return;
+    }
+
+    try {
+      if (storage.getItem(STYLESHEET_RELOAD_STORAGE_KEY) === href) {
+        options.onFallback?.();
+        return;
+      }
+      storage.setItem(STYLESHEET_RELOAD_STORAGE_KEY, href);
+    } catch {
+      options.onFallback?.();
+      return;
+    }
+
+    if (options.beforeReload) {
+      if (beforeReloadTimeoutMs > 0) {
+        beforeReloadTimer = setTimeout(triggerReload, beforeReloadTimeoutMs);
+      }
+      void Promise.resolve()
+        .then(() => options.beforeReload?.())
+        .catch(() => {})
+        .finally(triggerReload);
+    } else {
+      triggerReload();
+    }
+  };
+
+  const onResourceError = (event: Event) => {
+    if (isAppStylesheetLink(event.target, options.origin)) {
+      if (initialStylesheetsHealthy) {
+        options.onFallback?.();
+        return;
+      }
+      const href = event.target.getAttribute('href') || event.target.href;
+      if (href) handleFailedStylesheet(href);
+    }
+  };
+
+  const inspectLoadedStylesheets = () => {
+    const links = document.querySelectorAll('link[rel]');
+    let sawAppStylesheet = false;
+    for (const link of links) {
+      if (!isAppStylesheetLink(link, options.origin)) continue;
+      sawAppStylesheet = true;
+      if (link.sheet === null) {
+        const href = link.getAttribute('href') || link.href;
+        if (href) {
+          handleFailedStylesheet(href);
+          return;
+        }
+      }
+    }
+    if (sawAppStylesheet) {
+      initialStylesheetsHealthy = true;
+      const storage = resolveStorage();
+      try {
+        storage?.removeItem?.(STYLESHEET_RELOAD_STORAGE_KEY);
+      } catch {
+        // Ignore storage cleanup errors in restricted browser environments.
+      }
+    }
+  };
+
+  window.addEventListener('error', onResourceError, true);
+  if (document.readyState === 'complete') {
+    inspectLoadedStylesheets();
+  } else {
+    window.addEventListener('load', inspectLoadedStylesheets, { once: true });
+  }
+
+  return () => {
+    stopped = true;
+    if (beforeReloadTimer !== null) {
+      clearTimeout(beforeReloadTimer);
+      beforeReloadTimer = null;
+    }
+    window.removeEventListener('error', onResourceError, true);
+    window.removeEventListener('load', inspectLoadedStylesheets);
+  };
 }
 
 export function getCurrentBuildId(): string {
@@ -96,6 +262,7 @@ export function createVersionChecker(options: VersionCheckerOptions = {}): Versi
       window.removeEventListener('focus', handleVisibilityOrFocus);
       window.removeEventListener('vite:preloadError', handlePreloadError);
       window.removeEventListener('error', handleWindowError);
+      window.removeEventListener('error', handleResourceError, true);
       window.removeEventListener('unhandledrejection', handleUnhandledRejection);
     }
   };
@@ -167,6 +334,12 @@ export function createVersionChecker(options: VersionCheckerOptions = {}): Versi
     }
   }
 
+  function handleResourceError(event: Event) {
+    if (isAppStylesheetLink(event.target)) {
+      markUpdateAvailable();
+    }
+  }
+
   function handleUnhandledRejection(event: PromiseRejectionEvent) {
     if (isChunkLoadError(event.reason)) {
       markUpdateAvailable();
@@ -179,6 +352,7 @@ export function createVersionChecker(options: VersionCheckerOptions = {}): Versi
 
     window.addEventListener('vite:preloadError', handlePreloadError);
     window.addEventListener('error', handleWindowError);
+    window.addEventListener('error', handleResourceError, true);
     window.addEventListener('unhandledrejection', handleUnhandledRejection);
 
     if (enabled) {
