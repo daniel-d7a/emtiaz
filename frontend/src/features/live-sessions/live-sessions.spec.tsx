@@ -526,13 +526,14 @@ describe('TeacherLiveSessionsTab', () => {
 
     renderWithProviders(<TeacherLiveSessionsTab groupId="g-1" />);
 
-    expect(await screen.findByTestId('cohost-status-s-pending')).toBeTruthy();
-    expect(screen.getByTestId('cohost-status-s-pending').textContent).toContain('يتطلب إدارة/تسجيل يدوي');
+    await screen.findByTestId('recording-status-s-pending');
+    expect(screen.queryByTestId('cohost-status-s-pending')).toBeNull();
+    expect(screen.queryByText(/يتطلب إدارة\/تسجيل يدوي/)).toBeNull();
     expect(screen.getByTestId('cohost-status-s-synced').textContent).toContain('مضيف مساعد مفعّل');
     expect(screen.getByTestId('cohost-status-s-notfound').textContent).toContain('تعذر تعيين المضيف المساعد');
 
     expect(screen.getByTestId('recording-status-s-pending').textContent).toContain('بانتظار التسجيل');
-    expect(screen.getByTestId('recording-status-s-pending').textContent).toContain('الفحص القادم');
+    expect(screen.getByTestId('recording-status-s-pending').textContent).not.toContain('الفحص القادم');
     expect(screen.getByTestId('recording-status-s-synced').textContent).toContain('تم إرفاق التسجيل');
     expect(screen.getByTestId('recording-status-s-notfound').textContent).toContain('لم يُعثر على تسجيل');
     expect(screen.getByTestId('recording-status-s-failed').textContent).toContain('فشلت مزامنة التسجيل');

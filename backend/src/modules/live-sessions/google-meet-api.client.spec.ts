@@ -328,10 +328,11 @@ describe('GoogleMeetApiClient', () => {
 
       const [recUrl, recInit] = fetchMock.mock.calls[2];
       expect(String(recUrl)).toBe(
-        'https://meet.googleapis.com/v2/spaces/ABC123?updateMask=config.artifactConfig.recordingConfig.autoRecordingGeneration',
+        'https://meet.googleapis.com/v2/spaces/ABC123?updateMask=config.accessType,config.artifactConfig.recordingConfig.autoRecordingGeneration',
       );
       expect(JSON.parse(String(recInit?.body))).toEqual({
         config: {
+          accessType: 'OPEN',
           artifactConfig: {
             recordingConfig: { autoRecordingGeneration: 'ON' },
           },

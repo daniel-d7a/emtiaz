@@ -18,7 +18,7 @@ import {
   encryptGoogleToken,
   resolveGoogleTokenEncryptionKey,
 } from './google-token-crypto';
-import { isWithinAttendanceWindow } from './live-sessions.service';
+import { LiveSessionsService, isWithinAttendanceWindow } from './live-sessions.service';
 
 jest.setTimeout(120000);
 
@@ -816,6 +816,7 @@ describe('Live Sessions (Google Meet v1)', () => {
           mockResponse(403, { error: { message: 'Account not eligible for Meet API' } }),
         );
 
+      await testPool.query(`DELETE FROM inbox_notifications WHERE message LIKE '%Personal Pro Lecture%'`);
       const res = await teacherAgent
         .post(`/api/teacher/groups/${world.group1}/live-sessions`)
         .send({
@@ -833,14 +834,21 @@ describe('Live Sessions (Google Meet v1)', () => {
       expect(res.body.recordingSyncStatus).toBe('PENDING');
       expect(res.body.googleSpaceName).toBeNull();
 
-      // Teacher received an in-app alert about manual recording/co-host
+      // Manual-required warning is admin-only; teacher sees no API warning notification
       const teacherInbox = await teacherAgent.get('/api/notifications');
       expect(teacherInbox.status).toBe(200);
       expect(
         teacherInbox.body.some((n: any) =>
           String(n.message).includes('Personal Pro Lecture'),
         ),
-      ).toBe(true);
+      ).toBe(false);
+
+      const adminInbox = await testPool.query(
+        `SELECT message FROM inbox_notifications WHERE user_id = $1 AND message LIKE '%Personal Pro Lecture%'`,
+        [adminUserId],
+      );
+      expect(adminInbox.rowCount).toBeGreaterThan(0);
+      expect(String(adminInbox.rows[0].message)).toContain('MANUAL_REQUIRED');
     });
 
     it('enforces plan gate for Google Meet while allowing manual links, and enforces monthly cap', async () => {
@@ -1103,7 +1111,7 @@ describe('Live Sessions (Google Meet v1)', () => {
       expect(forbidden.status).toBe(403);
     });
 
-    it('notifies teacher when assignCohost succeeds but enableAutoRecording fails (cohostStatus = FAILED)', async () => {
+    it('notifies admins but not teacher when assignCohost succeeds but enableAutoRecording fails (cohostStatus = FAILED)', async () => {
       const start = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
       const end = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
 
@@ -1121,6 +1129,7 @@ describe('Live Sessions (Google Meet v1)', () => {
           mockResponse(500, { error: { message: 'Transient Meet API error' } }),
         );
 
+      await testPool.query(`DELETE FROM inbox_notifications WHERE message LIKE '%AutoRec Failure Warning Session%'`);
       const res = await teacherAgent
         .post(`/api/teacher/groups/${world.group1}/live-sessions`)
         .send({
@@ -1140,7 +1149,14 @@ describe('Live Sessions (Google Meet v1)', () => {
         teacherInbox.body.some((n: any) =>
           String(n.message).includes('AutoRec Failure Warning Session'),
         ),
-      ).toBe(true);
+      ).toBe(false);
+
+      const adminInbox = await testPool.query(
+        `SELECT message FROM inbox_notifications WHERE user_id = $1 AND message LIKE '%AutoRec Failure Warning Session%'`,
+        [adminUserId],
+      );
+      expect(adminInbox.rowCount).toBeGreaterThan(0);
+      expect(String(adminInbox.rows[0].message)).toContain('FAILED');
     });
 
     it('does not refund monthly quota when deleting a google_calendar session created via createSession', async () => {
@@ -1275,6 +1291,121 @@ describe('Live Sessions (Google Meet v1)', () => {
       expect(new Date(updatedNotFound.body.recordingSyncNextAt).getTime()).toBe(
         new Date(futureEnd2).getTime() + 30 * 60_000,
       );
+    });
+
+    it('notifies admins via in-app and email with meeting details on every live session create and reschedule', async () => {
+      const start = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
+      const end = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+      const manualUrl = 'https://meet.google.com/man-ual9-901';
+
+      await testPool.query(
+        `DELETE FROM inbox_notifications WHERE message LIKE '%Admin Notify Every Session%'`,
+      );
+      await testPool.query(
+        `DELETE FROM notifications WHERE message LIKE '%Admin Notify Every Session%'`,
+      );
+
+      const created = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'Admin Notify Every Session',
+          meetingUrl: manualUrl,
+          lessonId: world.lesson1,
+          startsAt: start,
+          endsAt: end,
+          teacherTimezone: 'Asia/Muscat',
+        });
+      expect(created.status).toBe(201);
+
+      const adminInbox = await testPool.query(
+        `SELECT message FROM inbox_notifications WHERE user_id = $1 AND message LIKE '%Admin Notify Every Session%'`,
+        [adminUserId],
+      );
+      expect(adminInbox.rowCount).toBe(1);
+      expect(String(adminInbox.rows[0].message)).toContain(manualUrl);
+
+      const adminEmail = await testPool.query(
+        `SELECT channel, type, message FROM notifications WHERE channel = 'email' AND type = 'ADMIN' AND message LIKE '%Admin Notify Every Session%'`,
+      );
+      expect(adminEmail.rowCount).toBeGreaterThan(0);
+      expect(String(adminEmail.rows[0].message)).toContain(manualUrl);
+
+      // Rescheduling also notifies admins
+      const newStart = new Date(Date.now() + 4 * 60 * 60_000).toISOString();
+      const newEnd = new Date(Date.now() + 5 * 60 * 60_000).toISOString();
+      const patched = await teacherAgent
+        .patch(`/api/teacher/live-sessions/${created.body.id}`)
+        .send({ startsAt: newStart, endsAt: newEnd });
+      expect(patched.status).toBe(200);
+
+      const adminInboxAfterPatch = await testPool.query(
+        `SELECT message FROM inbox_notifications WHERE user_id = $1 AND message LIKE '%Admin Notify Every Session%'`,
+        [adminUserId],
+      );
+      expect(adminInboxAfterPatch.rowCount).toBe(2);
+      expect(
+        adminInboxAfterPatch.rows.some((r: any) =>
+          String(r.message).includes('تعديل موعد حصة مباشرة'),
+        ),
+      ).toBe(true);
+    });
+
+    it('sends a 1-minute pre-start admin notification once and ignores stale reschedules', async () => {
+      const liveSessionsService = app.get(LiveSessionsService);
+      const start = new Date(Date.now() + 45_000).toISOString();
+      const end = new Date(Date.now() + 60 * 60_000).toISOString();
+      const meetUrl = 'https://meet.google.com/rem-ind1-min';
+
+      await testPool.query(
+        `DELETE FROM inbox_notifications WHERE message LIKE '%One Minute Reminder Session%'`,
+      );
+      await testPool.query(
+        `DELETE FROM notifications WHERE message LIKE '%One Minute Reminder Session%'`,
+      );
+
+      const created = await teacherAgent
+        .post(`/api/teacher/groups/${world.group1}/live-sessions`)
+        .send({
+          title: 'One Minute Reminder Session',
+          meetingUrl: meetUrl,
+          lessonId: world.lesson1,
+          startsAt: start,
+          endsAt: end,
+          teacherTimezone: 'Asia/Muscat',
+        });
+      expect(created.status).toBe(201);
+
+      const sentCount = await liveSessionsService.sweepDueAdminStartReminders();
+      expect(sentCount).toBeGreaterThanOrEqual(1);
+
+      const adminReminderInbox = await testPool.query(
+        `SELECT message FROM inbox_notifications WHERE user_id = $1 AND message LIKE '%تبدأ خلال دقيقة%' AND message LIKE '%One Minute Reminder Session%'`,
+        [adminUserId],
+      );
+      expect(adminReminderInbox.rowCount).toBe(1);
+      expect(String(adminReminderInbox.rows[0].message)).toContain(meetUrl);
+
+      const adminReminderEmail = await testPool.query(
+        `SELECT message FROM notifications WHERE channel = 'email' AND type = 'ADMIN' AND message LIKE '%تبدأ خلال دقيقة%' AND message LIKE '%One Minute Reminder Session%'`,
+      );
+      expect(adminReminderEmail.rowCount).toBeGreaterThan(0);
+
+      // Re-sweeping does not send duplicate reminder
+      const secondSweep = await liveSessionsService.sweepDueAdminStartReminders();
+      expect(secondSweep).toBe(0);
+
+      const afterSecondSweep = await testPool.query(
+        `SELECT message FROM inbox_notifications WHERE user_id = $1 AND message LIKE '%تبدأ خلال دقيقة%' AND message LIKE '%One Minute Reminder Session%'`,
+        [adminUserId],
+      );
+      expect(afterSecondSweep.rowCount).toBe(1);
+
+      // Stale expectedStartsAtMs is ignored
+      const staleOk = await liveSessionsService.processAdminStartReminder({
+        sessionId: created.body.id,
+        expectedStartsAtMs: new Date(start).getTime() + 60_000,
+      });
+      expect(staleOk).toBe(false);
     });
   });
 });

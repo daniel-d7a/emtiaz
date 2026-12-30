@@ -1281,17 +1281,8 @@ const dict = {
   },
   liveSessionUpgradePlan: { ar: 'ترقية الخطة', en: 'Upgrade plan' },
   liveSessionCohostAssigned: { ar: 'مضيف مساعد مفعّل', en: 'Co-host assigned' },
-  liveSessionCohostManualRequired: {
-    ar: 'يتطلب إدارة/تسجيل يدوي',
-    en: 'Manual host/record needed',
-  },
-  liveSessionCohostManualRequiredHint: {
-    ar: 'حساب المنصة الشخصي لا يدعم تعيين مضيف مساعد أو التسجيل التلقائي عبر API. افتح الاجتماع من تقويمك وابدأ التسجيل يدوياً، وستتم مزامنته تلقائياً بعد الانتهاء.',
-    en: 'The connected personal Google Pro host account does not support API co-host assignment or auto-recording. Start recording manually during the call; Emtiaz will sync it automatically afterward.',
-  },
   liveSessionCohostFailed: { ar: 'تعذر تعيين المضيف المساعد', en: 'Co-host assignment failed' },
   recordingStatusPending: { ar: 'بانتظار التسجيل', en: 'Waiting for recording' },
-  recordingStatusNextCheck: { ar: 'الفحص القادم', en: 'Next check' },
   recordingStatusSynced: { ar: 'تم إرفاق التسجيل', en: 'Recording attached' },
   recordingStatusNotFound: { ar: 'لم يُعثر على تسجيل', en: 'No recording found' },
   recordingStatusFailed: { ar: 'فشلت مزامنة التسجيل', en: 'Recording sync failed' },

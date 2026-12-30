@@ -6,8 +6,10 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  type OnModuleDestroy,
+  type OnModuleInit,
 } from '@nestjs/common';
-import { and, asc, count, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db';
 import {
@@ -32,6 +34,10 @@ import { TeacherEntitlementsService } from '../teacher/teacher-entitlements.serv
 import { countTeacherMonthlyGoogleMeetSessions } from '../teacher/teacher-usage.queries';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
+import { NotificationSettingsService } from '../notifications/notification-settings.service';
+import { TelegramSender } from '../notifications/telegram.sender';
+import { JobsService } from '../jobs/jobs.service';
+import { RedisService } from '../redis/redis.service';
 import { GoogleMeetApiClient } from './google-meet-api.client';
 import { GoogleOAuthService } from './google-oauth.service';
 import { RecordingSyncService } from './recording-sync.service';
@@ -51,6 +57,21 @@ import type {
 const ATTENDANCE_WINDOW_BEFORE_MS = 15 * 60 * 1000;
 const ATTENDANCE_WINDOW_AFTER_MS = 30 * 60 * 1000;
 const INITIAL_RECORDING_SYNC_DELAY_MS = 30 * 60 * 1000;
+
+export const JOB_ADMIN_START_REMINDER = 'live-session.admin-start-reminder';
+export const ADMIN_START_REMINDER_LEAD_MS = 60 * 1000;
+const ADMIN_REMINDER_SWEEP_INTERVAL_MS = 15 * 1000;
+const ADMIN_REMINDER_LATE_GRACE_MS = 2 * 60 * 1000;
+const ADMIN_REMINDER_DEDUPE_TTL_MS = 10 * 60 * 1000;
+
+export interface AdminStartReminderPayload {
+  sessionId: string;
+  expectedStartsAtMs: number;
+}
+
+export function getAdminStartReminderJobId(sessionId: string, startsAtMs: number): string {
+  return `live-session-admin-reminder-${sessionId}-${startsAtMs}`;
+}
 
 function isInvalidCalendarEmail(email: string | null | undefined): boolean {
   if (!email) return true;
@@ -101,8 +122,12 @@ export function isWithinAttendanceWindow(
 }
 
 @Injectable()
-export class LiveSessionsService {
+export class LiveSessionsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(LiveSessionsService.name);
+  private readonly trackedReminderJobIds = new Map<string, Set<string>>();
+  private readonly sentReminderKeys = new Map<string, number>();
+  private reminderSweepTimer: ReturnType<typeof setInterval> | null = null;
+  private reminderSweepInProgress = false;
 
   constructor(
     private readonly notifications: NotificationsService,
@@ -111,7 +136,37 @@ export class LiveSessionsService {
     @Optional() private readonly dispatcher?: NotificationDispatcherService,
     @Optional() private readonly entitlements?: TeacherEntitlementsService,
     @Optional() private readonly recordingSync?: RecordingSyncService,
+    @Optional() private readonly telegram?: TelegramSender,
+    @Optional() private readonly notificationSettings?: NotificationSettingsService,
+    @Optional() private readonly jobs?: JobsService,
+    @Optional() private readonly redis?: RedisService,
   ) {}
+
+  onModuleInit(): void {
+    this.jobs?.registerHandler<AdminStartReminderPayload, void>(
+      JOB_ADMIN_START_REMINDER,
+      async (payload) => {
+        await this.processAdminStartReminder(payload);
+      },
+    );
+    if (process.env.NODE_ENV !== 'test' && !this.reminderSweepTimer) {
+      this.reminderSweepTimer = setInterval(() => {
+        void this.sweepDueAdminStartReminders().catch((err) => {
+          this.logger.warn(
+            `Periodic live-session admin start reminder sweep failed: ${sanitizeError(err)}`,
+          );
+        });
+      }, ADMIN_REMINDER_SWEEP_INTERVAL_MS);
+      this.reminderSweepTimer.unref?.();
+    }
+  }
+
+  onModuleDestroy(): void {
+    if (this.reminderSweepTimer) {
+      clearInterval(this.reminderSweepTimer);
+      this.reminderSweepTimer = null;
+    }
+  }
 
   private serializeSession(
     row: typeof liveSessions.$inferSelect,
@@ -168,6 +223,17 @@ export class LiveSessionsService {
     }
   }
 
+  private formatSessionEndTimeForNotification(endsAt: Date, timeZone: string): string {
+    try {
+      return new Intl.DateTimeFormat('ar-OM', {
+        timeStyle: 'short',
+        timeZone,
+      }).format(endsAt);
+    } catch {
+      return endsAt.toISOString();
+    }
+  }
+
   private async assertTeacherOwnsGroup(teacherId: string, groupId: string) {
     const [row] = await db
       .select({ group: groups, course: courses })
@@ -213,9 +279,13 @@ export class LiveSessionsService {
     return row;
   }
 
-  private async resolveTeacherCalendarEmail(teacherId: string): Promise<string | null> {
+  private async resolveTeacherInfo(teacherId: string): Promise<{
+    name: string;
+    calendarEmail: string | null;
+  } | null> {
     const [teacher] = await db
       .select({
+        name: users.name,
         email: users.email,
         googleCalendarEmail: users.googleCalendarEmail,
       })
@@ -224,21 +294,78 @@ export class LiveSessionsService {
       .limit(1);
     if (!teacher) return null;
     const preferred = teacher.googleCalendarEmail?.trim() || teacher.email?.trim() || '';
-    return preferred ? preferred.toLowerCase() : null;
+    return {
+      name: teacher.name?.trim() || 'معلم',
+      calendarEmail: preferred ? preferred.toLowerCase() : null,
+    };
   }
 
-  private async notifyManualRequired(teacherId: string, sessionTitle: string): Promise<void> {
-    const teacherMsg =
-      `تم إنشاء رابط Google Meet وإرسال دعوة التقويم لحصة «${sessionTitle}». ` +
-      `الحساب المتصل حالياً لا يدعم تعيين المضيف المساعد أو التسجيل التلقائي — يرجى بدء التسجيل يدوياً داخل الحصة.`;
-    const adminMsg =
-      `تنبيه Google Meet: تم إنشاء حصة «${sessionTitle}» بحالة MANUAL_REQUIRED (الحساب المتصل لا يدعم Meet REST API للتسجيل التلقائي أو المضيف المساعد).`;
+  private async resolveTeacherCalendarEmail(teacherId: string): Promise<string | null> {
+    const info = await this.resolveTeacherInfo(teacherId);
+    return info?.calendarEmail ?? null;
+  }
 
-    await this.notifications.sendInApp(teacherId, teacherMsg, 'SYSTEM');
+  private async notifyAdminsAboutLiveSession(params: {
+    event: 'created' | 'rescheduled' | 'starting_soon';
+    sessionTitle: string;
+    teacherName: string;
+    teacherEmail: string | null;
+    courseTitle: string;
+    groupName: string;
+    startsAt: Date;
+    endsAt: Date;
+    timeZone: string;
+    meetingUrl: string;
+    source: LiveSessionSource;
+    cohostStatus: LiveSessionCohostStatus;
+  }): Promise<void> {
+    const startLabel = this.formatSessionStartForNotification(params.startsAt, params.timeZone);
+    const endLabel = this.formatSessionEndTimeForNotification(params.endsAt, params.timeZone);
+    const needsManual =
+      params.cohostStatus === 'MANUAL_REQUIRED' || params.cohostStatus === 'FAILED';
+    const statusTag = needsManual ? ` [${params.cohostStatus}]` : '';
+    const header =
+      params.event === 'starting_soon'
+        ? `تبدأ خلال دقيقة: «${params.sessionTitle}»${statusTag}`
+        : params.event === 'created'
+          ? `حصة مباشرة جديدة: «${params.sessionTitle}»${statusTag}`
+          : `تعديل موعد حصة مباشرة: «${params.sessionTitle}»${statusTag}`;
+
+    const teacherLine = params.teacherEmail
+      ? `${params.teacherName} (${params.teacherEmail})`
+      : params.teacherName;
+    const sourceLabel = params.source === 'google_calendar' ? 'Google Meet' : 'رابط يدوي';
+    const actionHint =
+      params.event === 'starting_soon'
+        ? 'تذكير: افتح الاجتماع الآن واقبل المعلم وابدأ التسجيل.'
+        : needsManual
+          ? 'إجراء مطلوب: افتح الاجتماع في تقويم Google لجعله مفتوحاً، واقبل المعلم وابدأ التسجيل.'
+          : null;
+
+    const lines = [
+      header,
+      `المعلم: ${teacherLine}`,
+      `الدورة / المجموعة: ${params.courseTitle} — ${params.groupName}`,
+      `الموعد: ${startLabel} — ${endLabel} (${params.timeZone})`,
+      `النوع: ${sourceLabel}`,
+      `الرابط: ${params.meetingUrl}`,
+      ...(actionHint ? [actionHint] : []),
+    ];
+    const message = lines.join('\n');
+    const subject =
+      params.event === 'starting_soon'
+        ? `تبدأ خلال دقيقة: ${params.sessionTitle} (${startLabel})`
+        : params.event === 'created'
+          ? `حصة مباشرة جديدة: ${params.sessionTitle} (${startLabel})`
+          : `تعديل موعد حصة مباشرة: ${params.sessionTitle} (${startLabel})`;
 
     try {
       const admins = await db
-        .select({ id: users.id })
+        .select({
+          id: users.id,
+          email: users.email,
+          telegramChatId: users.telegramChatId,
+        })
         .from(users)
         .where(
           and(
@@ -247,13 +374,243 @@ export class LiveSessionsService {
             isNull(users.deletedAt),
           ),
         );
+      if (admins.length === 0) return;
+
+      const telegramEnabled = this.telegram
+        ? await this.notificationSettings
+            ?.isEnabled('telegram', 'ADMIN')
+            .catch(() => true) ?? true
+        : false;
+
       await Promise.all(
-        admins.map((admin) => this.notifications.sendInApp(admin.id, adminMsg, 'ADMIN')),
+        admins.flatMap((admin) => {
+          const tasks: Promise<unknown>[] = [
+            this.notifications.sendInApp(admin.id, message, 'ADMIN'),
+          ];
+          if (admin.email?.trim()) {
+            tasks.push(
+              this.notifications.sendEmail(admin.email.trim(), subject, message, 'ADMIN'),
+            );
+          }
+          if (telegramEnabled && this.telegram && admin.telegramChatId?.trim()) {
+            tasks.push(
+              this.telegram.sendMessage(admin.telegramChatId.trim(), message, 'ADMIN'),
+            );
+          }
+          return tasks;
+        }),
       );
     } catch (err) {
       this.logger.warn(
-        `Failed to notify admins about MANUAL_REQUIRED session: ${sanitizeError(err)}`,
+        `Failed to notify admins about live session "${params.sessionTitle}": ${sanitizeError(err)}`,
       );
+    }
+  }
+
+  private pruneExpiredSentReminderKeys(nowMs: number): void {
+    if (this.sentReminderKeys.size === 0) return;
+    for (const [key, expiresAtMs] of this.sentReminderKeys) {
+      if (expiresAtMs <= nowMs) {
+        this.sentReminderKeys.delete(key);
+      }
+    }
+  }
+
+  private trackReminderJobId(sessionId: string, jobId: string): void {
+    let set = this.trackedReminderJobIds.get(sessionId);
+    if (!set) {
+      set = new Set();
+      this.trackedReminderJobIds.set(sessionId, set);
+    }
+    set.add(jobId);
+  }
+
+  async scheduleAdminStartReminder(sessionId: string, startsAt: Date): Promise<boolean> {
+    const startsAtMs = startsAt.getTime();
+    const nowMs = Date.now();
+    if (startsAtMs <= nowMs) {
+      return false;
+    }
+
+    if (!this.jobs?.isQueueEnabled) {
+      return false;
+    }
+
+    const jobId = getAdminStartReminderJobId(sessionId, startsAtMs);
+    const delay = Math.max(0, startsAtMs - ADMIN_START_REMINDER_LEAD_MS - nowMs);
+
+    const staleIds = new Set<string>([
+      jobId,
+      ...(this.trackedReminderJobIds.get(sessionId) ?? []),
+    ]);
+    for (const staleId of staleIds) {
+      try {
+        await this.jobs.removeJob(staleId);
+      } catch (err) {
+        this.logger.warn(
+          `Could not remove stale admin start reminder job ${staleId}: ${sanitizeError(err)}`,
+        );
+      }
+    }
+
+    this.trackReminderJobId(sessionId, jobId);
+    await this.jobs.enqueue<AdminStartReminderPayload>(
+      JOB_ADMIN_START_REMINDER,
+      { sessionId, expectedStartsAtMs: startsAtMs },
+      {
+        jobId,
+        delay,
+        attempts: 2,
+        removeOnComplete: true,
+        removeOnFail: 200,
+      },
+    );
+    return true;
+  }
+
+  async cancelAdminStartReminder(sessionId: string, startsAt?: Date): Promise<boolean> {
+    const candidateIds = new Set<string>(this.trackedReminderJobIds.get(sessionId) ?? []);
+    if (startsAt) {
+      candidateIds.add(getAdminStartReminderJobId(sessionId, startsAt.getTime()));
+    }
+    this.trackedReminderJobIds.delete(sessionId);
+
+    if (!this.jobs?.isQueueEnabled || candidateIds.size === 0) {
+      return false;
+    }
+
+    let removedAny = false;
+    for (const jobId of candidateIds) {
+      try {
+        if (await this.jobs.removeJob(jobId)) {
+          removedAny = true;
+        }
+      } catch (err) {
+        this.logger.warn(
+          `Could not cancel admin start reminder job ${jobId}: ${sanitizeError(err)}`,
+        );
+      }
+    }
+    return removedAny;
+  }
+
+  async processAdminStartReminder(payload: AdminStartReminderPayload): Promise<boolean> {
+    const [row] = await db
+      .select({
+        session: liveSessions,
+        groupName: groups.name,
+        courseTitle: courses.title,
+      })
+      .from(liveSessions)
+      .innerJoin(groups, eq(liveSessions.groupId, groups.id))
+      .innerJoin(courses, eq(groups.courseId, courses.id))
+      .where(
+        and(
+          eq(liveSessions.id, payload.sessionId),
+          isNull(groups.deletedAt),
+          isNull(courses.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!row) return false;
+    const { session } = row;
+    if (session.startsAt.getTime() !== payload.expectedStartsAtMs) {
+      return false;
+    }
+
+    const nowMs = Date.now();
+    if (session.endsAt.getTime() <= nowMs) {
+      return false;
+    }
+
+    this.pruneExpiredSentReminderKeys(nowMs);
+    const dedupeKey = `${session.id}:${payload.expectedStartsAtMs}`;
+    if (this.sentReminderKeys.has(dedupeKey)) {
+      return false;
+    }
+
+    if (this.redis?.isEnabled) {
+      const acquired = await this.redis.acquireLock(
+        `live-session:admin-start-reminder:${dedupeKey}`,
+        ADMIN_REMINDER_DEDUPE_TTL_MS,
+      );
+      if (!acquired) {
+        this.sentReminderKeys.set(dedupeKey, nowMs + ADMIN_REMINDER_DEDUPE_TTL_MS);
+        return false;
+      }
+    }
+
+    this.sentReminderKeys.set(dedupeKey, nowMs + ADMIN_REMINDER_DEDUPE_TTL_MS);
+
+    const teacherInfo = await this.resolveTeacherInfo(session.teacherId);
+    await this.notifyAdminsAboutLiveSession({
+      event: 'starting_soon',
+      sessionTitle: session.title,
+      teacherName: teacherInfo?.name ?? 'معلم',
+      teacherEmail: teacherInfo?.calendarEmail ?? null,
+      courseTitle: row.courseTitle,
+      groupName: row.groupName,
+      startsAt: session.startsAt,
+      endsAt: session.endsAt,
+      timeZone: session.teacherTimezone,
+      meetingUrl: session.meetingUrl,
+      source: session.source as LiveSessionSource,
+      cohostStatus: session.cohostStatus as LiveSessionCohostStatus,
+    });
+    return true;
+  }
+
+  /**
+   * Catches live sessions starting within 1 minute (covers Redis-less deployments
+   * and missed BullMQ jobs after Redis restarts).
+   */
+  async sweepDueAdminStartReminders(limit = 50): Promise<number> {
+    if (this.reminderSweepInProgress) return 0;
+    this.reminderSweepInProgress = true;
+    try {
+      const nowMs = Date.now();
+      const windowStart = new Date(nowMs - ADMIN_REMINDER_LATE_GRACE_MS);
+      const windowEnd = new Date(nowMs + ADMIN_START_REMINDER_LEAD_MS);
+      const nowDate = new Date(nowMs);
+
+      const due = await db
+        .select({
+          id: liveSessions.id,
+          startsAt: liveSessions.startsAt,
+        })
+        .from(liveSessions)
+        .innerJoin(groups, eq(liveSessions.groupId, groups.id))
+        .innerJoin(courses, eq(groups.courseId, courses.id))
+        .where(
+          and(
+            isNull(groups.deletedAt),
+            isNull(courses.deletedAt),
+            gte(liveSessions.startsAt, windowStart),
+            lte(liveSessions.startsAt, windowEnd),
+            gt(liveSessions.endsAt, nowDate),
+          ),
+        )
+        .orderBy(asc(liveSessions.startsAt))
+        .limit(limit);
+
+      let sent = 0;
+      for (const row of due) {
+        try {
+          const ok = await this.processAdminStartReminder({
+            sessionId: row.id,
+            expectedStartsAtMs: row.startsAt.getTime(),
+          });
+          if (ok) sent += 1;
+        } catch (err) {
+          this.logger.warn(
+            `Failed to send admin start reminder for session ${row.id}: ${sanitizeError(err)}`,
+          );
+        }
+      }
+      return sent;
+    } finally {
+      this.reminderSweepInProgress = false;
     }
   }
 
@@ -541,15 +898,36 @@ export class LiveSessionsService {
           );
         }
       }
-      if (cohostStatus === 'MANUAL_REQUIRED' || cohostStatus === 'FAILED') {
-        try {
-          await this.notifyManualRequired(teacherId, created.title);
-        } catch (err) {
-          this.logger.warn(
-            `Failed to notify manual recording requirement for session ${created.id}: ${sanitizeError(err)}`,
-          );
-        }
-      }
+    }
+
+    try {
+      const teacherInfo = await this.resolveTeacherInfo(teacherId);
+      await this.notifyAdminsAboutLiveSession({
+        event: 'created',
+        sessionTitle: created.title,
+        teacherName: teacherInfo?.name ?? 'معلم',
+        teacherEmail: teacherInfo?.calendarEmail ?? null,
+        courseTitle: course.title,
+        groupName: group.name,
+        startsAt: created.startsAt,
+        endsAt: created.endsAt,
+        timeZone: created.teacherTimezone,
+        meetingUrl: created.meetingUrl,
+        source: created.source as LiveSessionSource,
+        cohostStatus: created.cohostStatus as LiveSessionCohostStatus,
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Failed to notify admins about created session ${created.id}: ${sanitizeError(err)}`,
+      );
+    }
+
+    try {
+      await this.scheduleAdminStartReminder(created.id, created.startsAt);
+    } catch (err) {
+      this.logger.warn(
+        `Failed to schedule admin start reminder for session ${created.id}: ${sanitizeError(err)}`,
+      );
     }
 
     try {
@@ -731,6 +1109,41 @@ export class LiveSessionsService {
       }
     }
 
+    if (startsAtChanged || endsAtChanged) {
+      try {
+        const teacherInfo = await this.resolveTeacherInfo(teacherId);
+        await this.notifyAdminsAboutLiveSession({
+          event: 'rescheduled',
+          sessionTitle: freshUpdated.title,
+          teacherName: teacherInfo?.name ?? 'معلم',
+          teacherEmail: teacherInfo?.calendarEmail ?? null,
+          courseTitle: course.title,
+          groupName: group.name,
+          startsAt: freshUpdated.startsAt,
+          endsAt: freshUpdated.endsAt,
+          timeZone: freshUpdated.teacherTimezone,
+          meetingUrl: freshUpdated.meetingUrl,
+          source: freshUpdated.source as LiveSessionSource,
+          cohostStatus: freshUpdated.cohostStatus as LiveSessionCohostStatus,
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Failed to notify admins about rescheduled session ${freshUpdated.id}: ${sanitizeError(err)}`,
+        );
+      }
+    }
+
+    if (startsAtChanged) {
+      try {
+        await this.cancelAdminStartReminder(session.id, session.startsAt);
+        await this.scheduleAdminStartReminder(freshUpdated.id, freshUpdated.startsAt);
+      } catch (err) {
+        this.logger.warn(
+          `Failed to reschedule admin start reminder for session ${freshUpdated.id}: ${sanitizeError(err)}`,
+        );
+      }
+    }
+
     const counts = await this.getJoinCounts([freshUpdated.id]);
     return this.serializeSession(freshUpdated, counts.get(freshUpdated.id) ?? 0, {
       lessonTitle,
@@ -754,6 +1167,7 @@ export class LiveSessionsService {
     }
 
     await this.recordingSync?.cancelSync(session.id);
+    await this.cancelAdminStartReminder(session.id, session.startsAt);
 
     await db.delete(liveSessions).where(eq(liveSessions.id, sessionId));
 

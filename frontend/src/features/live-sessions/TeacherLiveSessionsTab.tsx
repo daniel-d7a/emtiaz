@@ -27,6 +27,7 @@ import {
   ConfirmDialog,
   EmptyState,
   ErrorBox,
+  IconButton,
   Sheet,
   Skeleton,
 } from '../../components/ui';
@@ -253,7 +254,7 @@ export function TeacherLiveSessionsTab({ groupId }: { groupId: string }) {
                       )}
                     </div>
 
-                    <SessionSyncMetadata session={session} browserTz={browserTz} />
+                    <SessionSyncMetadata session={session} />
 
                     {tzDiffers && (
                       <p className="mt-1 text-xs text-ink-soft">
@@ -308,23 +309,17 @@ export function TeacherLiveSessionsTab({ groupId }: { groupId: string }) {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="ghost"
-                      className="!min-h-10 !px-3 text-sm"
-                      onClick={() => openEdit(session)}
-                    >
-                      <Pencil size={15} className="inline me-1.5" />
-                      {t('edit')}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      className="!min-h-10 !px-3 text-sm text-danger hover:border-danger"
+                    <IconButton label={t('edit')} onClick={() => openEdit(session)}>
+                      <Pencil size={16} />
+                    </IconButton>
+                    <IconButton
+                      label={t('delete')}
                       onClick={() => setDeletingSession(session)}
                       disabled={deleteMutation.isPending}
+                      tone="danger"
                     >
-                      <Trash2 size={15} className="inline me-1.5" />
-                      {t('delete')}
-                    </Button>
+                      <Trash2 size={16} />
+                    </IconButton>
                   </div>
                 </div>
               </Card>
@@ -368,15 +363,10 @@ export function TeacherLiveSessionsTab({ groupId }: { groupId: string }) {
   );
 }
 
-function SessionSyncMetadata({
-  session,
-  browserTz,
-}: {
-  session: LiveSessionDto;
-  browserTz: string;
-}) {
-  const { t, lang } = useLang();
-  const hasCohost = session.cohostStatus !== 'NOT_APPLICABLE';
+function SessionSyncMetadata({ session }: { session: LiveSessionDto }) {
+  const { t } = useLang();
+  const hasCohost =
+    session.cohostStatus === 'ASSIGNED' || session.cohostStatus === 'FAILED';
   const hasRecording = session.recordingSyncStatus !== 'NOT_APPLICABLE';
 
   if (!hasCohost && !hasRecording) return null;
@@ -386,17 +376,10 @@ function SessionSyncMetadata({
       {hasCohost && (
         <span
           data-testid={`cohost-status-${session.id}`}
-          title={
-            session.cohostStatus === 'MANUAL_REQUIRED'
-              ? t('liveSessionCohostManualRequiredHint')
-              : undefined
-          }
           className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 font-semibold ${
             session.cohostStatus === 'ASSIGNED'
               ? 'border-primary/20 bg-primary-light/60 text-primary-dark'
-              : session.cohostStatus === 'MANUAL_REQUIRED'
-                ? 'border-secondary/30 bg-secondary-light/70 text-secondary'
-                : 'border-danger/30 bg-danger-light text-danger'
+              : 'border-danger/30 bg-danger-light text-danger'
           }`}
         >
           {session.cohostStatus === 'ASSIGNED' ? (
@@ -407,9 +390,7 @@ function SessionSyncMetadata({
           <span>
             {session.cohostStatus === 'ASSIGNED'
               ? t('liveSessionCohostAssigned')
-              : session.cohostStatus === 'MANUAL_REQUIRED'
-                ? t('liveSessionCohostManualRequired')
-                : t('liveSessionCohostFailed')}
+              : t('liveSessionCohostFailed')}
           </span>
         </span>
       )}
@@ -443,19 +424,7 @@ function SessionSyncMetadata({
                   ? t('recordingStatusNotFound')
                   : t('recordingStatusFailed')}
           </span>
-          {session.recordingSyncStatus === 'PENDING' && session.recordingSyncNextAt && (
-            <span className="font-normal opacity-80">
-              · {t('recordingStatusNextCheck')}:{' '}
-              {formatDateTimeInZone(session.recordingSyncNextAt, lang, browserTz)}
-            </span>
-          )}
         </span>
-      )}
-
-      {session.cohostStatus === 'MANUAL_REQUIRED' && (
-        <p className="w-full text-[11px] leading-relaxed text-ink-soft">
-          {t('liveSessionCohostManualRequiredHint')}
-        </p>
       )}
     </div>
   );

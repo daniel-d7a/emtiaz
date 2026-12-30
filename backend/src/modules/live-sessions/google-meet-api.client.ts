@@ -469,12 +469,13 @@ export class GoogleMeetApiClient {
     try {
       const headers = await this.getAuthHeaders(true);
       const res = await fetch(
-        `${MEET_API_BASE}/${trimmedSpace}?updateMask=config.artifactConfig.recordingConfig.autoRecordingGeneration`,
+        `${MEET_API_BASE}/${trimmedSpace}?updateMask=config.accessType,config.artifactConfig.recordingConfig.autoRecordingGeneration`,
         {
           method: 'PATCH',
           headers,
           body: JSON.stringify({
             config: {
+              accessType: 'OPEN',
               artifactConfig: {
                 recordingConfig: {
                   autoRecordingGeneration: 'ON',
