@@ -25,19 +25,23 @@ const REDACTED_SECRET_PATHS = REDACTED_SECRET_FIELDS.flatMap((field) => [
   `*.*.${field}`,
 ]);
 
+export const LOG_REDACT_PATHS: string[] = [
+  'req.headers.cookie',
+  'req.headers.authorization',
+  'req.headers["x-telegram-bot-api-secret-token"]',
+  'req.headers["x-admin-mcp-key"]',
+  'res.headers["set-cookie"]',
+  '*.password',
+  '*.token',
+  '*.secret',
+  ...REDACTED_SECRET_PATHS,
+];
+
 export const logger = pino(
   {
     level: config.logLevel,
     redact: {
-      paths: [
-        'req.headers.cookie',
-        'req.headers.authorization',
-        'res.headers["set-cookie"]',
-        '*.password',
-        '*.token',
-        '*.secret',
-        ...REDACTED_SECRET_PATHS,
-      ],
+      paths: LOG_REDACT_PATHS,
       censor: '[redacted]',
     },
   },
