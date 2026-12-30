@@ -61,4 +61,20 @@ describe('AppConfig / parseEnv', () => {
     expect(cfg.env.ADMIN_MCP_ACTOR_EMAIL).toBe('ops@emtyazapp.com');
     expect(cfg.appUrl).toBe('https://app.emtyazapp.com');
   });
+
+  it('normalizes TELEGRAM_BOT_USERNAME and resolves telegramWebhookUrl with optional override', () => {
+    expect(new AppConfig({ TELEGRAM_BOT_USERNAME: '@EmtyazBot' }).telegramBotUsername).toBe('EmtyazBot');
+    expect(
+      new AppConfig({ TELEGRAM_BOT_USERNAME: 'https://t.me/EmtyazBot?start=abc' }).telegramBotUsername,
+    ).toBe('EmtyazBot');
+    expect(
+      new AppConfig({ BETTER_AUTH_URL: 'https://emtyazapp.com/api/auth/' }).telegramWebhookUrl,
+    ).toBe('https://emtyazapp.com/api/public/telegram/webhook');
+    expect(
+      new AppConfig({
+        BETTER_AUTH_URL: 'https://emtyazapp.com',
+        TELEGRAM_WEBHOOK_URL: 'https://api.emtyazapp.com/api/public/telegram/webhook/',
+      }).telegramWebhookUrl,
+    ).toBe('https://api.emtyazapp.com/api/public/telegram/webhook');
+  });
 });

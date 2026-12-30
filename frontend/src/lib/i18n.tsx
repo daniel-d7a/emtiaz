@@ -1602,9 +1602,10 @@ const dict = {
   sendTestMessage: { ar: 'إرسال رسالة تجريبية', en: 'Send Test Message' },
   telegramTestSent: { ar: 'تم إرسال رسالة تجريبية إلى تيليجرام.', en: 'Test message sent to Telegram.' },
   telegramConnectSteps: {
-    ar: 'اضغط الرابط لفتح بوت امتياز ثم اضغط «بدء / Start»، أو أرسل الرمز التالي للبوت:',
-    en: 'Open the Emtyaz bot link and press Start, or send this code to the bot:',
+    ar: 'اضغط لفتح بوت امتياز ثم اضغط «بدء / Start». إن ظهر /start بدون الرمز في تيليجرام ولم يصلك تأكيد خلال ثوانٍ، انسخ الأمر أو الرمز التالي وأرسله للبوت:',
+    en: 'Open the Emtyaz bot and tap Start. If Telegram sends /start without the code and you do not get a confirmation within a few seconds, copy and send the command or code below:',
   },
+  openInTelegramApp: { ar: 'فتح في تطبيق تيليجرام', en: 'Open in Telegram app' },
   telegramChannelConnect: {
     ar: 'ربط قناة أو مجموعة تيليجرام (دون إنشاء بوت)',
     en: 'Connect a Telegram Channel or Group (No Bot Setup)',

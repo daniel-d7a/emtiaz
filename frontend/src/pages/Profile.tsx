@@ -84,6 +84,13 @@ export default function Profile() {
     enabled: user?.role === 'STUDENT' || user?.role === 'TEACHER',
   });
 
+  const showTelegram = !isDemoMode();
+  const telegramStatusQ = useQuery({
+    queryKey: ['telegram-status'],
+    queryFn: () => notificationsDispatcherApi.getTelegramStatus(),
+    enabled: showTelegram && user?.role === 'TEACHER',
+  });
+
   if (user && !init) {
     setName(user.name);
     setCountry(user.country ?? 'OM');
@@ -216,12 +223,6 @@ export default function Profile() {
   };
 
   const isTeacher = user.role === 'TEACHER';
-  const showTelegram = !isDemoMode();
-  const telegramStatusQ = useQuery({
-    queryKey: ['telegram-status'],
-    queryFn: () => notificationsDispatcherApi.getTelegramStatus(),
-    enabled: showTelegram && isTeacher,
-  });
   const telegramConfigured = Boolean(telegramStatusQ.data?.botConfigured);
   const showSaveButton = !isTeacher || teacherTab === 'personal' || teacherTab === 'public';
 

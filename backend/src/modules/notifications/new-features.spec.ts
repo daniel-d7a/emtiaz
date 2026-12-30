@@ -357,5 +357,81 @@ describe('Arab countries, USD pricing, intro video, reviews, analytics, changelo
       (config.env as any).TELEGRAM_WEBHOOK_SECRET = prevSecret;
       (config.env as any).TELEGRAM_BOT_TOKEN = prevToken;
     }
+
+    // 6. Admin DM linking accepts bare code (with bidi chars) and wrong chat type does not burn token
+    const { session: admin } = await login(server, ADMIN.email, ADMIN.password);
+    const adminLink = await admin.post('/api/notifications/telegram/connect-link').expect(201);
+    expect(adminLink.body.code).toMatch(/^DM-/);
+
+    // Bare /start replies with helpful guidance
+    const bareStart = await request(server)
+      .post('/api/public/telegram/webhook')
+      .send({
+        message: {
+          chat: { id: 555666777, type: 'private', username: 'admin_tg' },
+          from: { username: 'admin_tg' },
+          text: '/start',
+        },
+      })
+      .expect(200);
+    expect(bareStart.body.handled).toBe(true);
+    expect(bareStart.body.linked).toBeUndefined();
+
+    // Sending DM code inside a group must NOT burn the token
+    await request(server)
+      .post('/api/public/telegram/webhook')
+      .send({
+        message: {
+          chat: { id: -100111222, type: 'group', title: 'Wrong chat' },
+          text: `/start ${adminLink.body.code}`,
+        },
+      })
+      .expect(200);
+
+    // Sending bare code with RTL bidi mark in private chat still links the admin
+    const adminLinked = await request(server)
+      .post('/api/public/telegram/webhook')
+      .send({
+        message: {
+          chat: { id: 555666777, type: 'private', username: 'admin_tg' },
+          from: { username: 'admin_tg' },
+          text: `\u200F${adminLink.body.code}\u200E`,
+        },
+      })
+      .expect(200);
+    expect(adminLinked.body).toEqual({ handled: true, linked: 'USER_DM' });
+
+    const adminStatus = await admin.get('/api/notifications/telegram/status').expect(200);
+    expect(adminStatus.body.linked).toBe(true);
+    expect(adminStatus.body.username).toBe('admin_tg');
+
+    // 7. Non-Emtyaz 2-letter codes in channels/groups are ignored rather than triggering invalid-token replies
+    const unrelatedCode = await request(server)
+      .post('/api/public/telegram/webhook')
+      .send({
+        channel_post: {
+          chat: { id: -100999888, type: 'channel', title: 'Physics Grade 10 Channel' },
+          text: 'AB-123456',
+        },
+      })
+      .expect(200);
+    expect(unrelatedCode.body).toEqual({ handled: false });
+
+    // 8. Telegram group -> supergroup migration updates the linked target chatId
+    await request(server)
+      .post('/api/public/telegram/webhook')
+      .send({
+        message: {
+          chat: { id: -100999888, type: 'group', title: 'Physics Grade 10 Channel' },
+          migrate_to_chat_id: -100777666555,
+        },
+      })
+      .expect(200);
+
+    const migratedTargets = await teacher
+      .get('/api/teacher/notifications/telegram/targets')
+      .expect(200);
+    expect(migratedTargets.body[0].chatId).toBe('-100777666555');
+    expect(migratedTargets.body[0].chatType).toBe('supergroup');
   });
 });

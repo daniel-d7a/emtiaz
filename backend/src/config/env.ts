@@ -69,6 +69,7 @@ export const envSchema = z.object({
   TELEGRAM_BOT_TOKEN: optionalString(),
   TELEGRAM_BOT_USERNAME: optionalString(),
   TELEGRAM_WEBHOOK_SECRET: optionalString(),
+  TELEGRAM_WEBHOOK_URL: optionalUrl(),
 
   SENTRY_DSN: optionalString(),
   SENTRY_ENVIRONMENT: optionalString(),
@@ -215,7 +216,22 @@ export class AppConfig {
   }
 
   get telegramBotUsername(): string | null {
-    return this.env.TELEGRAM_BOT_USERNAME?.replace(/^@/, '') ?? null;
+    const raw = this.env.TELEGRAM_BOT_USERNAME?.trim();
+    if (!raw) return null;
+    const cleaned = raw
+      .replace(/^https?:\/\/(?:t\.me|telegram\.me)\//i, '')
+      .replace(/^@+/, '')
+      .split(/[/?#]/)[0]
+      ?.trim();
+    return cleaned || null;
+  }
+
+  get telegramWebhookUrl(): string {
+    if (this.env.TELEGRAM_WEBHOOK_URL) {
+      return this.env.TELEGRAM_WEBHOOK_URL.replace(/\/$/, '');
+    }
+    const base = this.env.BETTER_AUTH_URL.replace(/\/api\/auth\/?$/, '').replace(/\/$/, '');
+    return `${base}/api/public/telegram/webhook`;
   }
 }
 

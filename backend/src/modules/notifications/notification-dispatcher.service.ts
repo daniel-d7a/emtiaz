@@ -1,4 +1,4 @@
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { Injectable, Optional, type OnModuleInit } from '@nestjs/common';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db } from '../../db';
 import {
@@ -12,6 +12,7 @@ import { JobsService } from '../jobs/jobs.service';
 import { NotificationsService } from './notifications.service';
 import { NotificationSettingsService } from './notification-settings.service';
 import { TelegramSender } from './telegram.sender';
+import { TelegramService } from './telegram.service';
 import {
   NOTIFICATION_CHANNELS,
   NOTIFICATION_EVENT_TYPES,
@@ -58,6 +59,7 @@ export class NotificationDispatcherService implements OnModuleInit {
     private readonly notifications: NotificationsService,
     private readonly globalSettings: NotificationSettingsService,
     private readonly telegram: TelegramSender,
+    @Optional() private readonly telegramService?: TelegramService,
   ) {}
 
   onModuleInit(): void {
@@ -91,10 +93,14 @@ export class NotificationDispatcherService implements OnModuleInit {
       }
     }
 
+    const telegramBotUsername = this.telegramService
+      ? await this.telegramService.ensureBotUsername()
+      : config.telegramBotUsername;
+
     return {
       rules,
       telegramBotConfigured: config.isTelegramConfigured,
-      telegramBotUsername: config.telegramBotUsername,
+      telegramBotUsername,
       whatsappConfigured: config.isWhatsAppCloudConfigured,
     };
   }

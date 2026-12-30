@@ -1,8 +1,10 @@
 import {
+  BadGatewayException,
   BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
+  type OnModuleInit,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
@@ -15,6 +17,7 @@ import {
   users,
 } from '../../db/schema';
 import { config } from '../../config/env';
+import { logger } from '../../lib/logger';
 import { TelegramSender } from './telegram.sender';
 import type {
   TelegramChannelLinkResponse,
@@ -37,11 +40,24 @@ export interface TelegramWebhookMessage {
   chat?: TelegramWebhookChat;
   from?: { username?: string; first_name?: string };
   text?: string;
+  migrate_to_chat_id?: number | string;
 }
 
 export interface TelegramWebhookUpdate {
   message?: TelegramWebhookMessage;
   channel_post?: TelegramWebhookMessage;
+}
+
+const BIDI_AND_ZERO_WIDTH_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+const TELEGRAM_WEBHOOK_SECRET_RE = /^[A-Za-z0-9_-]{1,256}$/;
+const TELEGRAM_API_TIMEOUT_MS = 10_000;
+const BOT_USERNAME_RETRY_COOLDOWN_MS = 60_000;
+
+function withTimeoutSignal(): AbortSignal | undefined {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(TELEGRAM_API_TIMEOUT_MS);
+  }
+  return undefined;
 }
 
 function generateShortCode(prefix: 'DM' | 'CH'): string {
@@ -50,8 +66,167 @@ function generateShortCode(prefix: 'DM' | 'CH'): string {
 }
 
 @Injectable()
-export class TelegramService {
+export class TelegramService implements OnModuleInit {
+  private resolvedBotUsername: string | null = null;
+  private botUsernamePromise: Promise<void> | null = null;
+  private lastBotUsernameFailureAt = 0;
+
   constructor(private readonly sender: TelegramSender) {}
+
+  onModuleInit(): void {
+    if (config.isTest || !config.isTelegramConfigured) return;
+    void this.syncBotAndWebhook();
+  }
+
+  getEffectiveBotUsername(): string | null {
+    return this.resolvedBotUsername ?? config.telegramBotUsername;
+  }
+
+  private async fetchBotUsername(): Promise<void> {
+    const token = config.env.TELEGRAM_BOT_TOKEN;
+    if (!token) return;
+
+    try {
+      const meRes = await fetch(`https://api.telegram.org/bot${token}/getMe`, {
+        signal: withTimeoutSignal(),
+      });
+      const meJson = (await meRes.json().catch(() => null)) as {
+        ok?: boolean;
+        result?: { username?: string };
+        description?: string;
+      } | null;
+      if (meRes.ok && meJson?.ok && meJson.result?.username) {
+        this.resolvedBotUsername = meJson.result.username.replace(/^@+/, '');
+        this.lastBotUsernameFailureAt = 0;
+        const envName = config.telegramBotUsername;
+        if (envName && envName.toLowerCase() !== this.resolvedBotUsername.toLowerCase()) {
+          logger.warn(
+            { envUsername: envName, resolvedUsername: this.resolvedBotUsername },
+            'TELEGRAM_BOT_USERNAME does not match bot token username; using username from getMe',
+          );
+        }
+      } else {
+        this.lastBotUsernameFailureAt = Date.now();
+        logger.warn(
+          { status: meRes.status, description: meJson?.description },
+          'Telegram getMe failed',
+        );
+      }
+    } catch (err) {
+      this.lastBotUsernameFailureAt = Date.now();
+      logger.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        'Telegram getMe request failed',
+      );
+    }
+  }
+
+  async ensureBotUsername(): Promise<string | null> {
+    if (this.resolvedBotUsername) return this.resolvedBotUsername;
+    if (config.isTest || !config.isTelegramConfigured) {
+      return config.telegramBotUsername;
+    }
+    if (!this.botUsernamePromise) {
+      if (Date.now() - this.lastBotUsernameFailureAt < BOT_USERNAME_RETRY_COOLDOWN_MS) {
+        return config.telegramBotUsername;
+      }
+      this.botUsernamePromise = this.fetchBotUsername().finally(() => {
+        this.botUsernamePromise = null;
+      });
+    }
+    await this.botUsernamePromise;
+    return this.getEffectiveBotUsername();
+  }
+
+  async syncBotAndWebhook(): Promise<void> {
+    const token = config.env.TELEGRAM_BOT_TOKEN;
+    if (!token) return;
+
+    await this.ensureBotUsername();
+
+    const secret = config.env.TELEGRAM_WEBHOOK_SECRET;
+    if (!secret) {
+      logger.error(
+        'TELEGRAM_BOT_TOKEN is set without TELEGRAM_WEBHOOK_SECRET; POST /api/public/telegram/webhook will reject all updates with 401.',
+      );
+      return;
+    }
+
+    if (!TELEGRAM_WEBHOOK_SECRET_RE.test(secret)) {
+      logger.error(
+        'TELEGRAM_WEBHOOK_SECRET has invalid characters or length for Telegram Bot API (allowed: A-Z, a-z, 0-9, _, -, 1-256 chars); skipping setWebhook.',
+      );
+      return;
+    }
+
+    if (!config.isProd && !config.env.TELEGRAM_WEBHOOK_URL) return;
+
+    const webhookUrl = config.telegramWebhookUrl;
+    if (
+      !webhookUrl.startsWith('https://') ||
+      /localhost|127\.0\.0\.1/i.test(webhookUrl)
+    ) {
+      logger.warn(
+        { webhookUrl },
+        'Skipping Telegram webhook auto-registration for non-public URL',
+      );
+      return;
+    }
+
+    try {
+      const infoRes = await fetch(`https://api.telegram.org/bot${token}/getWebhookInfo`, {
+        signal: withTimeoutSignal(),
+      });
+      const infoJson = (await infoRes.json().catch(() => null)) as {
+        ok?: boolean;
+        result?: {
+          url?: string;
+          pending_update_count?: number;
+          last_error_message?: string;
+        };
+      } | null;
+      if (infoJson?.ok && infoJson.result?.last_error_message) {
+        logger.warn(
+          {
+            currentUrl: infoJson.result.url ?? '',
+            pendingUpdateCount: infoJson.result.pending_update_count ?? 0,
+            lastError: infoJson.result.last_error_message,
+          },
+          'Telegram getWebhookInfo reported a previous delivery error',
+        );
+      }
+
+      // Always call setWebhook on boot because getWebhookInfo does not expose secret_token;
+      // this guarantees url, secret_token, and allowed_updates stay in sync without dropping pending updates.
+      const setRes = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: webhookUrl,
+          secret_token: secret,
+          allowed_updates: ['message', 'channel_post'],
+        }),
+        signal: withTimeoutSignal(),
+      });
+      const setJson = (await setRes.json().catch(() => null)) as {
+        ok?: boolean;
+        description?: string;
+      } | null;
+      if (setRes.ok && setJson?.ok) {
+        logger.info({ webhookUrl }, 'Telegram webhook synced');
+      } else {
+        logger.warn(
+          { webhookUrl, status: setRes.status, description: setJson?.description },
+          'Telegram setWebhook failed',
+        );
+      }
+    } catch (err) {
+      logger.warn(
+        { webhookUrl, err: err instanceof Error ? err.message : String(err) },
+        'Telegram webhook sync failed',
+      );
+    }
+  }
 
   async getUserStatus(userId: string): Promise<TelegramConnectionStatus> {
     const [user] = await db
@@ -64,9 +239,10 @@ export class TelegramService {
       .where(eq(users.id, userId))
       .limit(1);
 
+    const botUsername = await this.ensureBotUsername();
     return {
       botConfigured: config.isTelegramConfigured,
-      botUsername: config.telegramBotUsername,
+      botUsername,
       linked: Boolean(user?.telegramChatId),
       username: user?.telegramUsername ?? null,
       linkedAt: user?.telegramLinkedAt ? user.telegramLinkedAt.toISOString() : null,
@@ -85,7 +261,7 @@ export class TelegramService {
       expiresAt,
     });
 
-    const botUsername = config.telegramBotUsername;
+    const botUsername = await this.ensureBotUsername();
     return {
       botConfigured: config.isTelegramConfigured,
       botUsername,
@@ -124,6 +300,9 @@ export class TelegramService {
       `مرحباً ${user.name} 👋\nهذه رسالة تجريبية من منصة امتياز لتأكيد تفعيل إشعارات تيليجرام.`,
       'SYSTEM',
     );
+    if (!res.ok) {
+      throw new BadGatewayException(res.error ?? 'Failed to send Telegram test message');
+    }
     return { ok: res.ok, status: res.status };
   }
 
@@ -184,7 +363,7 @@ export class TelegramService {
       expiresAt,
     });
 
-    const botUsername = config.telegramBotUsername;
+    const botUsername = await this.ensureBotUsername();
     return {
       botConfigured: config.isTelegramConfigured,
       botUsername,
@@ -221,6 +400,9 @@ export class TelegramService {
       `📢 رسالة تجريبية من منصة امتياز لتأكيد ربط «${target.title}» بنجاح.`,
       'SYSTEM',
     );
+    if (!res.ok) {
+      throw new BadGatewayException(res.error ?? 'Failed to send Telegram test message');
+    }
     return { ok: res.ok, status: res.status };
   }
 
@@ -233,22 +415,90 @@ export class TelegramService {
     update: TelegramWebhookUpdate,
   ): Promise<{ handled: boolean; linked?: 'USER_DM' | 'TEACHER_CHANNEL' }> {
     const msg = update.message ?? update.channel_post;
-    if (!msg?.chat?.id || !msg.text) return { handled: false };
+    if (!msg?.chat?.id) return { handled: false };
 
-    const text = msg.text.trim();
-    const match = text.match(/^\/(?:start|link)(?:@[A-Za-z0-9_]+)?\s+([A-Z]{2}-[A-F0-9]{6,20})/i);
-    if (!match) return { handled: false };
-
-    const code = match[1].toUpperCase();
     const chatId = String(msg.chat.id);
+    if (msg.migrate_to_chat_id) {
+      const newChatId = String(msg.migrate_to_chat_id);
+      await db
+        .update(telegramTargets)
+        .set({ chatId: newChatId, chatType: 'supergroup' })
+        .where(eq(telegramTargets.chatId, chatId));
+      logger.info({ oldChatId: chatId, newChatId }, 'Migrated Telegram target chatId to supergroup');
+      return { handled: true };
+    }
+
+    if (!msg.text) return { handled: false };
+
     const chatType = msg.chat.type;
+    const text = msg.text.replace(BIDI_AND_ZERO_WIDTH_RE, '').trim();
+
+    const codeMatch = text.match(
+      /^(?:\/(?:start|link)(?:@[A-Za-z0-9_]+)?\s+)?((?:DM|CH)-[A-F0-9]{6,20})$/i,
+    );
+    if (!codeMatch) {
+      if (
+        chatType === 'private' &&
+        /^\/(?:start|link)(?:@[A-Za-z0-9_]+)?$/i.test(text)
+      ) {
+        logger.info({ chatId }, 'Telegram bare /start received from private chat');
+        await this.sender.sendMessage(
+          chatId,
+          'مرحباً 👋\nلم يصل رمز الربط مع رسالة البدء.\nيرجى فتح صفحة الملف الشخصي في منصة امتياز، نسخ الأمر (مثل /start DM-XXXXXX) أو الرمز نفسه وإرساله هنا.',
+          'SYSTEM',
+        );
+        return { handled: true };
+      }
+      return { handled: false };
+    }
+
+    const code = codeMatch[1].toUpperCase();
+    const [existing] = await db
+      .select()
+      .from(telegramLinkTokens)
+      .where(
+        and(
+          eq(telegramLinkTokens.code, code),
+          isNull(telegramLinkTokens.usedAt),
+          gt(telegramLinkTokens.expiresAt, sql`now()`),
+        ),
+      )
+      .limit(1);
+
+    if (!existing) {
+      logger.warn({ code, chatId }, 'Telegram invalid or expired link token');
+      await this.sender.sendMessage(
+        chatId,
+        '⚠️ رمز الربط غير صالح أو منتهي الصلاحية. يرجى إنشاء رمز جديد من إعدادات امتياز.',
+        'SYSTEM',
+      );
+      return { handled: true };
+    }
+
+    if (existing.purpose === 'USER_DM' && chatType !== 'private') {
+      await this.sender.sendMessage(
+        chatId,
+        '⚠️ هذا الرمز مخصص لربط الحساب الشخصي في المحادثة الخاصة مع البوت فقط.',
+        'SYSTEM',
+      );
+      return { handled: true };
+    }
+
+    if (existing.purpose === 'TEACHER_CHANNEL' && chatType === 'private') {
+      await this.sender.sendMessage(
+        chatId,
+        '⚠️ أضف البوت أولاً إلى قناتك أو مجموعتك في تيليجرام ثم أرسل أمر الربط هناك.',
+        'SYSTEM',
+      );
+      return { handled: true };
+    }
 
     const [consumed] = await db
       .update(telegramLinkTokens)
       .set({ usedAt: sql`now()` })
       .where(
         and(
-          eq(telegramLinkTokens.code, code),
+          eq(telegramLinkTokens.id, existing.id),
           isNull(telegramLinkTokens.usedAt),
           gt(telegramLinkTokens.expiresAt, sql`now()`),
         ),
@@ -265,15 +515,6 @@ export class TelegramService {
     }
 
     if (consumed.purpose === 'USER_DM') {
-      if (chatType !== 'private') {
-        await this.sender.sendMessage(
-          chatId,
-          '⚠️ هذا الرمز مخصص لربط الحساب الشخصي في المحادثة الخاصة مع البوت فقط.',
-          'SYSTEM',
-        );
-        return { handled: true };
-      }
-
       const username = msg.from?.username ?? msg.chat.username ?? null;
       await db
         .update(users)
@@ -285,6 +526,7 @@ export class TelegramService {
         })
         .where(eq(users.id, consumed.userId));
 
+      logger.info({ userId: consumed.userId, chatId }, 'Telegram DM linked');
       await this.sender.sendMessage(
         chatId,
         '✅ تم ربط حسابك في منصة امتياز بتيليجرام بنجاح! ستصلك التنبيهات والتقارير هنا تلقائياً.',
@@ -294,15 +536,7 @@ export class TelegramService {
     }
 
     if (consumed.purpose === 'TEACHER_CHANNEL') {
-      if (chatType === 'private') {
-        await this.sender.sendMessage(
-          chatId,
-          '⚠️ أضف البوت أولاً إلى قناتك أو مجموعتك في تيليجرام ثم أرسل أمر الربط هناك.',
-          'SYSTEM',
-        );
-        return { handled: true };
-      }
-
+      if (chatType === 'private') return { handled: false };
       const title = msg.chat.title?.trim() || `Telegram ${chatType}`;
       await db
         .insert(telegramTargets)
@@ -326,6 +560,7 @@ export class TelegramService {
           },
         });
 
+      logger.info({ teacherId: consumed.userId, chatId, chatType }, 'Telegram channel/group linked');
       await this.sender.sendMessage(
         chatId,
         `✅ تم ربط «${title}» بمنصة امتياز بنجاح! ستُنشر إشعارات المجموعات هنا حسب إعدادات المعلم.`,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, ExternalLink, Megaphone, Send, Trash2 } from 'lucide-react';
@@ -47,6 +47,7 @@ function NotificationsSettingsPageContent() {
   const qc = useQueryClient();
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [channelLink, setChannelLink] = useState<TelegramChannelLinkResponse | null>(null);
+  const [channelLinkRequestedAt, setChannelLinkRequestedAt] = useState<number | null>(null);
 
   const rulesQ = useQuery({
     queryKey: ['teacher-notification-rules'],
@@ -64,7 +65,25 @@ function NotificationsSettingsPageContent() {
     queryKey: ['teacher-telegram-targets'],
     queryFn: () => notificationsDispatcherApi.listTeacherTelegramTargets(),
     enabled: telegramConfigured,
+    refetchInterval: () => {
+      if (!channelLink) return false;
+      const expiresMs = Date.parse(channelLink.expiresAt);
+      return Number.isFinite(expiresMs) && Date.now() < expiresMs ? 3000 : false;
+    },
   });
+
+  useEffect(() => {
+    if (!channelLink || channelLinkRequestedAt === null || !targetsQ.data) return;
+    const hasNewTarget = targetsQ.data.some((target) => {
+      const linkedMs = Date.parse(target.linkedAt);
+      return Number.isFinite(linkedMs) && linkedMs >= channelLinkRequestedAt - 2000;
+    });
+    if (hasNewTarget) {
+      setChannelLink(null);
+      setChannelLinkRequestedAt(null);
+      toast.success(t('telegramConnected'));
+    }
+  }, [channelLink, channelLinkRequestedAt, targetsQ.data, t]);
 
   const coursesQ = useQuery({
     queryKey: ['teacher-courses'],
@@ -86,7 +105,10 @@ function NotificationsSettingsPageContent() {
       notificationsDispatcherApi.createTelegramChannelLink({
         groupId: selectedGroupId || null,
       }),
-    onSuccess: (res) => setChannelLink(res),
+    onSuccess: (res) => {
+      setChannelLink(res);
+      setChannelLinkRequestedAt(Date.now());
+    },
     onError: (err: Error) => toast.error(err.message),
   });
 
@@ -227,6 +249,14 @@ function NotificationsSettingsPageContent() {
                     className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white hover:opacity-95"
                   >
                     <ExternalLink size={15} /> {t('openGroupPicker')}
+                  </a>
+                )}
+                {channelLink.botUsername && (
+                  <a
+                    href={`tg://resolve?domain=${encodeURIComponent(channelLink.botUsername)}&startgroup=${encodeURIComponent(channelLink.code)}`}
+                    className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-line/40"
+                  >
+                    <Send size={14} /> {t('openInTelegramApp')}
                   </a>
                 )}
                 <div

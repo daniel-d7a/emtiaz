@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { Public } from '../../auth/public.decorator';
 import { Roles } from '../../auth/roles.decorator';
 import { config } from '../../config/env';
+import { logger } from '../../lib/logger';
 import {
   CreateTelegramChannelLinkDto,
   UpdateTeacherNotificationRulesDto,
@@ -112,12 +113,14 @@ export class TelegramController {
     const expectedSecret = config.env.TELEGRAM_WEBHOOK_SECRET;
     if (!expectedSecret) {
       if (config.isTelegramConfigured || config.env.NODE_ENV === 'production') {
+        logger.warn('Rejected Telegram webhook: TELEGRAM_WEBHOOK_SECRET is not configured');
         throw new UnauthorizedException('Telegram webhook secret is not configured');
       }
     } else {
       const provided = typeof secretHeader === 'string' ? Buffer.from(secretHeader, 'utf8') : null;
       const expected = Buffer.from(expectedSecret, 'utf8');
       if (!provided || provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+        logger.warn('Rejected Telegram webhook: missing or invalid x-telegram-bot-api-secret-token header');
         throw new UnauthorizedException('Invalid Telegram webhook secret');
       }
     }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Copy, ExternalLink, Send, Unlink } from 'lucide-react';
 import { toast } from 'sonner';
@@ -23,7 +23,19 @@ export function TelegramConnectCard() {
     queryKey: ['telegram-status'],
     queryFn: () => notificationsDispatcherApi.getTelegramStatus(),
     enabled: !hiddenInDemo,
+    refetchInterval: (query) => {
+      if (!linkData || query.state.data?.linked) return false;
+      const expiresMs = Date.parse(linkData.expiresAt);
+      return Number.isFinite(expiresMs) && Date.now() < expiresMs ? 3000 : false;
+    },
   });
+
+  useEffect(() => {
+    if (!linkData || !statusQ.data?.linked) return;
+    setLinkData(null);
+    toast.success(t('telegramConnected'));
+    void qc.invalidateQueries({ queryKey: ['me'] });
+  }, [linkData, statusQ.data?.linked, qc, t]);
 
   const createLinkMut = useMutation({
     mutationFn: () => notificationsDispatcherApi.createTelegramConnectLink(),
@@ -135,6 +147,14 @@ export function TelegramConnectCard() {
                 className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white hover:opacity-95"
               >
                 <ExternalLink size={15} /> {t('connectTelegram')} (@{linkData.botUsername})
+              </a>
+            )}
+            {linkData.botUsername && (
+              <a
+                href={`tg://resolve?domain=${encodeURIComponent(linkData.botUsername)}&start=${encodeURIComponent(linkData.code)}`}
+                className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-line/40"
+              >
+                <Send size={14} /> {t('openInTelegramApp')}
               </a>
             )}
             <div className="flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-1.5 font-mono text-sm" dir="ltr">

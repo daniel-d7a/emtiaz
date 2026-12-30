@@ -5,6 +5,8 @@ import { WhatsAppSender } from './whatsapp-sender';
 import { EmailSender } from './email-sender';
 import { logger } from '../../lib/logger';
 import { NotificationSettingsService } from './notification-settings.service';
+import { TelegramService } from './telegram.service';
+import { TelegramSender } from './telegram.sender';
 
 function service(
   sender: WhatsAppSender,
@@ -171,5 +173,103 @@ describe('whatsappCloudConfigured', () => {
     process.env.WHATSAPP_PHONE_NUMBER_ID = '123';
     config.reload();
     expect(whatsappCloudConfigured()).toBe(true);
+  });
+});
+
+describe('TelegramService.syncBotAndWebhook', () => {
+  const keys = [
+    'NODE_ENV',
+    'BETTER_AUTH_URL',
+    'TELEGRAM_BOT_TOKEN',
+    'TELEGRAM_BOT_USERNAME',
+    'TELEGRAM_WEBHOOK_SECRET',
+    'TELEGRAM_WEBHOOK_URL',
+  ] as const;
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  const origFetch = global.fetch;
+
+  afterEach(() => {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+    config.reload();
+    global.fetch = origFetch;
+    jest.restoreAllMocks();
+  });
+
+  it('re-calls setWebhook even when getWebhookInfo already has the same URL so secret_token stays synced', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.BETTER_AUTH_URL = 'https://emtyazapp.com';
+    process.env.TELEGRAM_BOT_TOKEN = '123456:test-token';
+    process.env.TELEGRAM_BOT_USERNAME = '@WrongName';
+    process.env.TELEGRAM_WEBHOOK_SECRET = 'valid_secret-123';
+    delete process.env.TELEGRAM_WEBHOOK_URL;
+    config.reload();
+
+    const calls: Array<{ url: string; body?: unknown }> = [];
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ url, body });
+      if (url.endsWith('/getMe')) {
+        return new Response(JSON.stringify({ ok: true, result: { username: 'EmtyazRealBot' } }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith('/getWebhookInfo')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            result: {
+              url: 'https://emtyazapp.com/api/public/telegram/webhook',
+              last_error_message: 'Wrong response from the webhook: 401 Unauthorized',
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/setWebhook')) {
+        return new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    const svc = new TelegramService(new TelegramSender());
+    await svc.syncBotAndWebhook();
+
+    expect(svc.getEffectiveBotUsername()).toBe('EmtyazRealBot');
+    const setCall = calls.find((c) => c.url.endsWith('/setWebhook'));
+    expect(setCall).toBeDefined();
+    expect(setCall?.body).toEqual({
+      url: 'https://emtyazapp.com/api/public/telegram/webhook',
+      secret_token: 'valid_secret-123',
+      allowed_updates: ['message', 'channel_post'],
+    });
+  });
+
+  it('rejects TELEGRAM_WEBHOOK_SECRET containing characters forbidden by Telegram Bot API', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.BETTER_AUTH_URL = 'https://emtyazapp.com';
+    process.env.TELEGRAM_BOT_TOKEN = '123456:test-token';
+    process.env.TELEGRAM_WEBHOOK_SECRET = 'bad+secret/with=chars!';
+    config.reload();
+
+    const errSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
+    const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/getMe')) {
+        return new Response(JSON.stringify({ ok: true, result: { username: 'EmtyazRealBot' } }), {
+          status: 200,
+        });
+      }
+      return new Response('{}', { status: 200 });
+    });
+    global.fetch = fetchMock as typeof fetch;
+
+    const svc = new TelegramService(new TelegramSender());
+    await svc.syncBotAndWebhook();
+
+    expect(errSpy).toHaveBeenCalled();
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/setWebhook'))).toBe(false);
   });
 });

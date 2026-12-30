@@ -10,6 +10,16 @@ export interface TelegramSendResult {
   error?: string;
 }
 
+const TELEGRAM_SEND_TIMEOUT_MS = 10_000;
+const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
+
+function withTimeoutSignal(): AbortSignal | undefined {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(TELEGRAM_SEND_TIMEOUT_MS);
+  }
+  return undefined;
+}
+
 @Injectable()
 export class TelegramSender {
   async sendMessage(
@@ -21,13 +31,18 @@ export class TelegramSender {
       return { ok: false, status: 'FAILED', error: 'Missing chatId or text' };
     }
 
+    const safeText =
+      text.length > TELEGRAM_MAX_MESSAGE_LENGTH
+        ? `${text.slice(0, TELEGRAM_MAX_MESSAGE_LENGTH - 1)}…`
+        : text;
+
     const token = config.env.TELEGRAM_BOT_TOKEN;
     if (!token) {
       await db.insert(notifications).values({
         channel: 'telegram',
         type: eventType,
         recipient: chatId,
-        message: text,
+        message: safeText,
         status: 'SENT_MOCK',
       });
       return { ok: true, status: 'SENT_MOCK' };
@@ -39,47 +54,62 @@ export class TelegramSender {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           chat_id: chatId,
-          text,
+          text: safeText,
           disable_web_page_preview: true,
         }),
+        signal: withTimeoutSignal(),
       });
-      if (!res.ok) {
-        const body = await res.text().catch(() => '');
-        logger.warn({ status: res.status, body, chatId }, 'Telegram sendMessage failed');
+      const rawBody = await res.text().catch(() => '');
+      let parsed: { ok?: boolean; description?: string } | null = null;
+      try {
+        parsed = rawBody ? (JSON.parse(rawBody) as { ok?: boolean; description?: string }) : null;
+      } catch {
+        parsed = null;
+      }
+
+      if (!res.ok || parsed?.ok === false) {
+        const errorDetail = parsed?.description
+          ? `Telegram HTTP ${res.status}: ${parsed.description}`
+          : `Telegram HTTP ${res.status}`;
+        logger.warn(
+          { status: res.status, description: parsed?.description ?? rawBody.slice(0, 300), chatId },
+          'Telegram sendMessage failed',
+        );
         await db.insert(notifications).values({
           channel: 'telegram',
           type: eventType,
           recipient: chatId,
-          message: text,
+          message: safeText,
           status: 'FAILED',
         });
-        return { ok: false, status: 'FAILED', error: `Telegram HTTP ${res.status}` };
+        return { ok: false, status: 'FAILED', error: errorDetail };
       }
 
       await db.insert(notifications).values({
         channel: 'telegram',
         type: eventType,
         recipient: chatId,
-        message: text,
+        message: safeText,
         status: 'SENT',
       });
       return { ok: true, status: 'SENT' };
     } catch (err) {
-      logger.error({ err, chatId }, 'Telegram sendMessage threw');
+      const message = err instanceof Error ? err.message : 'Telegram send failed';
+      logger.error({ err: message, chatId }, 'Telegram sendMessage threw');
       await db
         .insert(notifications)
         .values({
           channel: 'telegram',
           type: eventType,
           recipient: chatId,
-          message: text,
+          message: safeText,
           status: 'FAILED',
         })
         .catch(() => {});
       return {
         ok: false,
         status: 'FAILED',
-        error: err instanceof Error ? err.message : 'Telegram send failed',
+        error: message,
       };
     }
   }
