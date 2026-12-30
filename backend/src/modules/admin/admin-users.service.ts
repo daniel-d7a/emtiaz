@@ -1052,8 +1052,8 @@ export class AdminUsersService {
       await this.entitlements.invalidateCache(groupData.teacherId);
       await this.entitlements.checkAndUnlockReferralReward(groupData.teacherId);
       const message = `تم تسجيلك في «${group.name}» بنجاح 🎉`;
-      await this.notifications.sendWhatsApp(user.phoneNumber ?? '', message, 'ADMIN');
-      await this.notifications.sendInApp(studentId, message, 'ADMIN');
+      await this.notifications.sendWhatsApp(user.phoneNumber ?? '', message, 'TEACHER');
+      await this.notifications.sendInApp(studentId, message, 'TEACHER');
       const parents = await db
         .select({ id: parentStudents.parentId })
         .from(parentStudents)

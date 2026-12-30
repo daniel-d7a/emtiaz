@@ -86,9 +86,7 @@ const ROLE_NAV: Record<SessionUser['role'], NavItem[]> = {
 };
 
 function navFor(role: SessionUser['role']) {
-  return role === 'ADMIN'
-    ? ROLE_NAV[role]
-    : [...ROLE_NAV[role], { to: '/profile', label: 'profile', icon: UserRound } as NavItem];
+  return [...ROLE_NAV[role], { to: '/profile', label: 'profile', icon: UserRound } as NavItem];
 }
 
 function Avatar({ user, size = 32 }: { user: SessionUser; size?: number }) {
@@ -270,11 +268,9 @@ export function AppShell({ user, children }: { user: SessionUser; children: Reac
                         <Globe size={16} /> {t('landingPage')}
                       </Link>
                     )}
-                    {user.role !== 'ADMIN' && (
-                      <Link to="/profile" className="flex min-h-12 items-center gap-2 px-4 text-sm font-semibold hover:bg-line/40">
-                        <UserRound size={16} /> {t('profile')}
-                      </Link>
-                    )}
+                    <Link to="/profile" className="flex min-h-12 items-center gap-2 px-4 text-sm font-semibold hover:bg-line/40">
+                      <UserRound size={16} /> {t('profile')}
+                    </Link>
                     <button
                       type="button"
                       onClick={() => void logout()}

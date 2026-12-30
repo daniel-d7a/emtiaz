@@ -1,0 +1,149 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "c04be385-8613-4fec-9f84-c4480e45ea32",
+  "prevIds": [
+    "fe9eb9b8-4b62-44d0-826c-a4668f6605e5"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_settings",
+        "admin_whatsapp_enabled"
+      ],
+      "writes": [
+        "s|col|public.notification_settings.admin_whatsapp_enabled",
+        "n|col|public.notification_settings.admin_whatsapp_enabled",
+        "e|col|public.notification_settings.admin_whatsapp_enabled"
+      ],
+      "reads": [
+        "n|tbl|public.notification_settings",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_settings",
+        "admin_telegram_enabled"
+      ],
+      "writes": [
+        "s|col|public.notification_settings.admin_telegram_enabled",
+        "n|col|public.notification_settings.admin_telegram_enabled",
+        "e|col|public.notification_settings.admin_telegram_enabled"
+      ],
+      "reads": [
+        "n|tbl|public.notification_settings",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_settings",
+        "admin_email_enabled"
+      ],
+      "writes": [
+        "s|col|public.notification_settings.admin_email_enabled",
+        "n|col|public.notification_settings.admin_email_enabled",
+        "e|col|public.notification_settings.admin_email_enabled"
+      ],
+      "reads": [
+        "n|tbl|public.notification_settings",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_settings",
+        "admin_in_app_enabled"
+      ],
+      "writes": [
+        "s|col|public.notification_settings.admin_in_app_enabled",
+        "n|col|public.notification_settings.admin_in_app_enabled",
+        "e|col|public.notification_settings.admin_in_app_enabled"
+      ],
+      "reads": [
+        "n|tbl|public.notification_settings",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_settings",
+        "name": "admin_whatsapp_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_settings",
+        "name": "admin_telegram_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_settings",
+        "name": "admin_email_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_settings",
+        "name": "admin_in_app_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

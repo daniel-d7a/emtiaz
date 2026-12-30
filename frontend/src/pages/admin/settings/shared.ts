@@ -7,6 +7,10 @@ export type NotificationSettings = {
   emailEnabled: boolean;
   inAppEnabled: boolean;
   adminEnabled: boolean;
+  adminWhatsappEnabled?: boolean;
+  adminTelegramEnabled?: boolean;
+  adminEmailEnabled?: boolean;
+  adminInAppEnabled?: boolean;
   parentEnabled: boolean;
   teacherEnabled: boolean;
   supportEmail: string | null;

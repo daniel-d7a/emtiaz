@@ -62,6 +62,82 @@ describe('channel settings', () => {
   });
 });
 
+describe('NotificationSettingsService split admin vs user channels', () => {
+  const baseRow = {
+    id: 'global',
+    whatsappEnabled: true,
+    telegramEnabled: true,
+    emailEnabled: true,
+    inAppEnabled: true,
+    adminEnabled: true,
+    adminWhatsappEnabled: true,
+    adminTelegramEnabled: true,
+    adminEmailEnabled: true,
+    adminInAppEnabled: true,
+    parentEnabled: true,
+    teacherEnabled: true,
+    supportEmail: null,
+    supportPhone: null,
+    supportWhatsapp: null,
+    primaryColor: '#0F766E',
+    secondaryColor: '#EA580C',
+    logoUrl: null,
+    yearlyPlanDiscountEnabled: false,
+    referralPlanSlug: 'early-bird',
+    referralGiftDays: 7,
+    updatedAt: new Date(),
+  };
+
+  function settingsWith(overrides: Partial<typeof baseRow>) {
+    const svc = new NotificationSettingsService();
+    jest.spyOn(svc, 'get').mockResolvedValue({ ...baseRow, ...overrides });
+    return svc;
+  }
+
+  it('keeps admin channels enabled when regular user channels are disabled', async () => {
+    const svc = settingsWith({
+      telegramEnabled: false,
+      emailEnabled: false,
+      whatsappEnabled: false,
+      inAppEnabled: false,
+      adminEnabled: true,
+      adminTelegramEnabled: true,
+      adminEmailEnabled: true,
+    });
+    expect(await svc.isEnabled('telegram', 'ADMIN')).toBe(true);
+    expect(await svc.isEnabled('email', 'ADMIN')).toBe(true);
+    expect(await svc.isEnabled('telegram', 'TEACHER')).toBe(false);
+    expect(await svc.isEnabled('telegram', 'PARENT')).toBe(false);
+    expect(await svc.isEnabled('email', 'SYSTEM')).toBe(false);
+  });
+
+  it('keeps regular user channels enabled when admin channels are disabled', async () => {
+    const svc = settingsWith({
+      telegramEnabled: true,
+      emailEnabled: true,
+      adminEnabled: true,
+      adminTelegramEnabled: false,
+      adminEmailEnabled: false,
+    });
+    expect(await svc.isEnabled('telegram', 'ADMIN')).toBe(false);
+    expect(await svc.isEnabled('email', 'ADMIN')).toBe(false);
+    expect(await svc.isEnabled('telegram', 'TEACHER')).toBe(true);
+    expect(await svc.isEnabled('email', 'PARENT')).toBe(true);
+  });
+
+  it('disables all admin channels when adminEnabled master switch is false', async () => {
+    const svc = settingsWith({
+      adminEnabled: false,
+      adminTelegramEnabled: true,
+      adminEmailEnabled: true,
+      telegramEnabled: true,
+    });
+    expect(await svc.isEnabled('telegram', 'ADMIN')).toBe(false);
+    expect(await svc.isEnabled('email', 'ADMIN')).toBe(false);
+    expect(await svc.isEnabled('telegram', 'TEACHER')).toBe(true);
+  });
+});
+
 describe('email', () => {
   it('skips empty recipients and swallows provider failures', async () => {
     const email = { send: jest.fn().mockRejectedValue(new Error('smtp down')) };

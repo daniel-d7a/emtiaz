@@ -848,12 +848,17 @@ describe('Phase 5: admin endpoints', () => {
     const initial = await admin.get('/api/admin/notification-settings');
     expect(initial.status).toBe(200);
     expect(initial.body.emailEnabled).toBe(true);
+    expect(initial.body.adminTelegramEnabled).toBe(true);
+    expect(initial.body.adminEmailEnabled).toBe(true);
 
     const off = await admin
       .patch('/api/admin/notification-settings')
       .send({
         emailEnabled: false,
-        adminEnabled: false,
+        telegramEnabled: false,
+        adminEnabled: true,
+        adminTelegramEnabled: true,
+        adminEmailEnabled: false,
         supportEmail: 'help@emtyazapp.com',
         supportWhatsapp: '+96895550000',
         primaryColor: '#123456',
@@ -862,12 +867,18 @@ describe('Phase 5: admin endpoints', () => {
       });
     expect(off.status).toBe(200);
     expect(off.body.emailEnabled).toBe(false);
-    expect(off.body.adminEnabled).toBe(false);
+    expect(off.body.telegramEnabled).toBe(false);
+    expect(off.body.adminEnabled).toBe(true);
+    expect(off.body.adminTelegramEnabled).toBe(true);
+    expect(off.body.adminEmailEnabled).toBe(false);
     expect(off.body.supportEmail).toBe('help@emtyazapp.com');
     expect(off.body.primaryColor).toBe('#123456');
 
     const persisted = await admin.get('/api/admin/notification-settings');
     expect(persisted.body.emailEnabled).toBe(false);
+    expect(persisted.body.telegramEnabled).toBe(false);
+    expect(persisted.body.adminTelegramEnabled).toBe(true);
+    expect(persisted.body.adminEmailEnabled).toBe(false);
     expect(persisted.body.supportWhatsapp).toBe('+96895550000');
     expect(persisted.body.secondaryColor).toBe('#654321');
 
@@ -886,7 +897,13 @@ describe('Phase 5: admin endpoints', () => {
 
     await admin
       .patch('/api/admin/notification-settings')
-      .send({ emailEnabled: true, adminEnabled: true });
+      .send({
+        emailEnabled: true,
+        telegramEnabled: true,
+        adminEnabled: true,
+        adminTelegramEnabled: true,
+        adminEmailEnabled: true,
+      });
   });
 
   it('enforces admin role permissions and audits role changes', async () => {

@@ -15,8 +15,14 @@ const column = {
   inApp: 'inAppEnabled',
 } as const;
 
+const adminColumn = {
+  whatsapp: 'adminWhatsappEnabled',
+  telegram: 'adminTelegramEnabled',
+  email: 'adminEmailEnabled',
+  inApp: 'adminInAppEnabled',
+} as const;
+
 const typeColumn = {
-  ADMIN: 'adminEnabled',
   PARENT: 'parentEnabled',
   TEACHER: 'teacherEnabled',
 } as const;
@@ -74,6 +80,10 @@ export class NotificationSettingsService {
         | 'emailEnabled'
         | 'inAppEnabled'
         | 'adminEnabled'
+        | 'adminWhatsappEnabled'
+        | 'adminTelegramEnabled'
+        | 'adminEmailEnabled'
+        | 'adminInAppEnabled'
         | 'parentEnabled'
         | 'teacherEnabled'
         | 'supportEmail'
@@ -103,6 +113,9 @@ export class NotificationSettingsService {
 
   async isEnabled(channel: NotificationChannel, type: NotificationType = 'SYSTEM'): Promise<boolean> {
     const row = await this.get();
+    if (type === 'ADMIN') {
+      return row.adminEnabled && row[adminColumn[channel]];
+    }
     if (!row[column[channel]]) return false;
     return type === 'SYSTEM' ? true : row[typeColumn[type]];
   }
