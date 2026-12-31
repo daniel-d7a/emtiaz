@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import {
   Award,
   Copy,
@@ -18,6 +19,7 @@ import {
 } from '../../lib/api';
 import type { TeacherRoster } from '../../../../shared/api';
 import { useLang } from '../../lib/i18n';
+import { useDemoStatus } from '../../demo/store';
 import {
   Badge,
   Button,
@@ -43,6 +45,7 @@ type IssueFormValues = {
 
 export function TeacherCertificatesTab({ groupId }: { groupId: string }) {
   const { t, lang } = useLang();
+  const { active: demoMode } = useDemoStatus();
   const qc = useQueryClient();
 
   const certificatesQuery = useQuery({
@@ -183,15 +186,26 @@ export function TeacherCertificatesTab({ groupId }: { groupId: string }) {
                     <Copy size={15} className="inline me-1.5" aria-hidden="true" />
                     {t('certificateCopyVerificationLink')}
                   </Button>
-                  <a
-                    href={buildCertificateVerifyPath(cert.verificationCode)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-sm font-semibold text-ink transition hover:bg-line/50"
-                  >
-                    <ExternalLink size={15} aria-hidden="true" />
-                    {t('certificateViewPublicPage')}
-                  </a>
+                  {demoMode ? (
+                    <Link
+                      to="/c/$code"
+                      params={{ code: cert.verificationCode }}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-sm font-semibold text-ink transition hover:bg-line/50"
+                    >
+                      <ExternalLink size={15} aria-hidden="true" />
+                      {t('certificateViewPublicPage')}
+                    </Link>
+                  ) : (
+                    <a
+                      href={buildCertificateVerifyPath(cert.verificationCode)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-sm font-semibold text-ink transition hover:bg-line/50"
+                    >
+                      <ExternalLink size={15} aria-hidden="true" />
+                      {t('certificateViewPublicPage')}
+                    </a>
+                  )}
                 </div>
 
                 {cert.status === 'valid' && (

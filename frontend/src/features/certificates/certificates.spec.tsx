@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { LanguageProvider } from '../../lib/i18n';
 import * as apiModule from '../../lib/api';
 import { ApiError } from '../../lib/apiError';
+import { enterDemo, exitDemo } from '../../demo/store';
 import type { CertificateDto, PublicCertificateDto, TeacherRoster } from '../../../../shared/api';
 import {
   PublicCertificatePage,
@@ -291,6 +292,24 @@ describe('TeacherCertificatesTab', () => {
         revokedReason: 'خطأ مطبعي في الاسم',
       });
     });
+
+    // Outside demo mode, public verification link opens in a new tab
+    const externalVerifyLink = screen.getByRole('link', { name: 'صفحة التحقق' });
+    expect(externalVerifyLink.getAttribute('target')).toBe('_blank');
+  });
+
+  it('opens certificate verification link in the same tab during demo mode to keep sessionStorage state', async () => {
+    enterDemo('TEACHER');
+    try {
+      renderWithProviders(<TeacherCertificatesTab groupId="demo-group-1" />);
+
+      const links = await screen.findAllByRole('link', { name: 'صفحة التحقق' });
+      expect(links.length).toBeGreaterThanOrEqual(2);
+      expect(links[0]!.getAttribute('target')).toBeNull();
+      expect(links[0]!.getAttribute('href')).toBe('/c/EMT-DEMO-2026-01');
+    } finally {
+      exitDemo();
+    }
   });
 });
 

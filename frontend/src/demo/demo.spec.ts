@@ -336,6 +336,19 @@ describe('Interactive Demo Sandbox', () => {
 
     const verifiedRevoked = await certificatesApi.verifyPublic(issued[0].verificationCode);
     expect(verifiedRevoked.status).toBe('revoked');
+
+    // Outside demo mode, direct visits to seeded EMT-DEMO-* codes fall back if backend returns 404
+    exitDemo();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(() =>
+        Promise.resolve(new Response(JSON.stringify({ message: 'Not found' }), { status: 404 })),
+      );
+    const directCert = await certificatesApi.verifyPublic('EMT-DEMO-2026-01');
+    expect(directCert.verificationCode).toBe('EMT-DEMO-2026-01');
+    expect(directCert.status).toBe('valid');
+    await expect(certificatesApi.verifyPublic('EMT-DEMO-NOTFOUND')).rejects.toThrow();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
   it('supports teacher question bank CRUD, filtering, image presign, and quiz import in demo mode', async () => {

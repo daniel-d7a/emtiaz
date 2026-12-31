@@ -309,7 +309,9 @@ export async function api<T = any>(
   if (isDemoMode()) {
     return demoApi<T>(path, opts);
   }
-  const isDemoPublic = path.startsWith('/api/public/teachers/demo-teacher');
+  const isDemoPublic =
+    path.startsWith('/api/public/teachers/demo-teacher') ||
+    path.toUpperCase().startsWith('/API/PUBLIC/CERTIFICATES/EMT-DEMO-');
   let res: Response;
   try {
     res = await fetch(`${BASE}${path}`, {
