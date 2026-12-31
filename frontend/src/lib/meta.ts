@@ -36,7 +36,7 @@ export function applyPageMeta({ title, description, image, type = 'website', loc
   setMeta('property', 'og:url', url);
   setMeta('property', 'og:type', type);
   setMeta('property', 'og:site_name', 'امتياز');
-  setMeta('property', 'og:locale', (locale ?? document.documentElement.lang) === 'en' ? 'en_US' : 'ar_OM');
+  setMeta('property', 'og:locale', (locale ?? document.documentElement.lang) === 'en' ? 'en_US' : 'ar_AR');
   setMeta('property', 'og:image', absolute);
   setMeta('name', 'twitter:card', 'summary_large_image');
   setMeta('name', 'twitter:title', title);

@@ -21,7 +21,7 @@ describe('applyPageMeta', () => {
     expect(document.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe(
       `${window.location.origin}/avatar.png`,
     );
-    expect(document.querySelector('meta[property="og:locale"]')?.getAttribute('content')).toBe('ar_OM');
+    expect(document.querySelector('meta[property="og:locale"]')?.getAttribute('content')).toBe('ar_AR');
     expect(document.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(window.location.href);
 
     cleanup();

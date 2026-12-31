@@ -131,8 +131,8 @@ export function buildSeoData(pathname, apiData) {
   if (pathname === '/') {
     const title = 'امتياز — منصة إدارة التعلّم للمعلمين والطلبة وأولياء الأمور';
     const description =
-      'منصة امتياز التعليمية: بيئة متكاملة لإدارة الدروس والمجموعات، متابعة أولياء الأمور، اختبارات تصحّح آليًا، وسجل درجات واضح للمعلمين والطلبة في سلطنة عُمان ومصر.';
-    const rootHtml = `<main style="padding:24px;max-width:860px;margin:0 auto"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p><ul><li><a href="/teachers">منصة المعلمين</a></li><li><a href="/courses">المقررات العامة</a></li><li><a href="/guides/oman-teachers-platform">الأدلة التعليمية</a></li><li><a href="/privacy">سياسة الخصوصية</a></li><li><a href="/terms">شروط الاستخدام</a></li></ul></main>`;
+      'منصة امتياز التعليمية: بيئة متكاملة لإدارة الدروس والمجموعات، متابعة أولياء الأمور، اختبارات تصحّح آليًا، وسجل درجات واضح للمعلمين والطلبة.';
+    const rootHtml = `<main style="padding:24px;max-width:860px;margin:0 auto"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p><ul><li><a href="/teachers">منصة المعلمين</a></li><li><a href="/courses">المقررات العامة</a></li><li><a href="/guides/private-tutoring-management">الأدلة التعليمية</a></li><li><a href="/privacy">سياسة الخصوصية</a></li><li><a href="/terms">شروط الاستخدام</a></li></ul></main>`;
     return { title, description, canonical, jsonLd: null, rootHtml };
   }
 
@@ -166,7 +166,7 @@ export function buildSeoData(pathname, apiData) {
     const landingCanonical = `${SITE_ORIGIN}/landing/`;
     const title = 'امتياز — منصة إدارة التعلّم للمعلمين والطلبة وأولياء الأمور';
     const description =
-      'منصة امتياز التعليمية: بيئة متكاملة لإدارة الدروس والمجموعات، متابعة أولياء الأمور، اختبارات تصحّح آليًا، وسجل درجات واضح للمعلمين والطلبة في سلطنة عُمان ومصر.';
+      'منصة امتياز التعليمية: بيئة متكاملة لإدارة الدروس والمجموعات، متابعة أولياء الأمور، اختبارات تصحّح آليًا، وسجل درجات واضح للمعلمين والطلبة.';
     return { title, description, canonical: landingCanonical, jsonLd: null, rootHtml: null };
   }
 

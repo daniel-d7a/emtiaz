@@ -1,6 +1,6 @@
 # Emtyaz (امتياز)
 
-> Arabic-first cohort Learning Management System (LMS) for teachers, students, and parents in Oman and Egypt.
+> Arabic-first cohort Learning Management System (LMS) for teachers, students, and parents.
 
 ## Overview
 Emtyaz helps independent teachers and tutors run structured cohorts: courses, modules, gradual lesson unlocking, automated quizzes (MCQ, True/False, and written grading), homework submissions, attendance, gradebooks, and WhatsApp-friendly student/parent onboarding.
